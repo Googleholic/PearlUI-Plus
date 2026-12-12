@@ -1,6 +1,7 @@
 using System.Windows.Threading;
 using PearUI.Core;
 using PearUI.MenuBar;
+using PearUI.Shell;
 
 namespace PearUI.Actions;
 
@@ -21,7 +22,7 @@ internal static class Timers
         }
         tick.Tick += (_, _) =>
         {
-            if (activity.Cancelled.IsCancellationRequested) { tick.Stop(); return; }
+            if (activity.Cancelled.IsCancellationRequested) { tick.Stop(); activity.Done(); return; }
             if (DateTime.UtcNow < end) { Show(); return; }
             tick.Stop();
             activity.Done(Loc.T("Time's up"));
@@ -30,6 +31,7 @@ internal static class Timers
         };
         Show();
         tick.Start();
+        if (!Outcome.ActivitiesShow) ShortcutToast.Show(null, title);   // nothing else would say that it runs
     }
 
     /// <summary>"9:32", "1:05:00". Rounded up, so it starts at the full time.</summary>

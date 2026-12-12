@@ -35,14 +35,38 @@ internal static class ActionTemplate
         return "mailto:" + address + (about.Length > 0 ? "?subject=" + Uri.EscapeDataString(about) : "");
     }
 
+    // Programs that read their arguments as commands or code, whatever way those are quoted.
+    private static readonly Regex Host = new(
+        @"^(cmd|powershell(_ise)?|pwsh(-preview)?|[wc]script|mshta|((git|r)-?)?bash|git-cmd|sh|ash|dash|zsh|fish|t?csh|[mp]?ksh(93)?|nu|xonsh|elvish|busybox|wsl[g]?|ubuntu[\d.]*|debian|kali|mintty|cygstart|wt|conhost|openconsole|forfiles|pcalua|wmic|schtasks|rundll32|regsvr32|runas|psexec(64)?|ssh|plink|putty|eval|su|tmux|iex|invoke-expression|start-process)$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // The same, but also ordinary words ("docker start x"), so only as the program.
+    private static readonly Regex HostFirst = new("^(start|watch|screen)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // These run a file as a rule, which is fine, but with an option like -c or -e the text itself.
+    private static readonly Regex Interpreter = new(@"^(pythonw?[\d.]*|pyw?|node|nodejs|deno|bun|perl[\d.]*|rubyw?[\d.]*|php[\d.]*|lua[\d.]*|tclsh[\d.]*|[gmn]?awk|osascript)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex RunsText = new(@"^(-[A-Za-z]*[cerpBRE]|--?(eval|print|command|run|process-code)(=.*)?|eval)$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Whether {query} goes to a shell, or a program that starts one: there what is typed would be read as a command, and each has its own
+    /// rules, so no quoting is safe. Every word counts, not only the first: "sudo bash -c {query}" is no better.
+    /// </summary>
+    public static bool ReadsTypedText(string template)
+    {
+        if (template?.Contains(Query, StringComparison.OrdinalIgnoreCase) != true) return false;
+        var words = Regex.Split(Put(Environment.ExpandEnvironmentVariables(template), " "), @"[\s""'`;|&()<>=,{}$]+").Where(w => w.Length > 0).ToList();
+        var names = words.Select(w => Regex.Replace(w[(w.LastIndexOfAny(new[] { '/', '\\', ':' }) + 1)..].TrimEnd('.'), @"\.(exe|com|cmd|bat)$", "", RegexOptions.IgnoreCase)).ToList();
+        if (names.Any(Host.IsMatch) || names.SkipWhile(n => n.Equals("sudo", StringComparison.OrdinalIgnoreCase)).Take(1).Any(HostFirst.IsMatch)) return true;
+        return names.Any(n => Regex.IsMatch(n, "^[gmn]?awk$", RegexOptions.IgnoreCase)) || names.Any(Interpreter.IsMatch) && words.Any(RunsText.IsMatch);
+    }
+
     /// <summary>A command as its program and arguments, each with the typed text filled in. Null when there is no program.</summary>
     public static List<string> Command(string template, string query)
     {
         var parts = SplitCommand(template);
         if (parts.Count == 0 || parts[0].Contains(Query, StringComparison.OrdinalIgnoreCase)) return null;   // what is typed must not choose the program
+        if (ReadsTypedText(template)) return null;
         string typed = OneLine(query);
         // Windows hands a batch file its arguments through cmd, which acts on these even inside quotes.
-        if (Regex.IsMatch(parts[0], @"\.(bat|cmd)$", RegexOptions.IgnoreCase)) typed = Regex.Replace(typed, "[\"%&|<>^!]", "");
+        if (parts.Any(p => Regex.IsMatch(p, @"\.(bat|cmd)$", RegexOptions.IgnoreCase))) typed = Regex.Replace(typed, "[\"%&|<>^!]", "");
         return parts.Select(p => Put(p, typed)).ToList();
     }
 
@@ -77,7 +101,7 @@ internal static class ActionTemplate
     public static string Remote(string template, string query)
     {
         string t = (template ?? "").Trim();
-        if (t.Length == 0 || t.Any(char.IsControl)) return null;
+        if (t.Length == 0 || t.Any(char.IsControl) || ReadsTypedText(t)) return null;
         foreach (Match slot in Slot.Matches(t))
         {
             char open = '\0';

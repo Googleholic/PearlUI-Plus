@@ -145,6 +145,7 @@ public partial class App : Application
         Guard("theme", ThemeManager.Initialize);
         Guard("efficiency mode", Efficiency.Start);   // before anything reads its polling intervals
         Guard("virtual desktops", DesktopState.Start);
+        Guard("unfinished files", Actions.FileJob.RemoveLeftovers);
         Guard("window tracker", () => WindowTracker.Instance.Start());
         Guard("app list", () =>
         {
@@ -777,6 +778,7 @@ public partial class App : Application
         catch { }
         try { _hotkeys?.Dispose(); } catch { }
         try { WindowTracker.Instance.Dispose(); } catch { }
+        try { Actions.FileJob.StopAll(); } catch { }   // half-made files go, ffmpeg stops
         try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; } } catch { }
     }
 

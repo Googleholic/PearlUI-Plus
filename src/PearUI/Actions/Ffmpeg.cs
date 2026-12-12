@@ -1,7 +1,7 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using PearUI.Core;
+using PearUI.Native;
 
 namespace PearUI.Actions;
 
@@ -11,9 +11,6 @@ internal static class Ffmpeg
     private static string _path;
     private static long _lookedAt = -1;
     private static readonly SemaphoreSlim OneAtATime = new(1);
-    private static readonly ConcurrentDictionary<Process, byte> Running = new();
-
-    static Ffmpeg() => AppDomain.CurrentDomain.ProcessExit += (_, _) => { foreach (var p in Running.Keys) try { p.Kill(true); } catch { } };
 
     public static bool Available => Find() != null;
 
@@ -55,7 +52,7 @@ internal static class Ffmpeg
         };
         foreach (string a in args) psi.ArgumentList.Add(a);
         var p = Process.Start(psi);
-        Running[p] = 0;
+        ChildProcesses.EndWithUs(p);
         try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }   // all cores are fine, but not ahead of what is being worked on
         return p;
     }
@@ -88,32 +85,28 @@ internal static class Ffmpeg
     private static void Run(List<string> args, byte[] input, CancellationToken stop, Action<string> onError, Action<string> onOutput)
     {
         using var p = Launch(args, input != null);
-        try
+        using var _ = stop.Register(() => { try { p.Kill(true); } catch { } });
+        var tail = new Queue<string>();
+        var errors = new Thread(() =>
         {
-            using var _ = stop.Register(() => { try { p.Kill(true); } catch { } });
-            var tail = new Queue<string>();
-            var errors = new Thread(() =>
+            try
             {
-                try
+                while (p.StandardError.ReadLine() is { } line)
                 {
-                    while (p.StandardError.ReadLine() is { } line)
-                    {
-                        onError?.Invoke(line);
-                        lock (tail) { tail.Enqueue(line); if (tail.Count > 12) tail.Dequeue(); }
-                    }
+                    onError?.Invoke(line);
+                    lock (tail) { tail.Enqueue(line); if (tail.Count > 12) tail.Dequeue(); }
                 }
-                catch { }
-            }) { IsBackground = true };
-            errors.Start();
-            if (input != null)
-                try { p.StandardInput.BaseStream.Write(input); p.StandardInput.Close(); } catch (IOException) { }   // it gave up early; its message says why
-            while (p.StandardOutput.ReadLine() is { } line) onOutput?.Invoke(line);
-            p.WaitForExit();
-            errors.Join(2000);
-            stop.ThrowIfCancellationRequested();
-            if (p.ExitCode != 0) lock (tail) throw new InvalidOperationException(Reason(tail.ToList()));
-        }
-        finally { Running.TryRemove(p, out byte _); }
+            }
+            catch { }
+        }) { IsBackground = true };
+        errors.Start();
+        if (input != null)
+            try { p.StandardInput.BaseStream.Write(input); p.StandardInput.Close(); } catch (IOException) { }   // it gave up early; its message says why
+        while (p.StandardOutput.ReadLine() is { } line) onOutput?.Invoke(line);
+        p.WaitForExit();
+        errors.Join(2000);
+        stop.ThrowIfCancellationRequested();
+        if (p.ExitCode != 0) lock (tail) throw new InvalidOperationException(Reason(tail.ToList()));
     }
 
     private static string Reason(List<string> lines)

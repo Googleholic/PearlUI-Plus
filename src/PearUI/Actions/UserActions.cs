@@ -71,10 +71,12 @@ namespace PearUI.Actions
                 case UserActionKind.Web: return ActionTemplate.WebUrl(a.Target, "x") != null ? null : Loc.T("That isn't a web address.");
                 case UserActionKind.Command:
                     if (string.IsNullOrWhiteSpace(a.Target)) return Loc.T("Type the command.");
+                    if (ActionTemplate.ReadsTypedText(a.Target)) return Loc.T("{query} can't be used with a program that runs what it is given, such as cmd, PowerShell or ssh: what you type could then run as a command. Start the program itself instead.");
                     return !ActionTemplate.NeedsQuery(a) || ActionTemplate.Command(a.Target, "x") != null ? null : Loc.T("{query} can't be the program itself.");
                 case UserActionKind.Server:
                     if (!ActionTemplate.IsHost(a.Extra)) return Loc.T("Type the server as you would after ssh, such as user@address.");
                     if (string.IsNullOrWhiteSpace(a.Target)) return Loc.T("Type the command.");
+                    if (ActionTemplate.ReadsTypedText(a.Target)) return Loc.T("{query} can't be used with a shell such as bash or sh: what you type could then run as a command. Start the program itself instead.");
                     return ActionTemplate.Remote(a.Target, "x") != null ? null : Loc.T("{query} has to stand by itself, not inside quotes with other text.");
                 default: return string.IsNullOrWhiteSpace(a.Target) ? Loc.T("Choose what to open.") : null;
             }
@@ -118,7 +120,7 @@ namespace PearUI.Actions
             }
             else psi.Arguments = "/c " + a.Target;
             try { using var p = Process.Start(psi); ShortcutToast.Show(null, a.Name); }
-            catch (Exception ex) { Activities.Start(a.Name, Glyph(a.Kind)).Fail(ex.Message); }
+            catch (Exception ex) { Outcome.Failed(null, a.Name, Glyph(a.Kind), ex.Message); }
         }
     }
 }

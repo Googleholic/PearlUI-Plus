@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace PearUI.Actions;
 
@@ -25,6 +26,9 @@ internal static class FreeName
     /// <summary>The name a result is written under until it is complete. It keeps the extension: ffmpeg goes by that.</summary>
     public static string Part(string target) =>
         Path.Combine(Path.GetDirectoryName(target), $"{Path.GetFileNameWithoutExtension(target)}.part-{Guid.NewGuid().ToString("N")[..6]}{Path.GetExtension(target)}");
+
+    /// <summary>Whether it is such a name.</summary>
+    public static bool IsPart(string path) => Regex.IsMatch(Path.GetFileName(path), @"^.+\.part-[0-9a-f]{6}\.[A-Za-z0-9]{1,5}\z");
 
     /// <summary>What was typed as a name, made into one Windows accepts; null when nothing is left of it.</summary>
     public static string Clean(string typed)

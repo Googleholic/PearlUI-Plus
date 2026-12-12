@@ -163,7 +163,7 @@ internal static class SearchActions
                     if (folder) ShortcutToast.Show(null, Loc.F("Made “{0}”", Path.GetFileName(path))); else Launch.Open(path);
                 });
             }
-            catch (Exception ex) { Activities.Start(title, "\uE8F4").Fail(ex.Message); }
+            catch (Exception ex) { Outcome.Failed(null, title, "\uE8F4", ex.Message); }
         });
     }
 

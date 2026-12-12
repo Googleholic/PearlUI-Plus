@@ -50,6 +50,8 @@
     <Compile Include="..\..\src\PearUI\Tiling\TileLayout.cs" Link="Linked\Tiling\TileLayout.cs" />
     <Compile Include="..\..\src\PearUI\Tiling\ITileHost.cs" Link="Linked\Tiling\ITileHost.cs" />
     <Compile Include="..\..\src\PearUI\Tiling\TileManager.cs" Link="Linked\Tiling\TileManager.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileOrigins.cs" Link="Linked\Tiling\TileOrigins.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileSpots.cs" Link="Linked\Tiling\TileSpots.cs" />
     <Compile Include="..\..\src\PearUI\Actions\FreeName.cs" Link="Linked\FreeName.cs" />
     <Compile Include="..\..\src\PearUI\Actions\ActionQuery.cs" Link="Linked\ActionQuery.cs" />
     <Compile Include="..\..\src\PearUI\Actions\Units.cs" Link="Linked\Units.cs" />

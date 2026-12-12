@@ -602,7 +602,7 @@ public partial class App : Application
     public async Task<string> CheckForUpdates(bool manual)
     {
         if (PackageIdentity.IsPackaged)
-            return manual ? Loc.F("PearUI ({0}) is updated by the Microsoft Store.", Updater.Current.ToString(3)) : "";
+            return manual ? Loc.F("PearUI ({0}) is updated by the Microsoft Store.", ForkVersion.Text(Updater.Current)) : "";
         var s = SettingsStore.Current;
         if (!manual && !s.AutoCheckUpdates) return "";
         try
@@ -610,7 +610,7 @@ public partial class App : Application
             var release = await Updater.CheckAsync();
             s.LastUpdateCheck = DateTime.UtcNow;
             SettingsStore.Save(raiseEvent: false);
-            if (release == null) return Loc.F("PearUI is up to date ({0}).", Updater.Current.ToString(3));
+            if (release == null) return Loc.F("PearUI is up to date ({0}).", ForkVersion.Text(Updater.Current));
 
             if (!manual)
             {
@@ -619,7 +619,7 @@ public partial class App : Application
             }
             _promptedVersion = release.Tag;
             Settings.UpdateWindow.ShowFor(release);
-            return Loc.F("PearUI {0} is available.", release.Version.ToString(3));
+            return Loc.F("PearUI {0} is available.", ForkVersion.Text(release.Version));
         }
         catch
         {

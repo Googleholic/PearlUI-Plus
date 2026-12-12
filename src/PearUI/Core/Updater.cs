@@ -16,7 +16,10 @@ internal sealed record ReleaseInfo(Version Version, string Tag, string Notes, st
 /// </summary>
 internal static class Updater
 {
-    private const string Repo = "guruswarupa/PearUI";
+    // Fork: a copy people downloaded from us follows our releases. One built from source follows the original project's, see ForkUpdate.
+    private static readonly string ForkRepo = typeof(Updater).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+        .Cast<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "PearUI.ForkRelease")?.Value;
+    private static readonly string Repo = string.IsNullOrEmpty(ForkRepo) ? "guruswarupa/PearUI" : ForkRepo;
     private static readonly HttpClient Http = CreateClient();
 
     // For testing the update flow against a local server. Not used in normal operation.
@@ -31,18 +34,20 @@ internal static class Updater
         return c;
     }
 
-    /// <summary>The version of the running app (major.minor.build).</summary>
+    /// <summary>The version of the running app (always four parts; <see cref="ForkVersion.Text"/> to show it).</summary>
     public static Version Current
     {
         get
         {
-            var v = typeof(Updater).Assembly.GetName().Version ?? new Version(0, 0, 0);
-            return new Version(v.Major, v.Minor, Math.Max(v.Build, 0));
+            return ForkVersion.Full(typeof(Updater).Assembly.GetName().Version ?? new Version(0, 0, 0));
         }
     }
 
-    /// <summary>True when the original project's installer may replace this copy.</summary>
-    public static bool CanSelfUpdate => false;   // fork: their installer would replace our changes, see ForkUpdate
+    /// <summary>True when the newest release's installer may replace this copy: only for our own releases, the original's would undo our changes.</summary>
+    public static bool CanSelfUpdate => !string.IsNullOrEmpty(ForkRepo);
+
+    /// <summary>Where to report a problem with this copy: never to the original project for a fork's release.</summary>
+    public static string IssuesUrl => CanSelfUpdate ? $"https://github.com/{Repo}" : ProjectInfo.RepoUrl + "/issues/new/choose";
 
     /// <summary>The newest release if it is newer than this app, otherwise null. Throws when GitHub can't be reached.</summary>
     public static async Task<ReleaseInfo> CheckAsync(CancellationToken ct = default)
@@ -54,10 +59,7 @@ internal static class Updater
         var root = doc.RootElement;
 
         string tag = root.GetProperty("tag_name").GetString() ?? "";
-        var m = System.Text.RegularExpressions.Regex.Match(tag, @"\d+\.\d+(\.\d+)?");
-        if (!m.Success || !Version.TryParse(m.Value, out var version)) return null;
-        if (version.Build < 0) version = new Version(version.Major, version.Minor, 0);
-        if (version <= Current) return null;
+        if (ForkVersion.Parse(tag) is not { } version || version <= Current) return null;
 
         // The Windows installer among the release's files.
         foreach (var asset in root.GetProperty("assets").EnumerateArray())
@@ -85,7 +87,7 @@ internal static class Updater
     /// </summary>
     private static async Task<string> WhatsNewAsync(Version latest, CancellationToken ct)
     {
-        if (IsTestServer) return "";
+        if (IsTestServer || CanSelfUpdate) return "";   // our releases say what is new themselves; the changelog is the original project's
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -101,7 +103,7 @@ internal static class Updater
                 if (raw.StartsWith("## "))
                 {
                     include = h.Success && Version.TryParse(h.Groups[1].Value, out var v) &&
-                              new Version(v.Major, v.Minor, Math.Max(v.Build, 0)) is var nv && nv > Current && nv <= latest;
+                              ForkVersion.Full(v) is var nv && nv > Current && nv <= latest;
                     if (include) { sawNewest = true; sb.AppendLine().AppendLine("Version " + h.Groups[1].Value); }
                     continue;
                 }

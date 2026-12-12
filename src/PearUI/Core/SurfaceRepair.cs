@@ -43,7 +43,7 @@ internal sealed class SurfaceRepair : IDisposable
     private void Look()
     {
         _timer.Stop();
-        try { RepairAll(); } catch { }
+        try { RepairAll(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         if (++_look >= Looks.Length) return;
         _timer.Interval = TimeSpan.FromSeconds(Looks[_look] - Looks[_look - 1]);
         _timer.Start();

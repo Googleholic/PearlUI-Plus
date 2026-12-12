@@ -44,7 +44,7 @@ public static class ICalFeeds
             Directory.CreateDirectory(SettingsStore.Folder);
             File.WriteAllBytes(FilePath, ProtectedData.Protect(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(_feeds)), null, DataProtectionScope.CurrentUser));
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>webcal:// is just https:// for calendars.</summary>

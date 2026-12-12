@@ -116,7 +116,7 @@ public partial class DockWindow
                     });
                     Bounce(target);
                 }
-                catch { }
+                catch (Exception quiet) { ErrorLog.Note(quiet); }
                 break;
         }
     }

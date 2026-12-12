@@ -61,7 +61,7 @@ public sealed class PcInfo
             using var s = new ManagementObjectSearcher(new ManagementScope(scope), new ObjectQuery(query));
             foreach (var o in s.Get()) list.Add(o);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return list;
     }
 
@@ -108,7 +108,7 @@ public sealed class PcInfo
         User = Str(cs, "UserName");
         if (User.Length == 0) User = Environment.UserName;
         RamTotal = Long(cs, "TotalPhysicalMemory");
-        try { if (cs?["HypervisorPresent"] is bool hv && hv) CpuVirtualization = true; } catch { }
+        try { if (cs?["HypervisorPresent"] is bool hv && hv) CpuVirtualization = true; } catch (Exception quiet) { ErrorLog.Note(quiet); }
 
         var os = Query("SELECT Caption, Version, BuildNumber, OSArchitecture, InstallDate, LastBootUpTime, FreePhysicalMemory FROM Win32_OperatingSystem").FirstOrDefault();
         OsName = Str(os, "Caption").Replace("Microsoft ", "");
@@ -126,7 +126,7 @@ public sealed class PcInfo
             display = k?.GetValue("DisplayVersion") as string ?? k?.GetValue("ReleaseId") as string ?? "";
             ubr = k?.GetValue("UBR")?.ToString() ?? "";
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         OsVersion = display;
         string build = Str(os, "BuildNumber");
         OsBuild = ubr.Length > 0 ? $"{build}.{ubr}" : build;
@@ -157,7 +157,7 @@ public sealed class PcInfo
         CpuL3Kb = Int(c, "L3CacheSize");
         CpuSocket = Str(c, "SocketDesignation");
         CpuArch = Int(c, "Architecture") switch { 0 => "x86", 5 => "ARM", 9 => "x64", 12 => "ARM64", _ => "" };
-        try { if (CpuVirtualization != true && c["VirtualizationFirmwareEnabled"] is bool b) CpuVirtualization = b; } catch { }
+        try { if (CpuVirtualization != true && c["VirtualizationFirmwareEnabled"] is bool b) CpuVirtualization = b; } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static string Regex(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
@@ -234,7 +234,7 @@ public sealed class PcInfo
                 vram[desc] = bytes;
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
 
         foreach (var g in Query("SELECT Name, AdapterRAM, DriverVersion, DriverDate, VideoProcessor FROM Win32_VideoController"))
         {
@@ -273,7 +273,7 @@ public sealed class PcInfo
                 if (!drive.IsReady || drive.DriveType is not (DriveType.Fixed or DriveType.Removable)) continue;
                 Volumes.Add(new Volume(drive.Name.TrimEnd('\\'), drive.VolumeLabel, drive.DriveFormat, drive.TotalSize, drive.AvailableFreeSpace));
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
     }
 
@@ -475,7 +475,7 @@ public sealed class PcInfo
             WifiOn = SystemStatus.GetRadioStateAsync(Windows.Devices.Radios.RadioKind.WiFi).GetAwaiter().GetResult();
             BluetoothOn = SystemStatus.GetRadioStateAsync(Windows.Devices.Radios.RadioKind.Bluetooth).GetAwaiter().GetResult();
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
 
         // The Bluetooth adapter's own name (not the many helper entries Windows lists under Bluetooth).
         foreach (var e in Query("SELECT Name FROM Win32_PnPEntity WHERE PNPClass = 'Bluetooth'"))
@@ -506,7 +506,7 @@ public sealed class PcInfo
                 Network.Add(new NetAdapter(n.Name + " (" + desc + ")", kind, mac, ip, n.Speed));
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     // ---------- helpers for showing it ----------

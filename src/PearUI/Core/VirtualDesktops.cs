@@ -23,7 +23,7 @@ public static class VirtualDesktops
             using var k = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops");
             if (k?.GetValue("VirtualDesktopIDs") is byte[] ids && ids.Length >= 16) return ids.Length / 16;
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return 1;
     }
 
@@ -138,7 +138,7 @@ public static class VirtualDesktops
                 var top = windows.FirstOrDefault(w => !w.Minimized && !Win32.IsIconic(w.Hwnd));
                 if (top != null) Win32.ActivateWindow(top.Hwnd);
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }));
     }
 
@@ -160,7 +160,7 @@ public static class VirtualDesktops
         _ = Task.Run(async () =>
         {
             try { await press(); }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
             finally { Interlocked.Exchange(ref _busy, 0); }
         });
     }

@@ -60,7 +60,7 @@ public static class ExplorerTweaks
                 if (value == null) k.DeleteValue(e.Name, false);
                 else k.SetValue(e.Name, value, RegistryValueKind.DWord);
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
     }
 }

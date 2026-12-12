@@ -1,3 +1,4 @@
+using PearUI.Core;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using Microsoft.Win32;
@@ -51,7 +52,7 @@ internal sealed class RegistryWatcher : IDisposable
         if (_disposed) return;
         _wait?.Unregister(null);
         Watching = Arm();      // re-arm before reporting, so a change made meanwhile is not missed
-        try { _changed(); } catch { }
+        try { _changed(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     public void Dispose()

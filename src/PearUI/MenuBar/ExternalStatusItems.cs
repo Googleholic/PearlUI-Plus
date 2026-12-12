@@ -1,3 +1,4 @@
+using PearUI.Core;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -35,7 +36,7 @@ public partial class MenuBarWindow
             string path = Path.Combine(ExternalItemsDirectory, "sample.json");
             if (!File.Exists(path)) File.WriteAllText(path, SampleJson, new System.Text.UTF8Encoding(false));
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private const string SampleJson = """
@@ -60,7 +61,7 @@ public partial class MenuBarWindow
             string arg = selectFile != null ? "/select,\"" + Path.Combine(ExternalItemsDirectory, selectFile) + "\"" : "\"" + ExternalItemsDirectory + "\"";
             Process.Start(new ProcessStartInfo("explorer.exe", arg) { UseShellExecute = true });
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>

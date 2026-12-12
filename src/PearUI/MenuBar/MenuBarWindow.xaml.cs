@@ -397,11 +397,11 @@ public partial class MenuBarWindow : OverlayWindow
         WifiButton.ToolTip = net.Connected ? (net.Name ?? "Connected") : "Not connected";
 
         // Bluetooth (only shown while the radio is on)
-        BluetoothButton.Visibility = await SystemStatus.GetRadioStateAsync(Windows.Devices.Radios.RadioKind.Bluetooth) == true
+        BluetoothButton.Visibility = await SystemStatus.GetBluetoothOnCachedAsync() == true
             ? Visibility.Visible : Visibility.Collapsed;
 
         // Volume
-        var (v, mute) = AudioVolume.GetVolumeAndMute();
+        var (v, mute) = StatusFeed.VolumeAndMute;
         if (v < 0) { await Task.Delay(150); (v, mute) = AudioVolume.GetVolumeAndMute(); }   // Windows briefly has no answer while it reshuffles audio devices: ask again
         // Once the sound item has shown, it stays: while Windows has no answer (headphones connecting, devices switching) it keeps its last look.
         // It is only hidden on a PC that has never had a sound device.
@@ -440,7 +440,7 @@ public partial class MenuBarWindow : OverlayWindow
             MediaText.Visibility = crowded ? Visibility.Collapsed : Visibility.Visible;
             MediaGlyph.Margin = crowded ? new Thickness(0) : new Thickness(0, 0, 6, 0);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private bool _volumeSeen;
@@ -452,15 +452,15 @@ public partial class MenuBarWindow : OverlayWindow
         var orange = new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x0A));
         var green = new SolidColorBrush(Color.FromRgb(0x30, 0xD1, 0x58));
 
-        var mic = PrivacyUsage.InUse("microphone");
-        bool muted = AudioVolume.GetMicMute() || PrivacyUsage.AccessOff("microphone");
+        var mic = StatusFeed.MicUsers;
+        bool muted = StatusFeed.MicMute || PrivacyUsage.AccessOff("microphone");
         MicButton.Visibility = Visibility.Visible;   // always there, so the mute switch can be reached
         if (mic.Count > 0) MicGlyph.Foreground = orange; else MicGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
         MicGlyph.Text = muted ? "\uF781" : "\uE720";   // a slashed microphone while muted
         MicGlyph.Opacity = 1;
         MicButton.ToolTip = (muted ? "Microphone muted" : "Microphone") + (mic.Count > 0 ? " · in use by " + string.Join(", ", mic) : "");
 
-        var cam = PrivacyUsage.InUse("webcam");
+        var cam = StatusFeed.CameraUsers;
         bool camOff = PrivacyUsage.AccessOff("webcam");
         CameraButton.Visibility = Visibility.Visible;
         if (cam.Count > 0) CameraGlyph.Foreground = green; else CameraGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
@@ -483,7 +483,7 @@ public partial class MenuBarWindow : OverlayWindow
         FitMedia();
     }
 
-    private void OnMediaChanged() => Dispatcher.BeginInvoke(async () => { try { await UpdateMediaAsync(); } catch { } });
+    private void OnMediaChanged() => Dispatcher.BeginInvoke(async () => { try { await UpdateMediaAsync(); } catch (Exception quiet) { ErrorLog.Note(quiet); } });
 
     // ===================== status item clicks =====================
     private void Clock_Click(object sender, RoutedEventArgs e) => ToggleBarPopup(ClockButton, () => new CalendarPopup());
@@ -574,6 +574,7 @@ public partial class MenuBarWindow : OverlayWindow
             owner.Tag = null;
             TurnArrow(owner, false);
             if (_popup == popup) { _popup = null; _popupOwner = null; }
+            StatusFeed.Forget();   // it may just have changed the sound or the microphone
             UpdateStatus();
         };
         owner.Tag = "Open";
@@ -621,6 +622,7 @@ public partial class MenuBarWindow : OverlayWindow
         float v = AudioVolume.GetVolume();
         if (v < 0) return;
         AudioVolume.SetVolume(v + (e.Delta > 0 ? 0.05f : -0.05f));
+        StatusFeed.Forget();
         UpdateStatus();
     }
 

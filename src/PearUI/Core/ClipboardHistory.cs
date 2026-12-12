@@ -409,6 +409,6 @@ public sealed class ClipboardHistory
             var json = JsonSerializer.Serialize(_items);
             File.WriteAllBytes(FilePath, ProtectedData.Protect(Encoding.UTF8.GetBytes(json), null, DataProtectionScope.CurrentUser));
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 }

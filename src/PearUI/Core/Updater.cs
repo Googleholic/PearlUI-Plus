@@ -195,8 +195,8 @@ internal static class Updater
             string dir = Path.Combine(Path.GetTempPath(), "PearUI-update");
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
-    private static void TryDelete(string path) { try { File.Delete(path); } catch { } }
+    private static void TryDelete(string path) { try { File.Delete(path); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
 }

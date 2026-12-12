@@ -51,7 +51,7 @@ public static class TerminalCommands
                 Write(name, "#!/bin/sh\nd=\"$(cd \"$(dirname \"$0\")\" && (pwd -W 2>/dev/null || pwd))\"\nexec powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$d/" + name + ".ps1\" \"$@\"\n");
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static void Write(string file, string text, bool crlf = false)

@@ -45,7 +45,7 @@ internal static class Motion
                     hz = Math.Max(hz, (int)dm.dmDisplayFrequency);
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return Math.Clamp(hz, 60, 360);
     }
 
@@ -63,16 +63,16 @@ internal static class Motion
         try
         {
             if (timeBeginPeriod(1) == 0)
-                AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { timeEndPeriod(1); } catch { } };
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { timeEndPeriod(1); } catch (Exception quiet) { ErrorLog.Note(quiet); } };
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
 
         try
         {
             System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(
                 typeof(System.Windows.Media.Animation.Timeline), new FrameworkPropertyMetadata((int?)MaxRefreshRate()));
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>

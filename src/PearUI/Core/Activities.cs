@@ -131,7 +131,7 @@ internal sealed class Activity : IActivity
             _detail = Loc.T("Stopping…");
         }
         // what listens for it may do real work, so not on the UI thread
-        Task.Run(() => { try { _cancel.Cancel(); } catch { } });
+        Task.Run(() => { try { _cancel.Cancel(); } catch (Exception quiet) { ErrorLog.Note(quiet); } });
         Activities.Post();
     }
 

@@ -61,7 +61,7 @@ public static class FullScreenGuard
             if (SHQueryUserNotificationState(out int state) == 0 &&
                 state is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE) return true;
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return false;
     }
 }

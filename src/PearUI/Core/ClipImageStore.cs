@@ -145,10 +145,10 @@ internal static class ClipImageStore
             {
                 string id = Path.GetFileNameWithoutExtension(file);
                 if (live.Contains(id)) continue;
-                try { File.Delete(file); deleted++; } catch { }
+                try { File.Delete(file); deleted++; } catch (Exception quiet) { ErrorLog.Note(quiet); }
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return deleted;
     }
 }

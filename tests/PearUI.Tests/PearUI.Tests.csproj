@@ -32,6 +32,9 @@
     <Compile Include="..\..\src\PearUI\Shell\HotCornerGeometry.cs" Link="Linked\HotCornerGeometry.cs" />
     <Compile Include="..\..\src\PearUI\Core\BadgeText.cs" Link="Linked\BadgeText.cs" />
     <Compile Include="..\..\src\PearUI\Core\ChangeGate.cs" Link="Linked\ChangeGate.cs" />
+    <Compile Include="..\..\src\PearUI\Core\AppMerge.cs" Link="Linked\AppMerge.cs" />
+    <Compile Include="..\..\src\PearUI\Core\SafeFile.cs" Link="Linked\SafeFile.cs" />
+    <Compile Include="..\..\src\PearUI\Core\TrimPolicy.cs" Link="Linked\TrimPolicy.cs" />
     <Compile Include="..\..\src\PearUI\Core\EfficiencyPolicy.cs" Link="Linked\EfficiencyPolicy.cs" />
     <Compile Include="..\..\src\PearUI\Core\InputSourceLabel.cs" Link="Linked\InputSourceLabel.cs" />
     <Compile Include="..\..\src\PearUI\Workspaces\DesktopList.cs" Link="Linked\DesktopList.cs" />

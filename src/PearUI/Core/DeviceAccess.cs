@@ -20,7 +20,7 @@ internal static class DeviceAccess
     private static void HideAway(AutomationElement win)
     {
         try { SetWindowPos(new IntPtr(win.Current.NativeWindowHandle), IntPtr.Zero, -32000, -32000, 0, 0, NoSize | NoZOrder | NoActivate); }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>"webcam" or "microphone" (the names Windows uses for its privacy settings).</summary>
@@ -38,7 +38,7 @@ internal static class DeviceAccess
     private static void GiveFocusBack(IntPtr window)
     {
         try { if (window != IntPtr.Zero && PearUI.Native.Win32.IsWindow(window)) PearUI.Native.Win32.ActivateWindow(window); }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static bool Apply(string kind, bool off, IntPtr returnTo)
@@ -79,7 +79,7 @@ internal static class DeviceAccess
 
             if (openedByUs)
             {
-                try { (SettingsWindow()?.GetCurrentPattern(WindowPattern.Pattern) as WindowPattern)?.Close(); } catch { }
+                try { (SettingsWindow()?.GetCurrentPattern(WindowPattern.Pattern) as WindowPattern)?.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
             }
             return true;
         }
@@ -104,6 +104,6 @@ internal static class DeviceAccess
         {
             if (el.GetCurrentPattern(TogglePattern.Pattern) is TogglePattern t && (t.Current.ToggleState == ToggleState.On) != on) t.Toggle();
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 }

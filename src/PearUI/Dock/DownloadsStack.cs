@@ -211,7 +211,7 @@ public sealed class DownloadsStack : OverlayWindow
             var data = new DataObject(DataFormats.FileDrop, new[] { path });
             DragDrop.DoDragDrop(item, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         finally
         {
             _dragging = false;

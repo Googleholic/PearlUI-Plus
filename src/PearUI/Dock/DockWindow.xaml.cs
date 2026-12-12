@@ -253,7 +253,7 @@ public partial class DockWindow : OverlayWindow
             if (_backdrop != null && _backdrop.IsVisible && _backdrop.Handle != IntPtr.Zero) return _backdrop.Handle;
             if (IsVisible && Handle != IntPtr.Zero) return LiquidGlass.WindowUnder(Handle) is var glass && glass != IntPtr.Zero ? glass : Handle;
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return IntPtr.Zero;
     }
 
@@ -276,7 +276,7 @@ public partial class DockWindow : OverlayWindow
                 return true;
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return false;
     }
 
@@ -470,7 +470,7 @@ public partial class DockWindow : OverlayWindow
                 }
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return AllApps.AllAppsIcon.Create();
     }
 
@@ -778,7 +778,7 @@ public partial class DockWindow : OverlayWindow
         var p = _preview;
         _preview = null;
         _previewFor = null;
-        try { p?.Close(); } catch { }
+        try { p?.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private void EdgeTick()

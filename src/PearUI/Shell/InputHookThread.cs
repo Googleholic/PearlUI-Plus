@@ -1,3 +1,4 @@
+using PearUI.Core;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
@@ -106,7 +107,7 @@ internal static class InputHookThread
         {
             if (msg.hwnd == IntPtr.Zero && msg.message == WM_APP_RUN)
             {
-                while (Work.TryDequeue(out var a)) { try { a(); } catch { } }
+                while (Work.TryDequeue(out var a)) { try { a(); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
                 continue;
             }
             TranslateMessage(ref msg);

@@ -166,7 +166,7 @@ internal static class Tiler
 
     private static void Post(Action<TileManager> act) => _thread?.BeginInvoke(() =>
     {
-        try { act(_manager); } catch { }
+        try { act(_manager); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         Plan();
     });
 
@@ -262,7 +262,7 @@ internal static class Tiler
             _host = new WindowsTileHost();
             _manager = new TileManager(_host);
             _due = new DispatcherTimer(DispatcherPriority.Normal);
-            _due.Tick += (_, _) => { _due.Stop(); try { _manager.Tick(); } catch { } Plan(); };
+            _due.Tick += (_, _) => { _due.Stop(); try { _manager.Tick(); } catch (Exception quiet) { ErrorLog.Note(quiet); } Plan(); };
             // Some windows get their title, or their desktop, only after they are shown.
             _late = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(700) };
             _late.Tick += (_, _) => { _late.Stop(); _manager.Soon(0); Plan(); };
@@ -334,7 +334,7 @@ internal static class Tiler
                     break;
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         Plan();
     }
 
@@ -390,7 +390,7 @@ internal static class Tiler
             list.Add(new(o.Id, mark, o.Frame, o.Maximized, o.Screen));
         }
         long number = ++_number;
-        void Write() { try { Origins.Value.Write(list, number); } catch { } }      // the next change tries again
+        void Write() { try { Origins.Value.Write(list, number); } catch (Exception quiet) { ErrorLog.Note(quiet); } }      // the next change tries again
         if (wait) Write(); else Task.Run(Write);
     }
 
@@ -412,7 +412,7 @@ internal static class Tiler
             using var p = System.Diagnostics.Process.GetProcessById((int)pid);
             started = p.StartTime.ToFileTimeUtc();
         }
-        catch { }       // it just ended, or Windows does not say
+        catch (Exception quiet) { ErrorLog.Note(quiet); }       // it just ended, or Windows does not say
         return new(pid, started, Win32.GetClass((IntPtr)hwnd));
     }
 }

@@ -32,7 +32,7 @@ public static class BackgroundAppManager
     public static List<BackgroundApp> Find(WindowTracker.ProcessSnapshot snap, IReadOnlyList<RunningApp> running)
     {
         var result = FindInstalled(snap, running);
-        try { result.AddRange(FindOther(result, running)); } catch { }
+        try { result.AddRange(FindOther(result, running)); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         // An "app" (as opposed to a background service): it has a Start menu entry, or a tray icon of its own (Electron apps such as
         // Discord, which start through an updater and have no entry that points at the program itself), or it lives in the folder of
         // an app that has a Start menu entry (Discord's app-1.2.3 folder next to its updater).
@@ -55,7 +55,7 @@ public static class BackgroundAppManager
                 if (isApp) result[i] = a with { IsApp = true };
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return result;
     }
 
@@ -89,7 +89,7 @@ public static class BackgroundAppManager
                 if (!seen.Add(exe ?? family ?? a.Aumid)) continue;
                 result.Add(new BackgroundApp(a.Name, a.Target, a.IconSource, exe, family));
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
         return result.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
@@ -97,7 +97,7 @@ public static class BackgroundAppManager
     private static List<BackgroundApp> FindOther(List<BackgroundApp> listed, IReadOnlyList<RunningApp> running)
     {
         var found = new Dictionary<string, BackgroundApp>(StringComparer.OrdinalIgnoreCase);
-        int session = Process.GetCurrentProcess().SessionId;
+        uint session = (uint)Process.GetCurrentProcess().SessionId;
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
         string own = Environment.ProcessPath;
 
@@ -111,13 +111,13 @@ public static class BackgroundAppManager
         var listedExes = listed.Select(l => l.ExePath).Where(p => p != null).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var listedFamilies = listed.Select(l => l.Family).Where(f => f != null).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var p in Process.GetProcesses())
+        foreach (var (pid, p) in ProcessScan.Programs)
         {
             try
             {
-                if (p.SessionId != session || p.Id == Environment.ProcessId) continue;
-                string path = Win32.GetProcessPath((uint)p.Id);
-                if (path == null || found.ContainsKey(path)) continue;
+                if (p.Session != session || pid == Environment.ProcessId) continue;
+                string path = p.Path;
+                if (found.ContainsKey(path)) continue;
                 string file = Path.GetFileName(path);
 
                 if (path.StartsWith(windows, StringComparison.OrdinalIgnoreCase) && !SystemAllow.Contains(file)) continue;   // Windows itself
@@ -135,8 +135,7 @@ public static class BackgroundAppManager
 
                 found[path] = new BackgroundApp(Describe(path), null, path, path, family);
             }
-            catch { }
-            finally { p.Dispose(); }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
         return found.Values.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
@@ -153,7 +152,7 @@ public static class BackgroundAppManager
             if (!string.IsNullOrWhiteSpace(v.FileDescription)) name = v.FileDescription.Trim();
             else if (!string.IsNullOrWhiteSpace(v.ProductName)) name = v.ProductName.Trim();
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         lock (Descriptions) Descriptions[path] = name;
         return name;
     }
@@ -175,7 +174,7 @@ public static class BackgroundAppManager
             if (TrayActivator.TryWakeMainWindow(app.ExePath)) return;
             OpenByStarting(app);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static void OpenByStarting(BackgroundApp app)
@@ -199,7 +198,7 @@ public static class BackgroundAppManager
 
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = dir });
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>Stops every process of the program (and the processes it started). Returns how many were stopped.</summary>

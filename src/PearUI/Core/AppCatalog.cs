@@ -39,7 +39,7 @@ public sealed class AppCatalog
         var t = new Thread(() =>
         {
             try { _apps = Enumerate(); }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
             finally { tcs.TrySetResult(); }
         }) { IsBackground = true, Name = "PearUI.AppCatalog" };
         t.SetApartmentState(ApartmentState.STA); // Shell COM objects require STA
@@ -82,7 +82,7 @@ public sealed class AppCatalog
                         string target = item.ExtendedProperty("System.Link.TargetParsingPath") as string;
                         if (!string.IsNullOrEmpty(target) && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exe = target;
                     }
-                    catch { }
+                    catch (Exception quiet) { ErrorLog.Note(quiet); }
                 }
                 list.Add(new AppEntry { Name = name, Aumid = path, ExePath = exe });
             }
@@ -104,12 +104,10 @@ public sealed class AppCatalog
             .Select(g => g.First());
 
         // Several shortcuts for the same program (VLC, "VLC skinned", "Reset VLC…"; PowerShell and PowerShell (x86))
-        // collapse into the main one. Programs that host many different tools are never merged.
-        var merged = unique
-            .GroupBy(a => a.ExePath != null && !SharedHosts.Contains(Path.GetFileName(a.ExePath))
-                ? "exe:" + Path.GetFileName(a.ExePath).ToLowerInvariant()
-                : "id:" + a.Aumid, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.OrderBy(MainScore).ThenBy(a => a.Name.Length).First());
+        // collapse into the main one. Programs that host many different tools are never merged, nor are different programs
+        // that share a file name (see AppMerge).
+        var merged = AppMerge.Merge(unique,
+            a => a.ExePath != null && !SharedHosts.Contains(Path.GetFileName(a.ExePath)) ? a.ExePath : null, a => a.Name, MainScore);
 
         return merged.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
@@ -168,7 +166,7 @@ public sealed class AppCatalog
                     }
                     if (url != null && icon != null && File.Exists(icon)) map[url] = icon;
                 }
-                catch { }
+                catch (Exception quiet) { ErrorLog.Note(quiet); }
             }
         }
         return map;
@@ -209,7 +207,7 @@ public sealed class AppCatalog
             if (Path.IsPathRooted(parsingName) && parsingName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 return Path.GetFullPath(parsingName);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return null;
     }
 }

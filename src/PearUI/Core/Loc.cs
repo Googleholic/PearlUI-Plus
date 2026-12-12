@@ -126,7 +126,7 @@ internal static class Loc
             foreach (object child in LogicalTreeHelper.GetChildren(d))
                 if (child is DependencyObject c && c is not System.Windows.Media.Visual) TranslateTree(c);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static void TranslateOne(FrameworkElement fe)
@@ -145,7 +145,7 @@ internal static class Loc
                 tbBtn.Tag = T(tag);
             if (fe.ToolTip is string tip) fe.ToolTip = T(tip);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static void TranslateBlock(TextBlock tb)

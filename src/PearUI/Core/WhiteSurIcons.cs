@@ -104,7 +104,7 @@ internal static class WhiteSurIcons
     {
         lock (Gate)
         {
-            try { Directory.CreateDirectory(Folder); File.WriteAllText(MapFile, JsonSerializer.Serialize(Map())); } catch { }
+            try { Directory.CreateDirectory(Folder); File.WriteAllText(MapFile, JsonSerializer.Serialize(Map())); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
     }
 
@@ -138,7 +138,7 @@ internal static class WhiteSurIcons
     public static void Forget()
     {
         lock (Gate) { _map = new(); }
-        try { if (Directory.Exists(Folder)) Directory.Delete(Folder, true); } catch { }
+        try { if (Directory.Exists(Folder)) Directory.Delete(Folder, true); } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static async Task<Dictionary<string, string>> LoadIndexAsync(CancellationToken ct)
@@ -276,10 +276,10 @@ internal static class WhiteSurIcons
                     found++;
                 }
                 catch (OperationCanceledException) { throw; }
-                catch { }   // this one icon failed: the app keeps its own
+                catch (Exception quiet) { ErrorLog.Note(quiet); }   // this one icon failed: the app keeps its own
             }
             foreach (var kv in Specials())
-                try { await EnsureSpecialAsync(kv.Key, kv.Value, ct); } catch (OperationCanceledException) { throw; } catch { }
+                try { await EnsureSpecialAsync(kv.Key, kv.Value, ct); } catch (OperationCanceledException) { throw; } catch (Exception quiet) { ErrorLog.Note(quiet); }
             return (found, total);
         }
         finally { Interlocked.Exchange(ref _running, 0); }

@@ -71,7 +71,7 @@ internal sealed class DownloadsWatch : IActivitySource
         lock (_gate)
         {
             if (_watcher == null || _files.Count > 0) return;
-            try { foreach (string f in Directory.EnumerateFiles(_folder, "*.*").Where(PartialDownload.IsPartial)) Noticed(f); } catch { }
+            try { foreach (string f in Directory.EnumerateFiles(_folder, "*.*").Where(PartialDownload.IsPartial)) Noticed(f); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
     }
 

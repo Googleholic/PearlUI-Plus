@@ -457,7 +457,7 @@ public sealed class CalendarPopup : BarPopup
         if (!string.IsNullOrWhiteSpace(_evLocation)) url += "&location=" + Uri.EscapeDataString(_evLocation.Trim());
         if (TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out var iana)) url += "&ctz=" + Uri.EscapeDataString(iana);
 
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         _addingEvent = false;
         CloseMenu();
     }
@@ -492,11 +492,11 @@ public sealed class CalendarPopup : BarPopup
 
         var open = TextButton("Open Google Calendar settings", () =>
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://calendar.google.com/calendar/u/0/r/settings") { UseShellExecute = true }); } catch { }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://calendar.google.com/calendar/u/0/r/settings") { UseShellExecute = true }); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         });
         var openMs = TextButton("Open Outlook calendar settings", () =>
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://outlook.live.com/calendar/0/options/calendar/SharedCalendars") { UseShellExecute = true }); } catch { }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://outlook.live.com/calendar/0/options/calendar/SharedCalendars") { UseShellExecute = true }); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         });
         var links = new StackPanel { Orientation = Orientation.Horizontal };
         open.Content = new TextBlock { Text = "Google settings", FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
@@ -614,7 +614,7 @@ public sealed class CalendarPopup : BarPopup
             Content = t, Height = 34, HorizontalAlignment = HorizontalAlignment.Stretch, BorderThickness = new Thickness(0),
             Cursor = Cursors.Hand, Focusable = false, Template = template,
         };
-        b.Click += async (_, _) => { try { await click(); } catch { } };
+        b.Click += async (_, _) => { try { await click(); } catch (Exception quiet) { ErrorLog.Note(quiet); } };
         return b;
     }
 

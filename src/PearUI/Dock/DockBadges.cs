@@ -65,7 +65,7 @@ internal sealed class DockBadges
             _given = found;
             Changed?.Invoke();
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         finally { _reading = false; }
     }
 

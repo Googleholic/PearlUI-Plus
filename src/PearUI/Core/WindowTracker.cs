@@ -95,7 +95,6 @@ public sealed class WindowTracker : IDisposable
         Hook(Win32.EVENT_SYSTEM_MINIMIZESTART, Win32.EVENT_SYSTEM_MINIMIZEEND);
         Hook(Win32.EVENT_OBJECT_DESTROY, Win32.EVENT_OBJECT_HIDE);
         Hook(Win32.EVENT_OBJECT_CLOAKED, Win32.EVENT_OBJECT_UNCLOAKED);   // virtual desktop switches
-        Hook(Win32.EVENT_OBJECT_LOCATIONCHANGE, Win32.EVENT_OBJECT_LOCATIONCHANGE);
         Hook(Win32.EVENT_OBJECT_NAMECHANGE, Win32.EVENT_OBJECT_NAMECHANGE);
 
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Efficiency.Interval(Poll.WindowTracker) };
@@ -111,6 +110,25 @@ public sealed class WindowTracker : IDisposable
         var h = Win32.SetWinEventHook(min, max, IntPtr.Zero, _winEventProc, 0, 0,
             Win32.WINEVENT_OUTOFCONTEXT | Win32.WINEVENT_SKIPOWNPROCESS);
         if (h != IntPtr.Zero) _hooks.Add(h);
+    }
+
+    private IntPtr _moveHook;
+    private uint _moveThread;
+
+    /// <summary>
+    /// Moves and resizes are only listened to for the window in front (its thread): for the whole PC, Windows also reports every
+    /// movement of the mouse pointer that way.
+    /// </summary>
+    private void WatchMoves(IntPtr hwnd)
+    {
+        uint pid = 0, thread = hwnd == IntPtr.Zero ? 0 : Win32.GetWindowThreadProcessId(hwnd, out pid);
+        if (thread == _moveThread && (_moveHook != IntPtr.Zero || thread == 0)) return;
+        if (_moveHook != IntPtr.Zero) Win32.UnhookWinEvent(_moveHook);
+        _moveHook = IntPtr.Zero;
+        _moveThread = thread;
+        if (thread != 0 && pid != _ownPid)
+            _moveHook = Win32.SetWinEventHook(Win32.EVENT_OBJECT_LOCATIONCHANGE, Win32.EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, _winEventProc, pid, thread,
+                Win32.WINEVENT_OUTOFCONTEXT | Win32.WINEVENT_SKIPOWNPROCESS);
     }
 
     private DispatcherOperation _pendingRefresh;
@@ -166,6 +184,7 @@ public sealed class WindowTracker : IDisposable
             ForegroundWindow = hwnd;
             ForegroundApp = Describe(hwnd, pid);
         }
+        WatchMoves(ForegroundWindow);
         ForegroundChanged?.Invoke();
     }
 
@@ -322,7 +341,7 @@ public sealed class WindowTracker : IDisposable
         return new RunningApp { Key = key, ExePath = exe, Aumid = aumid, Name = ResolveName(aumid, exe) };
     }
 
-    private readonly ConcurrentDictionary<uint, string> _mainProgramCache = new();
+    private readonly ConcurrentDictionary<(uint Pid, string Exe), string> _mainProgramCache = new();   // with the program: Windows gives process ids out again
 
     private static bool IsHelper(string exe) =>
         exe != null && System.IO.Path.GetFileNameWithoutExtension(exe).Contains("helper", StringComparison.OrdinalIgnoreCase);
@@ -331,7 +350,7 @@ public sealed class WindowTracker : IDisposable
     private string MainProgramFor(string exe, uint pid)
     {
         if (!IsHelper(exe)) return exe;
-        return _mainProgramCache.GetOrAdd(pid, _ =>
+        return _mainProgramCache.GetOrAdd((pid, exe), _ =>
         {
             string current = exe;
             uint p = pid;
@@ -371,7 +390,7 @@ public sealed class WindowTracker : IDisposable
                     if (!string.IsNullOrWhiteSpace(vi.FileDescription)) return vi.FileDescription.Trim();
                     if (!string.IsNullOrWhiteSpace(vi.ProductName)) return vi.ProductName.Trim();
                 }
-                catch { }
+                catch (Exception quiet) { ErrorLog.Note(quiet); }
                 return Path.GetFileNameWithoutExtension(exe);
             }
             return aumid;
@@ -482,7 +501,7 @@ public sealed class WindowTracker : IDisposable
                         || Matches(p, new RunningApp { ExePath = exe, Aumid = a.Aumid })))) continue; // pinned: handled there
                 result.Add(a);
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
         return result;
     }
@@ -506,7 +525,7 @@ public sealed class WindowTracker : IDisposable
                 if (resolved != null && snap.Paths.Contains(resolved)) return true;
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return false;
     }
 
@@ -583,6 +602,7 @@ public sealed class WindowTracker : IDisposable
     {
         foreach (var h in _hooks) Win32.UnhookWinEvent(h);
         _hooks.Clear();
+        WatchMoves(IntPtr.Zero);
         _timer?.Stop();
     }
 }

@@ -49,7 +49,7 @@ internal static class NotificationCards
                     finally { process.Dispose(); }
                 }
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
         if (!string.IsNullOrEmpty(exe))
         {
@@ -288,7 +288,7 @@ internal static class NotificationBanners
         _started = false;
         NotificationService.Instance.Arrived -= Show;
         Tick.Stop();
-        foreach (var b in Open.ToList()) { try { b.Close(); } catch { } }
+        foreach (var b in Open.ToList()) { try { b.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
         Open.Clear();
     }
 
@@ -349,7 +349,7 @@ internal static class NotificationBanners
             Open.Remove(b);
             var fly = new DoubleAnimation(b.Left, b.BaseLeft + 420, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
             var fade = new DoubleAnimation(b.Opacity, 0, TimeSpan.FromMilliseconds(170));
-            fade.Completed += (_, _) => { try { b.Close(); } catch { } };
+            fade.Completed += (_, _) => { try { b.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); } };
             b.BeginAnimation(Window.LeftProperty, fly);
             b.BeginAnimation(Window.OpacityProperty, fade);
             Layout(null);   // the ones below move up
@@ -371,7 +371,7 @@ internal static class NotificationBanners
     {
         if (!Open.Remove(b)) return;
         var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180));
-        fade.Completed += (_, _) => { try { b.Close(); } catch { } };
+        fade.Completed += (_, _) => { try { b.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); } };
         b.BeginAnimation(Window.OpacityProperty, fade);
         Layout(null);
     }

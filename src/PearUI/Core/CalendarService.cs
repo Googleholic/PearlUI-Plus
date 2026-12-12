@@ -50,7 +50,7 @@ public static class CalendarService
             var list = await store.FindAppointmentsAsync(new DateTimeOffset(from), to - from, options);
 
             var names = new Dictionary<string, string>();
-            try { foreach (var c in await store.FindAppointmentCalendarsAsync()) names[c.LocalId] = c.DisplayName; } catch { }
+            try { foreach (var c in await store.FindAppointmentCalendarsAsync()) names[c.LocalId] = c.DisplayName; } catch (Exception quiet) { ErrorLog.Note(quiet); }
 
             var events = new List<CalendarEvent>();
             foreach (var a in list)

@@ -208,7 +208,7 @@ public sealed class DisksPopup : BarPopup
                 any = true;
                 root.Children.Add(MakeRow(d));
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
         if (!any) root.Children.Add(PopupParts.Small("No disks found."));
         Content = root;

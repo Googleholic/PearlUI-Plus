@@ -23,6 +23,9 @@ public static class GameDetector
 
     private static readonly Dictionary<uint, bool> ByProcess = new();
 
+    /// <summary>The process ended: Windows may give its id to another program.</summary>
+    public static void Forget(uint pid) { lock (ByProcess) ByProcess.Remove(pid); }
+
     /// <summary>Raised just before PearUI brings a game forward, so the bars can release their reserved space first.</summary>
     public static event Action AboutToActivate;
     public static void RaiseAboutToActivate() => AboutToActivate?.Invoke();

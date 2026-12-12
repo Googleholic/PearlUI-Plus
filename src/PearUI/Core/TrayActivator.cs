@@ -36,7 +36,7 @@ public static class TrayActivator
                 if (path != null && SameProgram(path, exePath)) return true;
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return false;
     }
 
@@ -130,7 +130,7 @@ public static class TrayActivator
                 if (path != null) set.Add(path);
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return set;
     }
 
@@ -152,7 +152,7 @@ public static class TrayActivator
                 return true;
             }, IntPtr.Zero);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return found;
     }
 

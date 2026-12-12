@@ -81,7 +81,7 @@ internal sealed class TaskbarProgress : IActivitySource, UiaClient.IPropertyChan
                 {
                     if (life != _life) return;
                     Detach();
-                    try { if (Listen()) break; } catch { }
+                    try { if (Listen()) break; } catch (Exception quiet) { ErrorLog.Note(quiet); }
                 }
             }
             Queue(0);
@@ -133,8 +133,8 @@ internal sealed class TaskbarProgress : IActivitySource, UiaClient.IPropertyChan
     {
         foreach (var e in _taskbars)
         {
-            try { _uia.RemovePropertyChangedEventHandler(e, this); } catch { }   // a taskbar that is gone
-            try { _uia.RemoveStructureChangedEventHandler(e, this); } catch { }
+            try { _uia.RemovePropertyChangedEventHandler(e, this); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // a taskbar that is gone
+            try { _uia.RemoveStructureChangedEventHandler(e, this); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
         _taskbars.Clear();
         foreach (var e in _entries.Values) e.Shown?.Drop();
@@ -164,7 +164,7 @@ internal sealed class TaskbarProgress : IActivitySource, UiaClient.IPropertyChan
         if (FullScreenGuard.IsFullScreenAppActive()) { _timer.Change(5000, Timeout.Infinite); return; }
         lock (_timer) _due = long.MaxValue;
         int again = 0;
-        lock (_gate) { try { again = Read(); } catch { } }
+        lock (_gate) { try { again = Read(); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
         if (again > 0) Queue(again);
     }
 

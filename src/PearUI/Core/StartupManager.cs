@@ -61,22 +61,22 @@ public static class StartupManager
             k.DeleteValue("MacUI", false);
             k.DeleteValue("PearUI", false);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
 
         if (!enabled)
         {
             DeleteLogonTask();
-            try { if (File.Exists(ShortcutPath)) File.Delete(ShortcutPath); } catch { }
-            try { using var k = Registry.CurrentUser.OpenSubKey(SerializeKey, true); k?.DeleteValue("StartupDelayInMSec", false); } catch { }
+            try { if (File.Exists(ShortcutPath)) File.Delete(ShortcutPath); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+            try { using var k = Registry.CurrentUser.OpenSubKey(SerializeKey, true); k?.DeleteValue("StartupDelayInMSec", false); } catch (Exception quiet) { ErrorLog.Note(quiet); }
             return;
         }
 
         // No Explorer start-up delay for this user's startup items.
-        try { using var k = Registry.CurrentUser.CreateSubKey(SerializeKey); k.SetValue("StartupDelayInMSec", 0, RegistryValueKind.DWord); } catch { }
+        try { using var k = Registry.CurrentUser.CreateSubKey(SerializeKey); k.SetValue("StartupDelayInMSec", 0, RegistryValueKind.DWord); } catch (Exception quiet) { ErrorLog.Note(quiet); }
 
         if (CreateLogonTask())
         {
-            try { if (File.Exists(ShortcutPath)) File.Delete(ShortcutPath); } catch { } // never start twice
+            try { if (File.Exists(ShortcutPath)) File.Delete(ShortcutPath); } catch (Exception quiet) { ErrorLog.Note(quiet); } // never start twice
             return;
         }
         CreateStartupShortcut();
@@ -94,7 +94,7 @@ public static class StartupManager
                 if (enabled) await task.RequestEnableAsync();   // the user can still turn it off in Settings > Apps > Startup
                 else task.Disable();
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }).Wait(10000);
     }
 
@@ -143,7 +143,7 @@ public static class StartupManager
             string file = Path.Combine(Path.GetTempPath(), "pearui-logon-task.xml");
             File.WriteAllText(file, xml, System.Text.Encoding.Unicode);
             int code = RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{file}\" /F");
-            try { File.Delete(file); } catch { }
+            try { File.Delete(file); } catch (Exception quiet) { ErrorLog.Note(quiet); }
             return code == 0;
         }
         catch { return false; }
@@ -151,7 +151,7 @@ public static class StartupManager
 
     private static void DeleteLogonTask()
     {
-        try { RunSchtasks($"/Delete /TN \"{TaskName}\" /F"); } catch { }
+        try { RunSchtasks($"/Delete /TN \"{TaskName}\" /F"); } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static int RunSchtasks(string args)
@@ -186,6 +186,6 @@ public static class StartupManager
             lnk.Description = "PearUI";
             lnk.Save();
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 }

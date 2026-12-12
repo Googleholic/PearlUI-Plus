@@ -126,13 +126,13 @@ internal sealed class WindowPreviewPopup : OverlayWindow
                 };
                 Win32.DwmUpdateThumbnailProperties(c.Handle, ref props);
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
     }
 
     private void ReleaseThumbs()
     {
         foreach (var c in _cards)
-            if (c.Handle != IntPtr.Zero) { try { Win32.DwmUnregisterThumbnail(c.Handle); } catch { } c.Handle = IntPtr.Zero; }
+            if (c.Handle != IntPtr.Zero) { try { Win32.DwmUnregisterThumbnail(c.Handle); } catch (Exception quiet) { ErrorLog.Note(quiet); } c.Handle = IntPtr.Zero; }
     }
 }

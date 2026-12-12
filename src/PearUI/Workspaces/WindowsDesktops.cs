@@ -44,7 +44,7 @@ internal sealed class WindowsDesktops : IDesktops
             using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops\Desktops\" + id.ToString("B").ToUpperInvariant());
             name = k?.GetValue("Name") as string;
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return string.IsNullOrWhiteSpace(name) ? Loc.F("Desktop {0}", DesktopState.All.ToList().IndexOf(id) + 1) : name;
     }
 }

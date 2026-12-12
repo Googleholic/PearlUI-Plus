@@ -85,7 +85,7 @@ public static class WindowAnimator
                 w.Close();
             });
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>True while an animation is playing; PearUI holds back its own window refresh until it ends.</summary>
@@ -96,26 +96,38 @@ public static class WindowAnimator
         bool last;
         lock (Busy) { Busy.Remove(hwnd); last = Busy.Count == 0; }
         // The window list was not refreshed during the animation: catch up once.
-        if (last) try { System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => { WindowTracker.Instance.Refresh(); _primeTimer?.Stop(); _primeTimer?.Start(); }); } catch { }
+        if (last) try { System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => { WindowTracker.Instance.Refresh(); _primeTimer?.Stop(); _primeTimer?.Start(); }); } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     // ---------- opening a minimised window again: the genie in reverse
     // A minimised window can't be photographed, so the picture from when it was minimised is kept and played backwards.
-    private sealed record Snap(BitmapSource Picture, Win32.RECT Frame, DateTime At);
+    // Kept as a JPEG (about 1 MB, and back in some 20 ms): as they are, the pictures of eight windows on a wide screen take over 200 MB.
+    private sealed record Snap(byte[] Jpeg, Win32.RECT Frame, DateTime At)
+    {
+        public BitmapSource Picture()
+        {
+            using var stream = new System.IO.MemoryStream(Jpeg);
+            var picture = new FormatConvertedBitmap(BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad), PixelFormats.Pbgra32, null, 0);
+            picture.Freeze();
+            return picture;
+        }
+    }
     private static readonly Dictionary<IntPtr, Snap> Snaps = new();
     private const int MaxPictures = 8;
 
     /// <summary>The last picture of a window, or null.</summary>
     public static BitmapSource PictureOf(IntPtr hwnd)
     {
-        lock (Snaps) return Snaps.TryGetValue(hwnd, out var s) ? s.Picture : null;
+        Snap snap;
+        lock (Snaps) if (!Snaps.TryGetValue(hwnd, out snap)) return null;
+        return snap.Picture();
     }
 
-    private static void Remember(IntPtr hwnd, BitmapSource picture, Win32.RECT frame)
+    private static void Remember(IntPtr hwnd, byte[] jpeg, Win32.RECT frame)
     {
         lock (Snaps)
         {
-            Snaps[hwnd] = new Snap(picture, frame, DateTime.Now);
+            Snaps[hwnd] = new Snap(jpeg, frame, DateTime.Now);
             foreach (var gone in Snaps.Keys.Where(h => !Win32.IsWindow(h)).ToList()) Snaps.Remove(gone);
             // Pictures are big: keep a few. A window that is minimised is the one that will be needed, so those go last.
             while (Snaps.Count > MaxPictures)
@@ -145,7 +157,7 @@ public static class WindowAnimator
             if (!has) Prime(fg);
         };
         WindowTracker.Instance.ForegroundMoved += _ => { _primeTimer.Stop(); _primeTimer.Start(); };
-        WindowTracker.Instance.AppsChanged += () => { try { PrimeMissing(); } catch { } };
+        WindowTracker.Instance.AppsChanged += () => { try { PrimeMissing(); } catch (Exception quiet) { ErrorLog.Note(quiet); } };
         PrimeMissing();
     }
 
@@ -182,13 +194,13 @@ public static class WindowAnimator
                 try
                 {
                     if (!Win32.IsWindow(hwnd) || Win32.IsIconic(hwnd)) return;
-                    var picture = Capture(hwnd, frame);
-                    if (picture != null) Remember(hwnd, picture, frame);
+                    using var photo = Photograph(hwnd, frame);
+                    if (photo != null) Remember(hwnd, Pack(photo), frame);
                 }
-                catch { }
+                catch (Exception ex) { ErrorLog.Note(ex); }
             }, System.Windows.Threading.DispatcherPriority.Background);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>
@@ -249,7 +261,7 @@ public static class WindowAnimator
         {
             AnimDispatcher.BeginInvoke(() =>
             {
-                try { new Player(hwnd, false, snap.Frame, snap.Picture, hasDock, dock, () => Release(hwnd), restore: true, activate: activate, anchor: anchor, dockWidthPx: dockWidth).Start(); }
+                try { new Player(hwnd, false, snap.Frame, snap.Picture(), hasDock, dock, () => Release(hwnd), restore: true, activate: activate, anchor: anchor, dockWidthPx: dockWidth).Start(); }
                 catch (Exception ex) { Log(ex); Release(hwnd); PlainRestore(); }
             });
         }
@@ -287,9 +299,13 @@ public static class WindowAnimator
             {
                 try
                 {
-                    var picture = Capture(hwnd, frame);
-                    if (picture == null) { Release(hwnd); Plain(hwnd, minimize); return; }
-                    if (minimize) Remember(hwnd, picture, frame);
+                    BitmapSource picture;
+                    using (var photo = Photograph(hwnd, frame))
+                    {
+                        if (photo == null) { Release(hwnd); Plain(hwnd, minimize); return; }
+                        if (minimize) Remember(hwnd, Pack(photo), frame);
+                        picture = ToPicture(photo);
+                    }
                     new Player(hwnd, minimize, frame, picture, hasDock, dock, () => Release(hwnd), anchor: anchor, dockWidthPx: dockWidth).Start();
                 }
                 catch (Exception ex)
@@ -311,7 +327,7 @@ public static class WindowAnimator
     // Fall back to the plain action, and leave a trace in the error log.
     private static void Log(Exception ex)
     {
-        try { System.IO.File.AppendAllText(System.IO.Path.Combine(SettingsStore.Folder, "error.log"), $"[{DateTime.Now:O}] window animation: {ex}{Environment.NewLine}{Environment.NewLine}"); } catch { }
+        ErrorLog.Note(ex);
     }
 
     private static bool CanAnimate(IntPtr hwnd)
@@ -348,6 +364,37 @@ public static class WindowAnimator
     /// <summary>A picture of the window's visible area, or null when it can't be taken.</summary>
     private static BitmapSource Capture(IntPtr hwnd, Win32.RECT frame)
     {
+        using var photo = Photograph(hwnd, frame);
+        return photo == null ? null : ToPicture(photo);
+    }
+
+    private static readonly System.Drawing.Imaging.ImageCodecInfo JpegCodec =
+        System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+
+    private static byte[] Pack(Bitmap photo)
+    {
+        using var settings = new System.Drawing.Imaging.EncoderParameters(1);
+        settings.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
+        using var stream = new System.IO.MemoryStream();
+        photo.Save(stream, JpegCodec, settings);
+        return stream.ToArray();
+    }
+
+    private static BitmapSource ToPicture(Bitmap photo)
+    {
+        var data = photo.LockBits(new GdiRect(0, 0, photo.Width, photo.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+        BitmapSource full;
+        try { full = BitmapSource.Create(photo.Width, photo.Height, 96, 96, PixelFormats.Bgr32, null, data.Scan0, data.Stride * data.Height, data.Stride); }
+        finally { photo.UnlockBits(data); }
+        full.Freeze();
+        // PrintWindow leaves alpha at 0: make the picture opaque, or the genie's 3D surface draws it see-through.
+        var opaque = new FormatConvertedBitmap(full, PixelFormats.Pbgra32, null, 0);
+        opaque.Freeze();
+        return opaque;
+    }
+
+    private static Bitmap Photograph(IntPtr hwnd, Win32.RECT frame)
+    {
         if (!GetWindowRectNative(hwnd, out var wr) || wr.Width <= 0 || wr.Height <= 0) return null;
         using var bmp = new Bitmap(wr.Width, wr.Height, PixelFormat.Format32bppRgb);
         using (var g = Graphics.FromImage(bmp))
@@ -363,21 +410,11 @@ public static class WindowAnimator
             if (!ok) return null;
         }
 
-        var data = bmp.LockBits(new GdiRect(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-        BitmapSource full;
-        try { full = BitmapSource.Create(bmp.Width, bmp.Height, 96, 96, PixelFormats.Bgr32, null, data.Scan0, data.Stride * data.Height, data.Stride); }
-        finally { bmp.UnlockBits(data); }
-        full.Freeze();
-
         // The window rectangle includes the invisible resize border and shadow: keep only what is drawn.
         int x = Math.Clamp(frame.Left - wr.Left, 0, bmp.Width - 1), y = Math.Clamp(frame.Top - wr.Top, 0, bmp.Height - 1);
         int w = Math.Min(frame.Width, bmp.Width - x), h = Math.Min(frame.Height, bmp.Height - y);
         if (w < 50 || h < 50) return null;
-        var cropped = new CroppedBitmap(full, new Int32Rect(x, y, w, h));
-        // PrintWindow leaves alpha at 0: make the picture opaque, or the genie's 3D surface draws it see-through.
-        var opaque = new FormatConvertedBitmap(cropped, PixelFormats.Pbgra32, null, 0);
-        opaque.Freeze();
-        return opaque;
+        return bmp.Clone(new GdiRect(x, y, w, h), PixelFormat.Format32bppRgb);
     }
 
     private sealed class Player
@@ -569,7 +606,7 @@ public static class WindowAnimator
                             int on = 1;
                             Win32.DwmSetWindowAttribute(_hwnd, 3 /*DWMWA_TRANSITIONS_FORCEDISABLED*/, ref on, sizeof(int));
                         }
-                        catch { }
+                        catch (Exception quiet) { ErrorLog.Note(quiet); }
                         Win32.ShowWindowAsync(_hwnd, Win32.SW_RESTORE);
                     }
                 }
@@ -646,13 +683,13 @@ public static class WindowAnimator
                 int on = 1;
                 Win32.DwmSetWindowAttribute(_hwnd, 3 /*DWMWA_TRANSITIONS_FORCEDISABLED*/, ref on, sizeof(int));
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
             // A Windows app (Calculator, Settings: ApplicationFrameWindow) hides with a ghost of the window that fades out above everything,
             // ours included. The ghost has the app's own minimise, maximise and close buttons and none of ours, so they showed for a moment.
             // Hiding the window first, with Windows' animation switched off, leaves no ghost; then the close goes to it as usual.
             if (!_minimize && IsAppFrame(_hwnd))
             {
-                try { Win32.ShowWindowAsync(_hwnd, Win32.SW_HIDE); _hiddenFirst = true; } catch { }
+                try { Win32.ShowWindowAsync(_hwnd, Win32.SW_HIDE); _hiddenFirst = true; } catch (Exception quiet) { ErrorLog.Note(quiet); }
             }
             Plain(_hwnd, _minimize);
         }
@@ -671,7 +708,7 @@ public static class WindowAnimator
         private void Finish()
         {
             CompositionTarget.Rendering -= OnFrame;
-            try { _win.Close(); } catch { }
+            try { _win.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
             _done();
 
             // Give the window time to go (or to refuse, e.g. a "save changes?" box), then restore Windows' transitions.
@@ -692,13 +729,13 @@ public static class WindowAnimator
                             again.Tick += (_, _) =>
                             {
                                 again.Stop();
-                                try { if (Win32.IsWindow(_hwnd)) Win32.ShowWindowAsync(_hwnd, 8 /*SW_SHOWNA*/); } catch { }
+                                try { if (Win32.IsWindow(_hwnd)) Win32.ShowWindowAsync(_hwnd, 8 /*SW_SHOWNA*/); } catch (Exception quiet) { ErrorLog.Note(quiet); }
                             };
                             again.Start();
                         }
                     }
                 }
-                catch { }
+                catch (Exception quiet) { ErrorLog.Note(quiet); }
             };
             timer.Start();
         }

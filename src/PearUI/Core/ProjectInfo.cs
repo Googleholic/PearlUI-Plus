@@ -216,7 +216,7 @@ internal static class ProjectInfo
         {
             if (File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < maxAge) return await File.ReadAllTextAsync(file);
             using var resp = await Http.GetAsync(url);
-            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) { try { File.Delete(file); } catch { } return null; }
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) { try { File.Delete(file); } catch (Exception quiet) { ErrorLog.Note(quiet); } return null; }
             resp.EnsureSuccessStatusCode();
             string text = await resp.Content.ReadAsStringAsync();
             Directory.CreateDirectory(CacheDir);

@@ -84,12 +84,12 @@ public static class TaskbarController
 
     private static void SaveOriginalState(int state)
     {
-        try { using var k = Registry.CurrentUser.CreateSubKey(Key); k.SetValue("TaskbarOriginalState", state); } catch { }
+        try { using var k = Registry.CurrentUser.CreateSubKey(Key); k.SetValue("TaskbarOriginalState", state); } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static void ClearOriginalState()
     {
-        try { using var k = Registry.CurrentUser.CreateSubKey(Key); k.DeleteValue("TaskbarOriginalState", false); } catch { }
+        try { using var k = Registry.CurrentUser.CreateSubKey(Key); k.DeleteValue("TaskbarOriginalState", false); } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     public static void RestoreIfCrashed()
@@ -104,6 +104,6 @@ public static class TaskbarController
                 ClearOriginalState();
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 }

@@ -55,7 +55,7 @@ public static class Launch
     public static void Terminal(bool newTab = false, string directory = null)
     {
         try { global::PearUI.Terminal.TerminalWindow.ShowOrActivate(newTab, directory); }
-        catch { try { Process.Start(new ProcessStartInfo("cmd.exe") { UseShellExecute = true }); } catch { } }
+        catch { try { Process.Start(new ProcessStartInfo("cmd.exe") { UseShellExecute = true }); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
     }
 
     public static void RevealInExplorer(string path)
@@ -65,7 +65,7 @@ public static class Launch
             if (File.Exists(path) || Directory.Exists(path))
                 Process.Start("explorer.exe", $"/select,\"{path}\"");
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     public static void Settings(string page = "") => Open("ms-settings:" + page);

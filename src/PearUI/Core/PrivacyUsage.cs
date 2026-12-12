@@ -46,8 +46,8 @@ internal static class PrivacyUsage
     {
         var apps = new List<string>(Read(capability).Apps);
         // The microphone is also reported by the audio system itself, which is the most reliable sign that something is recording.
-        if (capability == "microphone") { try { apps.AddRange(PearUI.Native.AppAudio.ActiveRecorders()); } catch { } }
-        if (capability == "webcam") { try { apps.AddRange(PearUI.Native.CameraActivity.ActiveApps()); } catch { } }   // Windows' own camera activity report
+        if (capability == "microphone") { try { apps.AddRange(PearUI.Native.AppAudio.ActiveRecorders()); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
+        if (capability == "webcam") { try { apps.AddRange(PearUI.Native.CameraActivity.ActiveApps()); } catch (Exception quiet) { ErrorLog.Note(quiet); } }   // Windows' own camera activity report
         return apps.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -72,7 +72,7 @@ internal static class PrivacyUsage
                 else if (IsRunning(k)) apps.Add(name.Split('_')[0].Split('.').Last());
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return apps;
     }
 
@@ -105,7 +105,7 @@ internal static class PrivacyUsage
             using var k = Registry.CurrentUser.CreateSubKey(Store + capability);
             k.SetValue("Value", allow ? "Allow" : "Deny", RegistryValueKind.String);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         lock (CacheLock) if (Cache.TryGetValue(capability, out var c)) c.Gate.Changed();   // read it fresh next time, without waiting for the notification
     }
 }

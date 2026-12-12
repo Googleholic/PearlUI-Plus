@@ -36,7 +36,7 @@ internal static class IconStyles
             if (!string.IsNullOrEmpty(e?.ExePath)) s = e.ExePath;
             else if (SystemApps.TryGetValue(s.Substring(pre.Length), out var exe)) s = exe;
         }
-        try { if (s.Contains('\\') && !s.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) && !s.StartsWith("::")) s = System.IO.Path.GetFullPath(s); } catch { }
+        try { if (s.Contains('\\') && !s.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) && !s.StartsWith("::")) s = System.IO.Path.GetFullPath(s); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         return s.ToLowerInvariant();
     }
 
@@ -147,7 +147,7 @@ internal static class IconStyles
         {
             bool ok = false;
             try { ok = MacIcons.ApplyLocalFile(source, dlg.FileName); }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
             if (!ok) MessageBox.Show("That file couldn't be used as an icon. Pick a .png, .ico, .jpg, .webp or an .icns that contains a PNG image.", "PearUI", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

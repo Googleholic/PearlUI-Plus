@@ -24,7 +24,7 @@ public static class PortalCheck
             // instead of waiting on an HTTP round trip.
             NetworkConnectivityLevel? level = null;
             try { level = NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel(); }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
 
             if (level == NetworkConnectivityLevel.InternetAccess)
                 return (true, null);
@@ -41,7 +41,7 @@ public static class PortalCheck
                     string text = await http.GetStringAsync(Probe).ConfigureAwait(false);
                     if (text.Trim() == Expected) return (true, null);
                 }
-                catch { }
+                catch (Exception quiet) { ErrorLog.Note(quiet); }
             }
 
             // Not online or captive portal detected: the redirect either names the sign-in page outright or is the page itself.
@@ -51,7 +51,7 @@ public static class PortalCheck
                 string page = res.Headers.Location?.ToString();
                 if (!string.IsNullOrWhiteSpace(page)) return (false, page);
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
             return (false, RedirectUrl);
         }
         catch { return (false, RedirectUrl); }

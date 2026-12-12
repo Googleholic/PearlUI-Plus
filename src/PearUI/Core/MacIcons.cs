@@ -200,6 +200,6 @@ internal static class MacIcons
             foreach (var f in Directory.GetFiles(Folder))
                 if (!used.Contains(f) && DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(30)) File.Delete(f);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 }

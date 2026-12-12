@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using PearUI.Core;
+using System.Runtime.InteropServices;
 
 namespace PearUI.Native;
 
@@ -105,10 +106,10 @@ public static class AudioVolume
                     d.GetId(out string id);
                     list.Add(new OutputDevice(id, FriendlyName(d) ?? id, id == defaultId));
                 }
-                catch { }
+                catch (Exception quiet) { ErrorLog.Note(quiet); }
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return list;
     }
 
@@ -147,7 +148,7 @@ public static class AudioVolume
     private static IMMDeviceEnumerator NewEnumerator() =>
         (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
 
-    private static void DBG(string m) { try { System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pear_audio.log"), $"[{DateTime.Now:HH:mm:ss.fff}] {m}{Environment.NewLine}"); } catch { } }
+    private static void DBG(string m) { try { System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pear_audio.log"), $"[{DateTime.Now:HH:mm:ss.fff}] {m}{Environment.NewLine}"); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
 
     private static IAudioEndpointVolume GetEndpoint(int dataFlow = 0, int role = 1)
     {
@@ -218,10 +219,10 @@ public static class AudioVolume
                     d.Activate(ref iid, 23, IntPtr.Zero, out object o);
                     if (o is IAudioEndpointVolume ep) list.Add(ep);
                 }
-                catch { }
+                catch (Exception quiet) { ErrorLog.Note(quiet); }
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return list;
     }
 
@@ -238,7 +239,7 @@ public static class AudioVolume
     public static void SetMicMute(bool mute)
     {
         var g = Guid.Empty;
-        foreach (var ep in Microphones()) { try { ep.SetMute(mute, ref g); } catch { } }
+        foreach (var ep in Microphones()) { try { ep.SetMute(mute, ref g); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
     }
 
     public static void SetMute(bool mute)

@@ -66,7 +66,7 @@ public partial class App : Application
         if (iconArg >= 0 && iconArg + 1 < e.Args.Length)
         {
             try { WritePngIco(e.Args[iconArg + 1], new[] { 256, 128, 96, 64, 48, 40, 32, 24, 20, 16 }); }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
             Shutdown();
             return;
         }
@@ -74,7 +74,7 @@ public partial class App : Application
         // Used by install.ps1: macOS-style Windows Terminal + Command Prompt as default, then exit.
         if (e.Args.Any(a => a.Equals("--setup-terminal", StringComparison.OrdinalIgnoreCase)))
         {
-            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "pearui-terminal-setup.txt"), TerminalSetup.Apply()); } catch { }
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "pearui-terminal-setup.txt"), TerminalSetup.Apply()); } catch (Exception quiet) { ErrorLog.Note(quiet); }
             Shutdown();
             return;
         }
@@ -82,7 +82,7 @@ public partial class App : Application
         // Used by the uninstaller: make sure the Windows taskbar is visible again, then exit.
         if (e.Args.Any(a => a.Equals("--restore-taskbar", StringComparison.OrdinalIgnoreCase)))
         {
-            try { TaskbarController.RestoreIfCrashed(); } catch { }
+            try { TaskbarController.RestoreIfCrashed(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
             Shutdown();
             return;
         }
@@ -90,7 +90,7 @@ public partial class App : Application
         // "info" command of PearUI Terminal: print the system summary and exit.
         if (e.Args.Any(a => a.Equals("--info", StringComparison.OrdinalIgnoreCase)))
         {
-            try { SystemInfo.Print(); } catch { }
+            try { SystemInfo.Print(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
             Shutdown();
             return;
         }
@@ -100,8 +100,8 @@ public partial class App : Application
         int di = Array.FindIndex(e.Args, a => a.Equals("--debloat", StringComparison.OrdinalIgnoreCase));
         if (si >= 0 || di >= 0)
         {
-            if (si >= 0 && si + 1 < e.Args.Length) { try { OptionalServices.ApplyFromArgs(e.Args[si + 1]); } catch { } }
-            if (di >= 0 && di + 1 < e.Args.Length) { try { Debloat.ApplyFromArgs(e.Args[di + 1]); } catch { } }
+            if (si >= 0 && si + 1 < e.Args.Length) { try { OptionalServices.ApplyFromArgs(e.Args[si + 1]); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
+            if (di >= 0 && di + 1 < e.Args.Length) { try { Debloat.ApplyFromArgs(e.Args[di + 1]); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
             Shutdown();
             return;
         }
@@ -117,14 +117,14 @@ public partial class App : Application
         if (!first)
         {
             // Another instance is running: forward the request and exit.
-            try { EventWaitHandle.OpenExisting(quitRequested ? QuitEventName : ShowEventName).Set(); } catch { }
+            try { EventWaitHandle.OpenExisting(quitRequested ? QuitEventName : ShowEventName).Set(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
             Shutdown();
             return;
         }
         if (quitRequested) { Shutdown(); return; }
 
         // Get the shell up first while everything else is still loading at sign-in.
-        try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.High; } catch { }
+        try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.High; } catch (Exception quiet) { ErrorLog.Note(quiet); }
 
         _quitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
         _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
@@ -163,7 +163,7 @@ public partial class App : Application
             ShellIcons.InvalidateAll();
             MacIcons.RaiseChanged();
             if (IconStyles.Global is not (IconStyles.WhiteSur or IconStyles.Mixed)) return;
-            try { await WhiteSurIcons.BuildAllAsync(null); MacIcons.RaiseChanged(); } catch { }
+            try { await WhiteSurIcons.BuildAllAsync(null); MacIcons.RaiseChanged(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         };
         _hotkeys = new HotkeyManager();
         Guard("glass check", () => _glassApplied = Backdrop.BlurAvailable);
@@ -208,7 +208,7 @@ public partial class App : Application
         settle.Tick += (_, _) =>
         {
             settle.Stop();
-            try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal; } catch { }
+            try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal; } catch (Exception quiet) { ErrorLog.Note(quiet); }
         };
         settle.Start();
 
@@ -742,22 +742,22 @@ public partial class App : Application
 
     private void Cleanup()
     {
-        try { Core.ClipboardHistory.Instance.SaveNow(); } catch { }
-        try { Workspaces.WorkspaceManager.Stop(); } catch { }   // wallpapers and notifications are yours again
-        try { Shell.ShelfWindow.Stop(); } catch { }        // saves shelf.json
-        try { Widgets.WidgetHost.Instance.Stop(); } catch { }
-        try { Shell.CursorFinder.Instance.Stop(); } catch { }
-        try { Shell.QuickLook.Instance.Stop(); } catch { }
-        try { Shell.AppSwitcher.Instance.Stop(); } catch { }   // Alt+Tab is Windows' own again
-        try { MenuBar.NotificationBanners.Stop(); Core.NotificationService.RestoreBanners(); } catch { }   // Windows' banners come back
-        try { Shell.MacContextMenu.Instance.Stop(); } catch { }
-        try { TaskbarController.Show(); } catch { }
-        try { _hotCorners?.Dispose(); } catch { }
-        try { Tiling.Tiler.Stop(); } catch { }             // remembers where the tiled windows came from
-        try { _windowFitter?.Dispose(); } catch { }
-        try { _startBlocker?.Dispose(); } catch { } // Windows key opens Start again
-        try { _hookInjector?.Dispose(); } catch { } // takes the in-app buttons out of every app
-        try { _captionHider?.Dispose(); } catch { } // gives every app its Windows buttons back
+        try { Core.ClipboardHistory.Instance.SaveNow(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { Workspaces.WorkspaceManager.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // wallpapers and notifications are yours again
+        try { Shell.ShelfWindow.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }        // saves shelf.json
+        try { Widgets.WidgetHost.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { Shell.CursorFinder.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { Shell.QuickLook.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { Shell.AppSwitcher.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // Alt+Tab is Windows' own again
+        try { MenuBar.NotificationBanners.Stop(); Core.NotificationService.RestoreBanners(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // Windows' banners come back
+        try { Shell.MacContextMenu.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { TaskbarController.Show(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { _hotCorners?.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { Tiling.Tiler.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }             // remembers where the tiled windows came from
+        try { _windowFitter?.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { _startBlocker?.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); } // Windows key opens Start again
+        try { _hookInjector?.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); } // takes the in-app buttons out of every app
+        try { _captionHider?.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); } // gives every app its Windows buttons back
         try
         {
             // Hand back windows Stage Manager tucked away (keeps the saved preference).
@@ -768,7 +768,7 @@ public partial class App : Application
                 SettingsStore.Save(raiseEvent: false);
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         try
         {
             foreach (var m in _menuBars) m.Close(); // unregisters the AppBars, releasing reserved screen space
@@ -776,18 +776,18 @@ public partial class App : Application
             DockWindow.CloseAll();
             _trafficLights?.Close();
         }
-        catch { }
-        try { _hotkeys?.Dispose(); } catch { }
-        try { WindowTracker.Instance.Dispose(); } catch { }
-        try { Finder.Renames.Stop(); } catch { }   // a moment for files that are being renamed
-        try { Actions.FileJob.StopAll(); } catch { }   // half-made files go, ffmpeg stops
-        try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; } } catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { _hotkeys?.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { WindowTracker.Instance.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        try { Finder.Renames.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // a moment for files that are being renamed
+        try { Actions.FileJob.StopAll(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // half-made files go, ffmpeg stops
+        try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; } } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         Cleanup();
-        try { _mutex?.ReleaseMutex(); } catch { }
+        try { _mutex?.ReleaseMutex(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         base.OnExit(e);
     }
 
@@ -800,12 +800,6 @@ public partial class App : Application
 
     private static void Log(Exception ex)
     {
-        if (ex == null) return;
-        try
-        {
-            Directory.CreateDirectory(SettingsStore.Folder);
-            File.AppendAllText(Path.Combine(SettingsStore.Folder, "error.log"), $"[{DateTime.Now:O}] {ex}\n\n");
-        }
-        catch { }
+        if (ex != null) ErrorLog.Write(ex.ToString());
     }
 }

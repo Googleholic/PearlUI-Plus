@@ -156,7 +156,7 @@ public static class Debloat
                 default: k.SetValue(r.Name, v.GetString() ?? "", RegistryValueKind.String); break;
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static int RamKb()
@@ -174,7 +174,7 @@ public static class Debloat
             using var p = Process.Start(psi);
             p?.WaitForExit(15000);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static void RunCmd(string command)
@@ -187,6 +187,6 @@ public static class Debloat
             using var p = Process.Start(psi);
             p?.WaitForExit(60000);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 }

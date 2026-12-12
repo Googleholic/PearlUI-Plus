@@ -89,7 +89,7 @@ internal sealed class NotificationService
             if (await listener.RequestAccessAsync() != UserNotificationListenerAccessStatus.Allowed) return;
             foreach (var id in ids) listener.RemoveNotification((uint)id);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     // ---------- reading ----------
@@ -128,7 +128,7 @@ internal sealed class NotificationService
             if (changed) Changed?.Invoke();
             if (fresh.Count > 0) _ = Task.Run(SuppressBanners);   // a new app may have appeared: its next banner is PearUI's too
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         finally { _polling = false; }
     }
 
@@ -141,7 +141,7 @@ internal sealed class NotificationService
             if (db == null) return ids;
             db.Query("SELECT n.Id FROM Notification n WHERE n.Type = 'toast'", r => ids.Add(r.Int(0)));
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return ids;
     }
 
@@ -193,7 +193,7 @@ internal sealed class NotificationService
             if (k?.GetValue("DisplayName") is string dn && !dn.StartsWith("@") && dn.Length > 0)
                 return (dn, k.GetValue("IconUri") as string);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         string last = aumid.Split('!', '\\').Last().Split('.').Last();
         return (string.IsNullOrWhiteSpace(last) ? aumid : last, null);
     }
@@ -223,7 +223,7 @@ internal sealed class NotificationService
                     using var db = File.Exists(Db) ? WinSqlite.OpenRead(Db) : null;
                     db?.Query("SELECT PrimaryId FROM NotificationHandler", r => { string p = r.Text(0); if (p.Length > 0) names.Add(p); });
                 }
-                catch { }
+                catch (Exception quiet) { ErrorLog.Note(quiet); }
 
                 foreach (var name in names)
                 {
@@ -238,12 +238,12 @@ internal sealed class NotificationService
                         if (k.GetValue("ShowInActionCenter") == null) k.SetValue("ShowInActionCenter", 1, RegistryValueKind.DWord);
                         k.SetValue("ShowBanner", 0, RegistryValueKind.DWord);
                     }
-                    catch { }
+                    catch (Exception quiet) { ErrorLog.Note(quiet); }
                 }
                 Directory.CreateDirectory(SettingsStore.Folder);
                 File.WriteAllText(BackupFile, JsonSerializer.Serialize(backup));
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
     }
 
@@ -263,11 +263,11 @@ internal sealed class NotificationService
                         if (k == null) continue;
                         if (old < 0) k.DeleteValue("ShowBanner", false); else k.SetValue("ShowBanner", old, RegistryValueKind.DWord);
                     }
-                    catch { }
+                    catch (Exception quiet) { ErrorLog.Note(quiet); }
                 }
                 File.Delete(BackupFile);
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
     }
 }

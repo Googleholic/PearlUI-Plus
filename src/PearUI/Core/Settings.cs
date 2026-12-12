@@ -244,6 +244,7 @@ public static class SettingsStore
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static AppSettings Current { get; private set; } = new();
+    private static bool _maySave = true;   // not while another program kept the file from being read: it would be overwritten with an older copy
 
     /// <summary>Raised (on the UI thread) after settings were saved.</summary>
     public static event Action Changed;
@@ -260,14 +261,12 @@ public static class SettingsStore
                 File.Copy(old, FilePath);
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
 
-        try
-        {
-            if (File.Exists(FilePath))
-                Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Options) ?? new AppSettings();
-        }
-        catch { Current = new AppSettings(); }
+        // Never start over because the file can't be read: the copy from the save before is used, and a damaged file is put aside.
+        Current = SafeFile.Read(FilePath, text => JsonSerializer.Deserialize<AppSettings>(text, Options), out var state) ?? new AppSettings();
+        _maySave = state != SafeFileState.Locked;
+        if (state is not (SafeFileState.Read or SafeFileState.Missing)) ErrorLog.Write("settings.json could not be read: " + state);
 
         if (Current.PinnedApps == null)
         {
@@ -320,10 +319,13 @@ public static class SettingsStore
     {
         try
         {
-            Directory.CreateDirectory(Folder);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, Options));
+            if (_maySave)
+            {
+                Directory.CreateDirectory(Folder);
+                SafeFile.Write(FilePath, JsonSerializer.Serialize(Current, Options));
+            }
         }
-        catch { }
+        catch (Exception ex) { ErrorLog.Note(ex); }
         if (raiseEvent) Changed?.Invoke();
     }
 

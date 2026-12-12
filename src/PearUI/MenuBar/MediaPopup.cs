@@ -112,7 +112,7 @@ public sealed class MediaPopup : BarPopup
             BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Focusable = false, Template = FlatTemplate(),
         };
         b.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
-        b.Click += async (_, _) => { try { await click(); } catch { } };
+        b.Click += async (_, _) => { try { await click(); } catch (Exception quiet) { ErrorLog.Note(quiet); } };
         return b;
     }
 
@@ -146,7 +146,7 @@ public sealed class MediaPopup : BarPopup
             var d = await SystemStatus.GetMediaDetailAsync();
             if (IsLoaded || IsVisible) ApplyDetail(d);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private void ApplyDetail(MediaDetail d)

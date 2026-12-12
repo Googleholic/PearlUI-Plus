@@ -105,7 +105,7 @@ internal static class ClearBar
             }
             finally { Marshal.ReleaseComObject(all); }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return DesktopWallpaper.CurrentPath();
     }
 

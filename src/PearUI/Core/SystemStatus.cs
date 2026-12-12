@@ -88,6 +88,25 @@ public static class SystemStatus
         return r == null ? null : r.State == RadioState.On;
     }
 
+    private static readonly ChangeGate BluetoothGate = new(TimeSpan.FromSeconds(30));
+    private static Radio _bluetooth;
+    private static bool? _bluetoothOn;
+
+    /// <summary>The Bluetooth radio as of the last change it reported (read again at least every 30 seconds), for the menu bar's frequent status refresh.</summary>
+    public static async Task<bool?> GetBluetoothOnCachedAsync()
+    {
+        if (!BluetoothGate.ShouldRead(DateTime.UtcNow)) return _bluetoothOn;
+        var token = BluetoothGate.BeginRead();
+        BluetoothGate.EndRead(token, DateTime.UtcNow);   // the other menu bars, asking meanwhile, take the last answer
+        var radio = await GetRadioAsync(RadioKind.Bluetooth);
+        if (_bluetooth != null) _bluetooth.StateChanged -= OnBluetoothChanged;
+        _bluetooth = radio;
+        if (radio != null) radio.StateChanged += OnBluetoothChanged;
+        return _bluetoothOn = radio == null ? null : radio.State == RadioState.On;
+    }
+
+    private static void OnBluetoothChanged(Radio radio, object args) => BluetoothGate.Changed();
+
     public static async Task SetRadioStateAsync(RadioKind kind, bool on)
     {
         var r = await GetRadioAsync(kind);
@@ -103,7 +122,7 @@ public static class SystemStatus
             foreach (ManagementObject o in s.Get())
                 return Convert.ToInt32(o["CurrentBrightness"]);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return null;
     }
 
@@ -115,7 +134,7 @@ public static class SystemStatus
             foreach (ManagementObject o in s.Get())
                 o.InvokeMethod("WmiSetBrightness", new object[] { (uint)1, (byte)Math.Clamp(percent, 0, 100) });
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     // ---------- media ----------
@@ -132,7 +151,7 @@ public static class SystemStatus
         lock (_hookedSessions)
         {
             _mediaDebounce?.Dispose();
-            _mediaDebounce = new System.Threading.Timer(_ => { try { MediaChanged?.Invoke(); } catch { } }, null, 80, System.Threading.Timeout.Infinite);
+            _mediaDebounce = new System.Threading.Timer(_ => { try { MediaChanged?.Invoke(); } catch (Exception quiet) { ErrorLog.Note(quiet); } }, null, 80, System.Threading.Timeout.Infinite);
         }
     }
 
@@ -152,7 +171,7 @@ public static class SystemStatus
                     }
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>Starts listening for media changes (call once at startup; the first use also does it).</summary>
@@ -169,7 +188,7 @@ public static class SystemStatus
             HookSessions();
             RaiseMediaChanged();
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>The player that is actually playing (the "current" session can be an idle one).</summary>
@@ -245,7 +264,7 @@ public static class SystemStatus
                     art = bmp;
                 }
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
 
             var c = playback?.Controls;
             return new MediaDetail(props?.Title, props?.Artist, props?.AlbumTitle, playing, pos, dur,
@@ -270,7 +289,7 @@ public static class SystemStatus
                 ok = playing ? await s.TryPauseAsync() : await s.TryPlayAsync();
                 if (!ok) ok = await s.TryTogglePlayPauseAsync();
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
         if (!ok) SendMediaKey(Native.Win32.VK_MEDIA_PLAY_PAUSE);
     }
@@ -279,7 +298,7 @@ public static class SystemStatus
     {
         bool ok = false;
         var s = await GetMediaSessionAsync();
-        if (s != null) try { ok = await s.TrySkipNextAsync(); } catch { }
+        if (s != null) try { ok = await s.TrySkipNextAsync(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         if (!ok) SendMediaKey(Native.Win32.VK_MEDIA_NEXT_TRACK);
     }
 
@@ -287,7 +306,7 @@ public static class SystemStatus
     {
         bool ok = false;
         var s = await GetMediaSessionAsync();
-        if (s != null) try { ok = await s.TrySkipPreviousAsync(); } catch { }
+        if (s != null) try { ok = await s.TrySkipPreviousAsync(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         if (!ok) SendMediaKey(Native.Win32.VK_MEDIA_PREV_TRACK);
     }
 
@@ -335,7 +354,7 @@ public static class SystemStatus
             Native.Win32.SendMessageTimeout(new IntPtr(0xFFFF), Native.Win32.WM_SETTINGCHANGE, IntPtr.Zero,
                 "WindowsNotifications", 0x0002 /*SMTO_ABORTIFHUNG*/, 200, out _);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         if (quitting) RestartNotificationServiceWithoutUs(); else Task.Run(RestartNotificationService);
     }
 
@@ -348,7 +367,7 @@ public static class SystemStatus
             foreach (var name in services?.GetSubKeyNames().Where(n => n.StartsWith("WpnUserService_", StringComparison.OrdinalIgnoreCase)) ?? Enumerable.Empty<string>())
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c sc stop {name} & ping -n 4 127.0.0.1 >nul & sc start {name}") { CreateNoWindow = true, UseShellExecute = false })?.Dispose();
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static readonly object NotifyGate = new();
@@ -368,7 +387,7 @@ public static class SystemStatus
                     Sc("start", name);
                 }
             }
-            catch { }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
     }
 
@@ -395,7 +414,7 @@ public static class SystemStatus
             Native.Win32.SendMessageTimeout(new IntPtr(0xFFFF), Native.Win32.WM_SETTINGCHANGE, IntPtr.Zero,
                 "ImmersiveColorSet", 0x0002 /*SMTO_ABORTIFHUNG*/, 200, out _);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     /// <summary>The Windows accent color (DWM), or null.</summary>
@@ -410,7 +429,7 @@ public static class SystemStatus
                 return System.Windows.Media.Color.FromRgb(r, g, b);
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return null;
     }
 }

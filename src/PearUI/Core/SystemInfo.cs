@@ -39,7 +39,7 @@ public static class SystemInfo
                 }
             }
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         try
         {
             using var k = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize");
@@ -60,7 +60,7 @@ public static class SystemInfo
         if (stdout == Stream.Null) { AttachConsole(-1); stdout = Console.OpenStandardOutput(); }
 
         int width = 100;
-        try { if (!Console.IsOutputRedirected) width = Console.WindowWidth; } catch { }
+        try { if (!Console.IsOutputRedirected) width = Console.WindowWidth; } catch (Exception quiet) { ErrorLog.Note(quiet); }
 
         var info = Gather();
         // The pear is drawn as wide as the console allows (up to 44 characters), leaving room for the details.

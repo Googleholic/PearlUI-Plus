@@ -88,7 +88,7 @@ public static class WallpaperCatalog
     public static async Task<List<WallpaperItem>> ListAsync(CancellationToken ct)
     {
         IndexFile cached = null;
-        try { if (File.Exists(IndexPath)) cached = JsonSerializer.Deserialize<IndexFile>(File.ReadAllText(IndexPath)); } catch { }
+        try { if (File.Exists(IndexPath)) cached = JsonSerializer.Deserialize<IndexFile>(File.ReadAllText(IndexPath)); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         if (cached?.Items is { Count: > 0 } && DateTime.UtcNow - cached.Time < TimeSpan.FromHours(24)) return cached.Items;
 
         var sources = new Func<CancellationToken, Task<List<WallpaperItem>>>[] { MacAsync, WindowsAsync, UbuntuAsync, FedoraAsync, PopAsync, ElementaryAsync, KdeAsync };
@@ -107,7 +107,7 @@ public static class WallpaperCatalog
             if (all.Count == 0) throw new IOException("No wallpaper source could be reached.");
             return all;
         }
-        try { Directory.CreateDirectory(Dir); File.WriteAllText(IndexPath, JsonSerializer.Serialize(new IndexFile(DateTime.UtcNow, all))); } catch { }
+        try { Directory.CreateDirectory(Dir); File.WriteAllText(IndexPath, JsonSerializer.Serialize(new IndexFile(DateTime.UtcNow, all))); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         return all;
     }
 
@@ -382,7 +382,7 @@ public static class WallpaperCatalog
             k.SetValue("WallpaperStyle", style, RegistryValueKind.String);
             k.SetValue("TileWallpaper", tile, RegistryValueKind.String);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         return SetWallpaperInfo(SPI_SETDESKWALLPAPER, 0, path, UPDATE_AND_BROADCAST);
     }
 

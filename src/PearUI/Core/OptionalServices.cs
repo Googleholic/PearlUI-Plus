@@ -88,6 +88,6 @@ public static class OptionalServices
             using var p = Process.Start(psi);
             p?.WaitForExit(15000);
         }
-        catch { }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 }

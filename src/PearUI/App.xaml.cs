@@ -198,6 +198,7 @@ public partial class App : Application
         Guard("workspaces", Workspaces.WorkspaceManager.Start);
         Guard("update checks", StartUpdateChecks);
         Guard("memory trimmer", MemoryTrimmer.Start);
+        Guard("live activities", MenuBar.ActivitySources.Start);
 
         // The High priority above is for sign-in only: once everything has loaded, go back to Normal, as Explorer runs.
         var settle = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(30) };

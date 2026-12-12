@@ -9,5 +9,6 @@ internal static class FeaturePanels
     public static readonly (string Page, Func<FrameworkElement> Create)[] All =
     {
         ("Desktop", Workspaces.WorkspacesPanel.Create),
+        ("MenuBar", MenuBar.ActivitiesPanel.Create),
     };
 }

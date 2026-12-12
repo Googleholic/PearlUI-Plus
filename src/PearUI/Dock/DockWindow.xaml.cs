@@ -91,18 +91,20 @@ public partial class DockWindow : OverlayWindow
     private const double RevealBandDip = 8;
     private double _scale = 1;
     private int _winLeftPx, _winTopPx;
-    private long _trashCount = -1;
-
-    private readonly DispatcherTimer _edgeTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private readonly DispatcherTimer _slowTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private static long _trashCount = -1;
 
     private static AppSettings S => SettingsStore.Current;
-    private static double IconSize => Math.Clamp(S.DockIconSize, 24, 128);
-    private static double MagSize => S.DockMagnification ? Math.Clamp(Math.Max(S.DockMagnifiedSize, IconSize), 24, 160) : IconSize;
-    private static double Gap => Math.Round(IconSize * 0.14);
-    private static double PlateHeight => IconSize + Pad * 2 + DotSpace;
-    private static double WindowHeightDip => MagSize + Pad * 2 + DotSpace + BottomMargin + TipRoom;
-    private double ConcealOffset => PlateHeight + BottomMargin + 12;
+    // The sizes from Settings, and the ones this Dock draws: smaller where they would not fit on its monitor (see UpdateFit). Its window
+    // and the space it reserves keep the size from Settings, so a window opening never moves everything else.
+    private static double WantedSize => Math.Clamp(S.DockIconSize, 24, 128);
+    private static double WantedMagSize => S.DockMagnification ? Math.Clamp(Math.Max(S.DockMagnifiedSize, WantedSize), 24, 160) : WantedSize;
+    private static double FullPlateHeight => WantedSize + Pad * 2 + DotSpace;
+    private static double WindowHeightDip => WantedMagSize + Pad * 2 + DotSpace + BottomMargin + TipRoom;
+    private static double ConcealOffset => FullPlateHeight + BottomMargin + 12;
+    private double IconSize => WantedSize * _fit;
+    private double MagSize => WantedMagSize * _fit;
+    private double Gap => DockFit.Gap(IconSize);
+    private double PlateHeight => IconSize + Pad * 2 + DotSpace;
 
     public DockWindow(Forms.Screen screen)
     {
@@ -132,8 +134,6 @@ public partial class DockWindow : OverlayWindow
         Drop += OnDrop;
         Loaded += OnLoaded;
         Closed += OnClosed;
-        _edgeTimer.Tick += (_, _) => EdgeTick();
-        _slowTimer.Tick += (_, _) => SlowTick();
         ThemeManager.ThemeChanged += OnThemeChanged;
         if (LiquidGlass.Available)
         {
@@ -170,7 +170,7 @@ public partial class DockWindow : OverlayWindow
     {
         _appBar = new AppBar(this, Win32.ABE_BOTTOM,
             () => new Win32.RECT(_screen.Bounds.Left, _screen.Bounds.Top, _screen.Bounds.Right, _screen.Bounds.Bottom),
-            () => (int)Math.Ceiling((PlateHeight + BottomMargin) * Win32.GetScaleForScreen(_screen)))
+            () => (int)Math.Ceiling((FullPlateHeight + BottomMargin) * Win32.GetScaleForScreen(_screen)))
         {
             ReserveSpace = !S.DockAutoHide,
             PositionWindow = PositionFromReservedRect,
@@ -188,24 +188,19 @@ public partial class DockWindow : OverlayWindow
         DockBadges.Instance.Start();
         DockBadges.Instance.Changed += UpdateBadges;
         RebuildItems();
-        _edgeTimer.Interval = Efficiency.Interval(Poll.DockEdge);
-        _edgeTimer.Start();
-        _slowTimer.Start();
+        StartTimers();
         SlowTick();
-        Efficiency.Changed += OnEfficiencyChanged;
+        _trashCount = -1;   // the icon a new Dock starts with does not know yet whether the bin is full
+        CheckSystem();
     }
-
-    private void OnEfficiencyChanged() => _edgeTimer.Interval = Efficiency.Interval(Poll.DockEdge);
 
     private void OnClosed(object sender, EventArgs e)
     {
-        Efficiency.Changed -= OnEfficiencyChanged;
         WindowTracker.Instance.AppsChanged -= RebuildItems;
         DockBadges.Instance.Changed -= UpdateBadges;
         ThemeManager.ThemeChanged -= OnThemeChanged;
         StopRendering();
-        _edgeTimer.Stop();
-        _slowTimer.Stop();
+        Leave();
         ClosePreview();
         _appBar?.Dispose();
         _backdrop?.Close();
@@ -222,7 +217,7 @@ public partial class DockWindow : OverlayWindow
         // Icon tiles are drawn dark in the dark theme (and light in the light one): redraw them.
         if (_tilesDark == ThemeManager.IsDark) return;
         _tilesDark = ThemeManager.IsDark;
-        ShellIcons.InvalidateAll();
+        if (Docks.FirstOrDefault() == this) ShellIcons.InvalidateAll();   // once: the other Docks then share what the first one loads
         foreach (var i in _items)
         {
             if (i.View?.Image == null) continue;
@@ -241,9 +236,11 @@ public partial class DockWindow : OverlayWindow
         int bottom = S.DockAutoHide ? _screen.Bounds.Bottom : rc.Bottom;
         _winLeftPx = _screen.Bounds.Left;
         _winTopPx = bottom - h;
+        if (DpiScale != _scale) PlacePx(_winLeftPx, _winTopPx, 1, 1);   // land on the right monitor first: arriving at another scale resizes the window
         PlacePx(_winLeftPx, _winTopPx, _screen.Bounds.Width, h);
         Width = _screen.Bounds.Width / _scale;
         Height = WindowHeightDip;
+        UpdateFit(_items);
         Layout(false);
     }
 
@@ -317,6 +314,7 @@ public partial class DockWindow : OverlayWindow
         list.AddRange(MinimisedItems());
         list.Add(new Item { Kind = Kind.Trash, Key = "trash", Name = "Recycle Bin", IconSource = TrashParsingName });
 
+        UpdateFit(list);
         var old = _items.ToDictionary(i => i.Key, i => i);
         IconLayer.Children.Clear();
         foreach (var it in list)
@@ -336,6 +334,7 @@ public partial class DockWindow : OverlayWindow
 
         // Forget views of items that disappeared.
         foreach (var k in _views.Keys.Except(list.Select(i => i.Key)).ToList()) _views.Remove(k);
+        foreach (var i in _items) if (i.Kind == Kind.Window && !_views.ContainsKey(i.Key)) Pictures.Remove(i.Window);
 
         _items = list;
         UpdateBadges();
@@ -421,13 +420,14 @@ public partial class DockWindow : OverlayWindow
                     _slideUntil = DateTime.Now.AddMilliseconds(450);
                     root.ReleaseMouseCapture();
                     SettingsStore.Save(raiseEvent: false);
+                    RefreshOthers();
                     StartRendering(0.8);
                     return;
                 }
                 var cur = _items.FirstOrDefault(i => i.Key == key);
                 if (cur != null) Activate(cur);
             };
-            root.LostMouseCapture += (_, _) => { if (dragging) { dragging = false; _dragKey = null; _slideUntil = DateTime.Now.AddMilliseconds(450); img.Opacity = 1; SettingsStore.Save(raiseEvent: false); StartRendering(0.8); } };
+            root.LostMouseCapture += (_, _) => { if (dragging) { dragging = false; _dragKey = null; _slideUntil = DateTime.Now.AddMilliseconds(450); img.Opacity = 1; SettingsStore.Save(raiseEvent: false); RefreshOthers(); StartRendering(0.8); } };
             root.MouseLeave += (_, _) => { if (!dragging) img.Opacity = 1; };
             root.MouseRightButtonUp += (_, e) =>
             {
@@ -787,7 +787,7 @@ public partial class DockWindow : OverlayWindow
         PreviewTick();
         if (!S.DockAutoHide || _fullScreenHidden) return;
         Win32.GetCursorPos(out var p);
-        bool onScreen = p.X >= _screen.Bounds.Left && p.X < _screen.Bounds.Right;
+        bool onScreen = _screen.Bounds.Contains(p.X, p.Y);   // not only the width: another monitor can be above or below this one
         // 8 DIP, not 2 px: a window's resize border (4-8 px) covers the last pixels of the screen, so the pointer rarely lands on them.
         bool atEdge = onScreen && p.Y >= _screen.Bounds.Bottom - Math.Max(2, (int)Math.Round(RevealBandDip * _scale));
         int plateTopPx = _winTopPx + (int)((WindowHeightDip - BottomMargin - PlateHeight - 20) * _scale);
@@ -813,8 +813,7 @@ public partial class DockWindow : OverlayWindow
         foreach (var app in WindowTracker.Instance.Apps)
             foreach (var w in app.Windows)
             {
-                if (Win32.IsIconic(w.Hwnd) || !Win32.IsWindowVisible(w.Hwnd) || Win32.IsCloaked(w.Hwnd)) continue;
-                var f = Win32.GetFrameBounds(w.Hwnd);
+                if (FrameOf(w.Hwnd) is not { } f) continue;
                 if (f.Bottom > dockTopPx && f.Top < _screen.Bounds.Bottom && f.Right > left && f.Left < right) return true;
             }
         return false;
@@ -870,8 +869,13 @@ public partial class DockWindow : OverlayWindow
     {
         CheckFullScreen();
         KeepOnTop();
-        if (S.DockBadges) DockBadges.Instance.Poll();
         UpdateBadges();
+    }
+
+    /// <summary>What every Dock shows alike, read once for all of them: badges and the Recycle Bin.</summary>
+    private static void CheckSystem()
+    {
+        if (S.DockBadges) DockBadges.Instance.Poll();
 
         // Recycle Bin: switch between empty/full icons.
         var info = new Win32.SHQUERYRBINFO { cbSize = Marshal.SizeOf<Win32.SHQUERYRBINFO>() };
@@ -882,7 +886,8 @@ public partial class DockWindow : OverlayWindow
             {
                 _trashCount = count;
                 ShellIcons.TrashFull = count > 0;
-                if (_views.TryGetValue("trash", out var tv)) LoadIconAsync(tv.Image, TrashParsingName, useCache: false);
+                foreach (var dock in Docks)
+                    if (dock._views.TryGetValue("trash", out var tv)) LoadIconAsync(tv.Image, TrashParsingName, useCache: false);
             }
             _trashCount = count;
         }
@@ -976,7 +981,7 @@ public partial class DockWindow : OverlayWindow
                 {
                     Win32.SHEmptyRecycleBin(IntPtr.Zero, null, 0);
                     _trashCount = -1;
-                    SlowTick();
+                    CheckSystem();
                 }, _trashCount != 0);
                 IconStyles.AddMenuItems(m.Items, "Recycle Bin", null, IconStyles.BinSource);
                 break;

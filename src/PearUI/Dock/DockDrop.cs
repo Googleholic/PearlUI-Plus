@@ -92,7 +92,7 @@ public partial class DockWindow
             case Kind.Trash:
                 await FileOps.RecycleAsync(files);
                 _trashCount = -1;
-                SlowTick();
+                CheckSystem();
                 break;
             case Kind.Downloads:
                 var outside = files.Where(f => !string.Equals(Path.GetDirectoryName(f)?.TrimEnd('\\'), DownloadsPath.TrimEnd('\\'),

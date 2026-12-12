@@ -205,7 +205,7 @@ public static class WindowAnimator
         int dx = targetLeft - wr.Left, dy = targetTop - wr.Top;
         var target = new Win32.RECT(frame.Left + dx, frame.Top + dy, frame.Right + dx, frame.Bottom + dy);
         bool hasDock = App.Instance.TryGetDockIconCenter(hwnd, out var dock, out double dockWidth);
-        IntPtr anchor = App.Instance.DockZAnchor();
+        IntPtr anchor = App.Instance.DockZAnchor(hwnd);
         try
         {
             AnimDispatcher.BeginInvoke(() =>
@@ -244,7 +244,7 @@ public static class WindowAnimator
 
         lock (Busy) { if (!Busy.Add(hwnd)) return; }
         bool hasDock = App.Instance.TryGetDockIconCenter(hwnd, out var dock, out double dockWidth);   // UI thread only
-        IntPtr anchor = App.Instance.DockZAnchor();
+        IntPtr anchor = App.Instance.DockZAnchor(hwnd);
         try
         {
             AnimDispatcher.BeginInvoke(() =>
@@ -276,7 +276,7 @@ public static class WindowAnimator
         System.Windows.Point dock = default;
         double dockWidth = 0;
         bool hasDock = minimize && App.Instance.TryGetDockIconCenter(hwnd, out dock, out dockWidth);
-        IntPtr anchor = App.Instance.DockZAnchor();
+        IntPtr anchor = App.Instance.DockZAnchor(hwnd);
         Win32.RECT frame;
         try { frame = Win32.GetFrameBounds(hwnd); }
         catch { Release(hwnd); Plain(hwnd, minimize); return; }

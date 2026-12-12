@@ -178,6 +178,8 @@ public partial class AppSettings
     public bool AllAppsFoldersFirst { get; set; } = true;
     /// <summary>The order you gave apps and folders in All Apps (app ids and "folder:" ids). Empty = alphabetical.</summary>
     public List<string> AllAppsOrder { get; set; } = new();
+    /// <summary>Apps (ids) the user took off the All Apps screen. Search still finds them.</summary>
+    public List<string> HiddenApps { get; set; } = new();
     /// <summary>The order you gave the apps in the background-apps flyout.</summary>
     public List<string> BackgroundAppsOrder { get; set; } = new();
     public string AllAppsHotkey { get; set; } = "Alt+F1";

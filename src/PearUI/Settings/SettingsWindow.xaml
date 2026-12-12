@@ -279,6 +279,11 @@
                                     <ComboBoxItem Content="F4"/>
                                 </ComboBox>
                             </Grid>
+                            <Separator/>
+                            <TextBlock Text="Hidden apps" Margin="0,8,0,2"/>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" TextWrapping="Wrap"
+                                       Text="Right-click an app in All Apps and choose Hide from All Apps. It stays installed and Search still finds it."/>
+                            <StackPanel x:Name="HiddenAppsList" Margin="0,0,0,6"/>
                         </StackPanel>
                     </Border>
 

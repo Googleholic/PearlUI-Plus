@@ -1,4 +1,3 @@
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 
 namespace PearUI.ActivityMonitor;
@@ -102,41 +101,76 @@ internal static class SystemProcesses
                               (long)pi.CommitTotal * page, (long)pi.CommitLimit * page, (int)pi.ProcessCount, (int)pi.ThreadCount, (int)pi.HandleCount);
     }
 
-    /// <summary>Bytes and packets that went through the network adapters since they came up.</summary>
+    [DllImport("iphlpapi.dll")] private static extern int GetIfTable2(out IntPtr table);
+    [DllImport("iphlpapi.dll")] private static extern void FreeMibTable(IntPtr table);
+
+    /// <summary>
+    /// Bytes and packets that went through the real network adapters since they came up. Windows also lists every filter on top of an adapter
+    /// with the same numbers, and a VPN's traffic goes through the real adapter as well: adding them all up gave several times the truth.
+    /// </summary>
     public static NetTotals Network()
     {
         long bi = 0, bo = 0, pi = 0, po = 0;
         try
         {
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            if (GetIfTable2(out IntPtr table) != 0) return default;
+            try
             {
-                if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
-                var s = nic.GetIPv4Statistics();
-                bi += s.BytesReceived; bo += s.BytesSent;
-                pi += s.UnicastPacketsReceived + s.NonUnicastPacketsReceived;
-                po += s.UnicastPacketsSent + s.NonUnicastPacketsSent;
+                int rows = Marshal.ReadInt32(table);
+                for (int i = 0; i < rows; i++)
+                {
+                    IntPtr row = table + 8 + i * 1352;                 // MIB_IF_ROW2
+                    byte flags = Marshal.ReadByte(row, 1152);          // 1 = a real adapter, 2 = a filter on top of one
+                    if ((flags & 3) != 1 || Marshal.ReadInt32(row, 1156) != 1 /*up*/) continue;
+                    bi += Marshal.ReadInt64(row, 1208); bo += Marshal.ReadInt64(row, 1280);
+                    pi += Marshal.ReadInt64(row, 1216) + Marshal.ReadInt64(row, 1224);
+                    po += Marshal.ReadInt64(row, 1288) + Marshal.ReadInt64(row, 1296);
+                }
             }
+            finally { FreeMibTable(table); }
         }
-        catch { }
+        catch (Exception quiet) { PearUI.Core.ErrorLog.Note(quiet); }
         return new NetTotals(bi, bo, pi, po);
+    }
+
+    private static System.Diagnostics.PerformanceCounterCategory _disk;
+
+    /// <summary>Bytes read from and written to the drives since Windows started. What the processes read and write is not the same: it has
+    /// files that are still in memory, and data passed between programs.</summary>
+    public static (long Read, long Written) Disk()
+    {
+        try
+        {
+            var data = (_disk ??= new("PhysicalDisk")).ReadCategory();
+            long Raw(string counter) => data[counter]?["_Total"]?.RawValue ?? 0;
+            return (Raw("Disk Read Bytes/sec"), Raw("Disk Write Bytes/sec"));
+        }
+        catch (Exception quiet) { PearUI.Core.ErrorLog.Note(quiet); return (0, 0); }
     }
 
     /// <summary>For each process: how many TCP connections it has open and how many ports it listens on.</summary>
     public static Dictionary<int, (int Established, int Listening)> TcpByProcess()
     {
         var result = new Dictionary<int, (int, int)>();
+        CountTcp(result, 2 /*AF_INET*/, rowSize: 24, stateAt: 0, pidAt: 20);     // MIB_TCPROW_OWNER_PID: state, local addr, local port, remote addr, remote port, pid
+        CountTcp(result, 23 /*AF_INET6*/, rowSize: 56, stateAt: 48, pidAt: 52);  // MIB_TCP6ROW_OWNER_PID: the state comes after the addresses
+        return result;
+    }
+
+    private static void CountTcp(Dictionary<int, (int, int)> result, int family, int rowSize, int stateAt, int pidAt)
+    {
         int size = 0;
-        GetExtendedTcpTable(IntPtr.Zero, ref size, false, 2 /*AF_INET*/, 5 /*TCP_TABLE_OWNER_PID_ALL*/, 0);
-        if (size <= 0) return result;
+        GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, 5 /*TCP_TABLE_OWNER_PID_ALL*/, 0);
+        if (size <= 0) return;
         IntPtr buf = Marshal.AllocHGlobal(size);
         try
         {
-            if (GetExtendedTcpTable(buf, ref size, false, 2, 5, 0) != 0) return result;
+            if (GetExtendedTcpTable(buf, ref size, false, family, 5, 0) != 0) return;
             int rows = Marshal.ReadInt32(buf);
             for (int i = 0; i < rows; i++)
             {
-                IntPtr row = buf + 4 + i * 24;   // MIB_TCPROW_OWNER_PID: state, local addr, local port, remote addr, remote port, pid
-                int state = Marshal.ReadInt32(row), pid = Marshal.ReadInt32(row, 20);
+                IntPtr row = buf + 4 + i * rowSize;
+                int state = Marshal.ReadInt32(row, stateAt), pid = Marshal.ReadInt32(row, pidAt);
                 result.TryGetValue(pid, out var c);
                 if (state == 5) c.Item1++;        // established
                 else if (state == 2) c.Item2++;   // listening
@@ -144,7 +178,6 @@ internal static class SystemProcesses
             }
         }
         finally { Marshal.FreeHGlobal(buf); }
-        return result;
     }
 }
 
@@ -203,7 +236,11 @@ internal sealed class GpuSampler
             _previous = current;
             info.Total = Math.Min(100, perEngine.Values.DefaultIfEmpty(0).Max());
 
+            // Windows' "Dedicated Usage" of a process can be far too high: the Desktop Window Manager showed 9 GB while the whole card used 3.
+            // "Local Usage" is what the process really has on the card; on a graphics chip without memory of its own it also counts normal
+            // memory, so the lower of the two is the right one on both.
             var memory = _processMemory.ReadCategory();
+            var local = memory.Contains("Local Usage") ? memory["Local Usage"] : null;
             foreach (var counter in new[] { "Dedicated Usage", "Shared Usage" })
             {
                 if (!memory.Contains(counter)) continue;
@@ -213,6 +250,7 @@ internal sealed class GpuSampler
                     int luidAt = name.IndexOf("_luid_", StringComparison.Ordinal);
                     if (!name.StartsWith("pid_") || luidAt < 0 || !int.TryParse(name.AsSpan(4, luidAt - 4), out int pid)) continue;
                     long value = ((System.Diagnostics.InstanceData)e.Value).RawValue;
+                    if (counter == "Dedicated Usage" && local != null && local.Contains(name)) value = Math.Min(value, local[name].RawValue);
                     info.Memory.TryGetValue(pid, out var m);
                     info.Memory[pid] = counter == "Dedicated Usage" ? (m.Dedicated + value, m.Shared) : (m.Dedicated, m.Shared + value);
                 }

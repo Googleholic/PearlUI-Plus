@@ -102,8 +102,21 @@ public static class TaskbarController
                 _hook = Win32.SetWinEventHook(Win32.EVENT_OBJECT_SHOW, Win32.EVENT_OBJECT_SHOW, IntPtr.Zero, _proc, pid, 0, Win32.WINEVENT_OUTOFCONTEXT);
                 _explorer = pid;
             }
+            KeepAutoHide();
         }
         foreach (var h in TaskbarWindows()) HideNow(h);
+    }
+
+    // A hidden taskbar that isn't set to auto-hide still reserves its strip, so windows snap short of the bottom of the screen. The setting can be
+    // switched off while PearUI runs (by Windows, or by a PearUI that is closing as this one starts), and nothing announces that.
+    private static void KeepAutoHide()
+    {
+        lock (Gate)   // never after Show has put the user's own setting back
+        {
+            if (!_hidden) return;
+            int state = GetState();
+            if ((state & Win32.ABS_AUTOHIDE) == 0) SetState(state | Win32.ABS_AUTOHIDE);
+        }
     }
 
     private static void HideNow(IntPtr taskbar)

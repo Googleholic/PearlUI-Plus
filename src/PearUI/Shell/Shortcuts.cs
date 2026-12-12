@@ -58,6 +58,12 @@ public static class Shortcuts
                 Add(KeyMods.Win, "Win+", "desktop-");
                 Add(KeyMods.Win | KeyMods.Shift, "Win+Shift+", "movedesktop-");
             }
+            //   Win+Alt+1 … 9        go to workspace 1 … 9; with Shift, move the window in front there (only the ones that exist); Win+Alt+0 lists them
+            if (Workspaces.WorkspaceManager.HasShortcut(i % 10))
+            {
+                Add(KeyMods.Win | KeyMods.Alt, "Win+Alt+", i == 10 ? "workspaces" : "workspace-");
+                if (i < 10) Add(KeyMods.Win | KeyMods.Alt | KeyMods.Shift, "Win+Alt+Shift+", "moveworkspace-");
+            }
             if (SettingsStore.Current.WindowNumberShortcuts) Add(KeyMods.Alt, "Alt+", "slot-");
         }
         _keys = map.Keys.Select(k => k.Item2).ToHashSet();

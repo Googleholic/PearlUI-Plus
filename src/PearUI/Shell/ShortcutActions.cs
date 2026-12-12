@@ -102,7 +102,7 @@ public static class ShortcutActions
         A("open", GroupLaunch, "Open an app, file, folder or web address", ArgKind.Target, arg => Core.Launch.Open(arg)),
         A("run", GroupLaunch, "Run a command (no window)", ArgKind.Command, RunCommand),
         A("raise", GroupLaunch, "Switch to an app, or start it if it isn't running", ArgKind.App, RunOrRaise),
-    }.Concat(SlotActions()).Concat(DesktopActions()).Concat(MoveToDesktopActions()).ToList();
+    }.Concat(SlotActions()).Concat(DesktopActions()).Concat(MoveToDesktopActions()).Concat(Workspaces.WorkspaceManager.ShortcutActions()).ToList();
 
     /// <summary>"Switch to window 1" … "Switch to window 10": the actions behind Win+1 … Win+0.</summary>
     private static IEnumerable<ShortcutAction> SlotActions() =>
@@ -147,7 +147,7 @@ public static class ShortcutActions
         }
 
         // Changing or moving to a desktop is obvious on screen (Windows shows nothing for it either): no popup.
-        bool silent = action.Id == "copytext" /* the popup would be in the picture */ || action.Id.StartsWith("desktop-") || action.Id.StartsWith("movedesktop-") || action.Id.StartsWith("tile-");
+        bool silent = action.Id == "copytext" /* the popup would be in the picture */ || action.Id.StartsWith("desktop-") || action.Id.StartsWith("movedesktop-") || action.Id.Contains("workspace") || action.Id.StartsWith("tile-");
         if (!silent) ShortcutToast.Show(b.Keys, action.Arg == ArgKind.None || string.IsNullOrWhiteSpace(b.Arg) ? action.Title : action.Title + ": " + b.Arg);
         try { action.Run(b.Arg ?? ""); } catch { }
     }

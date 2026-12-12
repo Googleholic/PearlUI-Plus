@@ -422,6 +422,7 @@ public partial class MenuBarWindow : OverlayWindow
     {
         try
         {
+            FitActivities();
             if (MediaButton.Visibility != Visibility.Visible || ActualWidth <= 0) return;
             MediaText.Visibility = Visibility.Visible;   // measure with the name in place
             var inf = new Size(double.PositiveInfinity, double.PositiveInfinity);
@@ -787,6 +788,7 @@ public partial class MenuBarWindow : OverlayWindow
                 Item("Tile Window to Right of Screen", () => K.SendTo(t(), K.Win, 0x27 /*Right*/), "Win+→"),
                 Item("Snap Layouts…", () => K.SendTo(t(), K.Win, (byte)'Z'), "Win+Z"),
                 null,
+                Workspaces.WorkspaceManager.MoveWindowEntry(t()),
                 Item("Mission Control", PearUI.Shell.Features.MissionControl, "Win+Tab"),
                 Item("Stage Manager", () => StageManager.StageManager.Instance.Toggle(), isChecked: StageManager.StageManager.Instance.Enabled),
                 Item("All Apps", () => App.Instance.ToggleAllApps(), SettingsStore.Current.AllAppsHotkey),

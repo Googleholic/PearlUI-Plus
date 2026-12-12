@@ -17,7 +17,7 @@ public static class WindowSlots
     private static IEnumerable<RunningApp> DockOrder(IReadOnlyList<RunningApp> apps)
     {
         var used = new HashSet<RunningApp>();
-        foreach (var pin in SettingsStore.Current.PinnedApps ?? new List<PinnedApp>())
+        foreach (var pin in Workspaces.DockPins.Current)
         {
             var run = apps.FirstOrDefault(a => !used.Contains(a) && WindowTracker.Matches(pin, a));
             if (run == null) continue;

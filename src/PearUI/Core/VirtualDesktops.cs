@@ -45,33 +45,8 @@ public static class VirtualDesktops
         return ok;
     }
 
-    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("A5CD92FF-29BE-454C-8D04-D82879FB3F1B"),
-     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IVirtualDesktopManager
-    {
-        [System.Runtime.InteropServices.PreserveSig] int IsWindowOnCurrentVirtualDesktop(IntPtr hwnd, out bool on);
-        [System.Runtime.InteropServices.PreserveSig] int GetWindowDesktopId(IntPtr hwnd, out Guid id);
-        [System.Runtime.InteropServices.PreserveSig] int MoveWindowToDesktop(IntPtr hwnd, ref Guid id);
-    }
-
-    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A")]
-    private class VirtualDesktopManagerClass { }
-
     /// <summary>The 0-based number of the desktop a window is on, or -1.</summary>
-    private static int DesktopIndexOf(IntPtr hwnd)
-    {
-        try
-        {
-            var manager = (IVirtualDesktopManager)new VirtualDesktopManagerClass();
-            if (manager.GetWindowDesktopId(hwnd, out var id) != 0) return -1;
-            using var k = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops");
-            if (k?.GetValue("VirtualDesktopIDs") is not byte[] ids) return -1;
-            for (int i = 0; i + 16 <= ids.Length; i += 16)
-                if (new Guid(ids.AsSpan(i, 16)) == id) return i / 16;
-        }
-        catch { }
-        return -1;
-    }
+    private static int DesktopIndexOf(IntPtr hwnd) => DesktopState.All.ToList().IndexOf(DesktopState.Of(hwnd));
 
     /// <summary>Moves a window to the desktop on its left or right and goes there with it. False when there is no desktop on that side (or this Windows can't do it).</summary>
     public static bool MoveWindowAdjacent(IntPtr hwnd, bool right)
@@ -90,6 +65,25 @@ public static class VirtualDesktops
         if (VirtualDesktopApi.IsSupported && VirtualDesktopApi.SwitchTo(number)) { RefreshSoon(); ActivateSoon(IntPtr.Zero); return; }
         GoToWithKeys(number);
     }
+
+    /// <summary>Goes to the desktop with this id, and gives <paramref name="bring"/> (or else its top window) the keyboard.</summary>
+    public static bool GoTo(Guid id, IntPtr bring = default)
+    {
+        if (VirtualDesktopApi.SwitchTo(id)) { RefreshSoon(); ActivateSoon(bring); return true; }
+        int index = DesktopState.All.ToList().IndexOf(id);
+        if (index < 0 || index >= MaxDesktops) return false;
+        GoToWithKeys(index + 1);
+        return true;
+    }
+
+    /// <summary>Makes a desktop and goes there with Win+Ctrl+D, where the internal interface is not known.</summary>
+    public static void CreateWithKeys() => WithKeys(async () =>
+    {
+        ReleaseHeld();
+        Key(VK_LWIN, false);
+        try { await Combo(VK_D, false); }
+        finally { Key(VK_LWIN, true); }
+    });
 
     /// <summary>
     /// After a desktop switch nothing has the keyboard focus, so a shortcut like Win+Shift+3 (move the window) would find no window
@@ -127,18 +121,20 @@ public static class VirtualDesktops
     }
 
     /// <summary>The fallback for Windows builds without the internal interface: press Win+Ctrl+Left/Right for the user.</summary>
-    private static void GoToWithKeys(int number)
+    private static void GoToWithKeys(int number) => WithKeys(() => Run(number));
+
+    private static void WithKeys(Func<Task> press)
     {
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
         _ = Task.Run(async () =>
         {
-            try { await Run(number); }
+            try { await press(); }
             catch { }
             finally { Interlocked.Exchange(ref _busy, 0); }
         });
     }
 
-    private const byte VK_LWIN = 0x5B, VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_D = 0x44;
+    private const byte VK_LWIN = 0x5B, VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_ALT = 0x12, VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_D = 0x44;
     private const uint KEYUP = 0x2, EXTENDED = 0x1;
 
     private static void Key(byte vk, bool up, bool extended = false) =>
@@ -154,10 +150,18 @@ public static class VirtualDesktops
         await Task.Delay(45);
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+
+    private static void ReleaseHeld()
+    {
+        Key(VK_SHIFT, true); Key(VK_LSHIFT, true); Key(VK_RSHIFT, true);
+        if (GetAsyncKeyState(VK_ALT) < 0) Key(VK_ALT, true);
+    }
+
     private static async Task Run(int number)
     {
-        // The user is holding Win+Shift: let go of Shift (Win+Ctrl+Shift+Left would not switch desktops), and hold Win ourselves.
-        Key(VK_SHIFT, true); Key(VK_LSHIFT, true); Key(VK_RSHIFT, true);
+        // The user is holding Win+Shift (or Win+Alt): let go of that (Win+Ctrl+Shift+Left would not switch desktops), and hold Win ourselves.
+        ReleaseHeld();
         Key(VK_LWIN, false);
         try
         {

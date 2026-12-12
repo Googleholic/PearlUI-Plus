@@ -14,7 +14,7 @@ internal static class TilingPanel
     // Win+Alt with arrows and letters: Windows itself has nothing important there, and its own Win+arrows keep working.
     private static readonly (string Keys, string Action)[] Suggested =
     {
-        ("Win+Alt+T", "tiling"), ("Win+Alt+L", "tiling-layout"), ("Win+Alt+F", "tile-float"), ("Win+Alt+Enter", "tile-main"),
+        ("Win+Alt+T", "tiling"), ("Win+Alt+L", "tiling-layout"), ("Win+Alt+F", "tile-float"), ("Win+Alt+Home", "tile-main"),
         ("Win+Alt+Left", "tile-left"), ("Win+Alt+Right", "tile-right"), ("Win+Alt+Up", "tile-up"), ("Win+Alt+Down", "tile-down"),
         ("Win+Alt+Shift+Left", "tile-swap-left"), ("Win+Alt+Shift+Right", "tile-swap-right"),
         ("Win+Alt+Shift+Up", "tile-swap-up"), ("Win+Alt+Shift+Down", "tile-swap-down"),
@@ -82,7 +82,7 @@ internal static class TilingPanel
         {
             var mine = (S.Shortcuts ?? new()).Where(b => b.Action.StartsWith("tile-") || b.Action.StartsWith("tiling")).ToList();
             add.Visibility = Missing().Any() ? Visibility.Visible : Visibility.Collapsed;
-            keys.Text = mine.Count == 0 ? Loc.T("Win+Alt with the arrow keys to go to a window, with Shift to swap, and T, F, L, Enter, + and −.")
+            keys.Text = mine.Count == 0 ? Loc.T("Win+Alt with the arrow keys to go to a window, with Shift to swap, and T, F, L, Home, + and −.")
                                         : Loc.T("Change them on the Shortcuts page.");
         }
         ShowKeys();

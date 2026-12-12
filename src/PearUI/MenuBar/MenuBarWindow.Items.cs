@@ -25,7 +25,9 @@ public partial class MenuBarWindow
     {
         _statusItems = new()
         {
+            new("workspaces", MakeWorkspaceButton(), "Workspaces", Workspaces.WorkspaceLook.Plain, () => Workspaces_Click(_workspaceButton, null)),
             new("clipboard", ClipboardButton, "Clipboard history", "", () => Clipboard_Click(ClipboardButton, null)),
+            new("activity", ActivityButton, "Live activities", "", () => Activity_Click(ActivityButton, null)),
             new("media", MediaButton, "Now playing", "", () => Media_Click(MediaButton, null)),
             new("mic", MicButton, "Microphone", "", () => Mic_Click(MicButton, null)),
             new("camera", CameraButton, "Camera", "", () => Camera_Click(CameraButton, null)),
@@ -49,6 +51,7 @@ public partial class MenuBarWindow
         foreach (var item in _statusItems) WireStatusItem(item);
         ItemsChanged += ApplyItemLayout;
         ApplyItemLayout();
+        InitActivities();
     }
 
     private void WireStatusItem(StatusItem it)
@@ -72,7 +75,7 @@ public partial class MenuBarWindow
     {
         var hidden = new HashSet<string>(S.MenuBarHidden ?? new());
         var order = S.MenuBarOrder ?? new();
-        var ordered = _statusItems.OrderBy(i => { int k = order.IndexOf(i.Key); return k < 0 ? 1000 + _statusItems.IndexOf(i) : k; }).ToList();
+        var ordered = _statusItems.OrderBy(i => { int k = order.IndexOf(i.Key == "activity" && !order.Contains("activity") ? "media" : i.Key); return k < 0 ? 1000 + _statusItems.IndexOf(i) : k; }).ToList();
 
         var panel = RightPanel.Children;
         foreach (var i in _statusItems) panel.Remove(i.Button);

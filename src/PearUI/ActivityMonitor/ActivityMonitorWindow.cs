@@ -402,12 +402,12 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
     {
         switch (_tab.Name)
         {
-            case "CPU": _graphTitle.Text = Loc.T("CPU LOAD"); _graph.Setup(100, Color.FromRgb(0xFF, 0x5F, 0x57), Color.FromRgb(0x4F, 0xA3, 0xFF)); break;
-            case "GPU": _graphTitle.Text = Loc.T("GPU LOAD"); _graph.Setup(100, Color.FromRgb(0xFF, 0x9F, 0x0A)); break;
-            case "Memory": _graphTitle.Text = Loc.T("MEMORY PRESSURE"); _graph.Setup(100, Color.FromRgb(0x32, 0xD7, 0x4B)); break;
-            case "Energy": _graphTitle.Text = Loc.T("ENERGY IMPACT"); _graph.Setup(0, Color.FromRgb(0x32, 0xD7, 0x4B)); break;
-            case "Disk": _graphTitle.Text = Loc.T("I/O PER SECOND"); _graph.Setup(0, Color.FromRgb(0x4F, 0xA3, 0xFF), Color.FromRgb(0xFF, 0x5F, 0x57)); break;
-            default: _graphTitle.Text = Loc.T("DATA PER SECOND"); _graph.Setup(0, Color.FromRgb(0x4F, 0xA3, 0xFF), Color.FromRgb(0xFF, 0x5F, 0x57)); break;
+            case "CPU": _graphTitle.Text = Loc.T("CPU LOAD"); _graph.Show(_tab.Name, 100, Color.FromRgb(0xFF, 0x5F, 0x57), Color.FromRgb(0x4F, 0xA3, 0xFF)); break;
+            case "GPU": _graphTitle.Text = Loc.T("GPU LOAD"); _graph.Show(_tab.Name, 100, Color.FromRgb(0xFF, 0x9F, 0x0A)); break;
+            case "Memory": _graphTitle.Text = Loc.T("MEMORY PRESSURE"); _graph.Show(_tab.Name, 100, Color.FromRgb(0x32, 0xD7, 0x4B)); break;
+            case "Energy": _graphTitle.Text = Loc.T("ENERGY IMPACT"); _graph.Show(_tab.Name, 0, Color.FromRgb(0x32, 0xD7, 0x4B)); break;
+            case "Disk": _graphTitle.Text = Loc.T("I/O PER SECOND"); _graph.Show(_tab.Name, 0, Color.FromRgb(0x4F, 0xA3, 0xFF), Color.FromRgb(0xFF, 0x5F, 0x57)); break;
+            default: _graphTitle.Text = Loc.T("DATA PER SECOND"); _graph.Show(_tab.Name, 0, Color.FromRgb(0x4F, 0xA3, 0xFF), Color.FromRgb(0xFF, 0x5F, 0x57)); break;
         }
     }
 
@@ -586,15 +586,13 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
             _diskReadRate = readRate; _diskWriteRate = writeRate;
             _diskRead += (long)(readRate * dt); _diskWritten += (long)(writeRate * dt);
             _energySum = energySum;
-            _graph.Add(_tab.Name switch
-            {
-                "CPU" => new[] { _cpuSystem, _cpuUser },
-                "GPU" => new[] { _gpuTotal },
-                "Memory" => new[] { 100.0 * (_mem.PhysicalTotal - _mem.PhysicalAvailable) / Math.Max(1, _mem.PhysicalTotal) },
-                "Energy" => new[] { _energySum },
-                "Disk" => new[] { _diskReadRate, _diskWriteRate },
-                _ => new[] { _netInRate, _netOutRate },
-            });
+            // Every tab's graph, not only the one on show: it has its history when it is opened.
+            _graph.Add("CPU", _cpuSystem, _cpuUser);
+            _graph.Add("GPU", _gpuTotal);
+            _graph.Add("Memory", 100.0 * (_mem.PhysicalTotal - _mem.PhysicalAvailable) / Math.Max(1, _mem.PhysicalTotal));
+            _graph.Add("Energy", _energySum);
+            _graph.Add("Disk", _diskReadRate, _diskWriteRate);
+            _graph.Add("Network", _netInRate, _netOutRate);
         }
         _prev = s.Processes.ToDictionary(p => p.Pid);
         _prevAt = s.At; _prevCpu = s.Cpu; _prevNet = s.Net; _havePrev = true;

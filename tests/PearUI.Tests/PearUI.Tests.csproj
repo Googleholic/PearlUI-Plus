@@ -59,6 +59,9 @@
     <Compile Include="..\..\src\PearUI\Actions\UserAction.cs" Link="Linked\UserAction.cs" />
     <Compile Include="..\..\src\PearUI\Actions\ActionTemplate.cs" Link="Linked\ActionTemplate.cs" />
     <Compile Include="..\..\src\PearUI\Actions\Symbols.cs" Link="Linked\Symbols.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\TagBook.cs" Link="Linked\TagBook.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\RenamePlan.cs" Link="Linked\RenamePlan.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\CloudFiles.cs" Link="Linked\CloudFiles.cs" />
   </ItemGroup>
 
   <!-- The language tables are plain dictionaries (Loc.cs itself needs WPF and SettingsStore, so it stays out). -->

@@ -11,6 +11,7 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
+using PearUI.Actions;
 using PearUI.Core;
 using PearUI.Native;
 using PearUI.Shell;
@@ -1160,7 +1161,8 @@ internal sealed partial class FinderWindow : Window
         string scratch = Path.Combine(parent, ".extracting-" + Guid.NewGuid().ToString("N")[..8]);
         _countText.Text = Loc.F("Extracting “{0}”…", Path.GetFileName(archive));
         string error = null, result = null;
-        var activity = Activities.Start(Loc.F("Extracting “{0}”", Path.GetFileName(archive)), "\uE7B8");
+        string title = Loc.F("Extracting “{0}”", Path.GetFileName(archive));
+        var activity = Activities.Start(title, "\uE7B8");
         try
         {
             result = await Task.Run(() =>
@@ -1195,9 +1197,9 @@ internal sealed partial class FinderWindow : Window
         }
         catch (Exception ex) { error = ex.Message; }
         try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); } catch { }
-        if (error != null) activity.Fail(error); else activity.Done();
-        if (error != null) MessageBox.Show(this, error, "Finder");
-        else if (result != null && string.Equals(Path.GetDirectoryName(result), _path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) _selectAfter = result;
+        if (error != null) Outcome.Failed(activity, title, "\uE7B8", error);
+        else Outcome.Done(activity, title, Loc.F("Saved “{0}”", Path.GetFileName(result)));
+        if (result != null && string.Equals(Path.GetDirectoryName(result), _path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) _selectAfter = result;
         Reload();
     }
 
@@ -1209,7 +1211,8 @@ internal sealed partial class FinderWindow : Window
         string zip = UniquePath(SelectionFolder, items.Count == 1 ? items[0].Name : "Archive", ".zip");
         _countText.Text = Loc.F("Compressing “{0}”…", Path.GetFileName(zip));
         string error = null;
-        var activity = Activities.Start(Loc.F("Compressing “{0}”", Path.GetFileName(zip)), "\uE7B8");
+        string title = Loc.F("Compressing “{0}”", Path.GetFileName(zip));
+        var activity = Activities.Start(title, "\uE7B8");
         int packed = 0;
         try
         {
@@ -1226,8 +1229,8 @@ internal sealed partial class FinderWindow : Window
             });
         }
         catch (Exception ex) { error = ex.Message; try { File.Delete(zip); } catch { } }
-        if (error != null) activity.Fail(error); else activity.Done();
-        if (error != null) MessageBox.Show(this, error, "Finder"); else _selectAfter = zip;
+        if (error != null) Outcome.Failed(activity, title, "\uE7B8", error);
+        else { Outcome.Done(activity, title, Loc.F("Saved “{0}”", Path.GetFileName(zip))); _selectAfter = zip; }
         Reload();
     }
 

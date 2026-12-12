@@ -99,6 +99,7 @@ public sealed class DownloadsStack : OverlayWindow
         // Grow up from the Dock like a stack (set up before the first frame).
         content.RenderTransformOrigin = new Point(0.5, 1);
         var scale = new ScaleTransform(0.92, 0.92);
+        scale.Changed += (_, _) => content.InvalidateArrange();   // the glass behind it only follows the layout, which a transform does not change
         content.RenderTransform = scale;
 
         Show();

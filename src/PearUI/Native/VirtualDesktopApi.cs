@@ -72,7 +72,8 @@ public static class VirtualDesktopApi
 
     private static IVirtualDesktopManagerInternal _manager;
     private static IApplicationViewCollection _views;
-    private static bool _tried;
+    private static bool _tried;            // this PC does not have it: don't ask again
+    private static DateTime _retryAfter;   // Explorer did not answer (it is starting, or being restarted): ask again in a moment
 
     /// <summary>True on the Windows builds this layout is known to match (Windows 11 24H2 and newer), and the shell answered.</summary>
     public static bool IsSupported
@@ -87,18 +88,20 @@ public static class VirtualDesktopApi
     private static void Init()
     {
         // Explorer was restarted: the old objects answer nothing any more, so ask the new one.
-        if (_manager != null && _manager.GetCount(out _) != 0) { _manager = null; _views = null; _tried = false; }
-        if (_tried) return;
-        _tried = true;
+        if (_manager != null && _manager.GetCount(out _) != 0) { _manager = null; _views = null; _retryAfter = default; }
+        if (_manager != null || _tried || DateTime.UtcNow < _retryAfter) return;
+        _retryAfter = DateTime.UtcNow.AddSeconds(2);
         try
         {
-            if (Environment.OSVersion.Version.Build < 26100) return;   // other builds have other layouts: do not risk a bad call
+            if (Environment.OSVersion.Version.Build < 26100) { _tried = true; return; }   // other builds have other layouts: do not risk a bad call
             var type = Type.GetTypeFromCLSID(ImmersiveShell);
             if (type == null) return;
             var shell = (IServiceProvider)Activator.CreateInstance(type);
 
             Guid svc = ManagerService, iid = ManagerIid;
-            if (shell.QueryService(ref svc, ref iid, out IntPtr pm) != 0 || pm == IntPtr.Zero) return;
+            int hr = shell.QueryService(ref svc, ref iid, out IntPtr pm);
+            if (hr == unchecked((int)0x80004002) /*E_NOINTERFACE: a build with another layout*/) _tried = true;
+            if (hr != 0 || pm == IntPtr.Zero) return;
             _manager = (IVirtualDesktopManagerInternal)Marshal.GetObjectForIUnknown(pm);
             Marshal.Release(pm);
 
@@ -108,7 +111,7 @@ public static class VirtualDesktopApi
             Marshal.Release(pv);
 
             // Sanity check: the count must agree with Explorer's own list, otherwise the layout is not what we think it is.
-            if (_manager.GetCount(out int n) != 0 || n < 1 || n > 64) { _manager = null; _views = null; }
+            if (_manager.GetCount(out int n) != 0 || n < 1 || n > 64) { _manager = null; _views = null; _tried = true; }
         }
         catch { _manager = null; _views = null; }
     }
@@ -198,6 +201,9 @@ public static class VirtualDesktopApi
             return _byId == true;
         }
     }
+
+    /// <summary>It is not known yet whether <see cref="ById"/> will be true: Explorer has not answered.</summary>
+    public static bool MayBeLater => !IsSupported && !_tried && _byId != false;
 
     /// <summary>Makes a desktop at the end of the list, without going there. Empty when that did not work.</summary>
     public static Guid Create(string name)

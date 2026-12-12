@@ -32,6 +32,7 @@ public static class WorkspaceManager
         WindowTracker.Instance.AppsChanged += LookForNewWindows;
         Engine.Start();
         LookForNewWindows();
+        After(6000, Engine.Sync);      // at sign-in Explorer may not have answered yet
     }
 
     public static void Stop()

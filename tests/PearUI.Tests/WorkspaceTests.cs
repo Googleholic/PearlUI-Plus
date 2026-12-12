@@ -25,7 +25,7 @@ public class WorkspaceTests
         public Dictionary<IntPtr, Guid> Windows = new();
         public Dictionary<Guid, string> Walls = new();
         public string OneWall = "one.jpg";
-        public bool CanCreate = true, CanSwitch = true;
+        public bool CanCreate = true, CanSwitch = true, Answers = true;
         public bool WallpaperPerDesktop { get; set; } = true;
         public bool QuietNow;
         public int QuietChanges, Changes, WallChanges;
@@ -43,8 +43,8 @@ public class WorkspaceTests
         public bool Go(Guid id, IntPtr bring) { if (!CanSwitch || !Desktops.Contains(id)) return false; Show(id); return true; }
         public bool MoveWindow(IntPtr w, Guid id) { Windows[w] = id; return true; }
         public void Rename(Guid id, string from, string to) => Renamed.Add(from + ">" + to);
-        public string GetWallpaper(Guid id) => id == Guid.Empty ? OneWall : Walls[id];
-        public bool SetWallpaper(Guid id, string file) { WallChanges++; if (id == Guid.Empty) OneWall = file; else Walls[id] = file; return true; }
+        public string GetWallpaper(Guid id) => !Answers ? null : id == Guid.Empty ? OneWall : Walls[id];
+        public bool SetWallpaper(Guid id, string file) { if (!Answers) return false; WallChanges++; if (id == Guid.Empty) OneWall = file; else Walls[id] = file; return true; }
 
         public bool Quiet { get => QuietNow; set { QuietNow = value; QuietChanges++; } }
         public bool FileExists(string path) => path != "gone.jpg";
@@ -275,6 +275,27 @@ public class WorkspaceTests
         Assert.False(_w.QuietNow);                      // notifications too
         e.Stop();
         Assert.Equal("leaves.jpg", _w.Walls[_editing.DesktopId]);
+    }
+
+    [Fact]
+    public void While_Explorer_does_not_answer_nothing_is_lost()
+    {
+        _e.Start();
+        _w.Answers = false;
+        _e.Go(_editing);
+        Assert.Empty(_s.WallpapersBeforeWorkspaces);     // no note of a picture we could not read
+        _w.Answers = true;
+        _e.Sync();
+        Assert.Equal("film.jpg", _w.Walls[_editing.DesktopId]);
+
+        _w.Answers = false;                              // Explorer is restarting as PearUI quits
+        _e.Stop();
+        Assert.Single(_s.WallpapersBeforeWorkspaces);
+        _w.Answers = true;
+        _editing.Wallpaper = null;
+        NewEngine().Start();
+        Assert.Equal("leaves.jpg", _w.Walls[_editing.DesktopId]);
+        Assert.Empty(_s.WallpapersBeforeWorkspaces);
     }
 
     [Fact]

@@ -21,12 +21,12 @@ internal sealed class WindowsDesktops : IDesktops
         if (VirtualDesktopApi.GetName(desktop) == from) VirtualDesktopApi.SetName(desktop, to);
     }
 
-    public bool WallpaperPerDesktop => VirtualDesktopApi.ById;
+    public bool WallpaperPerDesktop => VirtualDesktopApi.ById || VirtualDesktopApi.MayBeLater;
 
     public string GetWallpaper(Guid desktop)
     {
         if (WallpaperPerDesktop)
-            return VirtualDesktopApi.GetWallpaper(desktop) is { Length: > 0 } path ? path : DesktopWallpaper.CurrentPath();
+            return VirtualDesktopApi.GetWallpaper(desktop) is not { } path ? null : path.Length > 0 ? path : DesktopWallpaper.CurrentPath() ?? "";
         return DesktopWallpaper.ReadAll();
     }
 

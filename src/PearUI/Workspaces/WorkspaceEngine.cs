@@ -19,6 +19,7 @@ public interface IDesktops
     void Rename(Guid desktop, string from, string to);
     /// <summary>False: there is one wallpaper for whatever desktop is in front, and the id below is ignored.</summary>
     bool WallpaperPerDesktop { get; }
+    /// <summary>Null when Windows does not answer.</summary>
     string GetWallpaper(Guid desktop);
     bool SetWallpaper(Guid desktop, string file);
 }
@@ -278,6 +279,7 @@ public sealed class WorkspaceEngine
     private void SyncWallpapers()
     {
         var before = S.WallpapersBeforeWorkspaces ??= new();
+        if (before.Count == 0 && !Modes.Any(m => !string.IsNullOrEmpty(m.Wallpaper))) return;      // the usual case: leave Windows alone
         bool each = _desktops.WallpaperPerDesktop;
         var want = new Dictionary<string, string>();
         if (S.WorkspacesEnabled && !_stopped)
@@ -289,9 +291,9 @@ public sealed class WorkspaceEngine
             Guid id = key == "" ? Guid.Empty : Guid.TryParse(key, out var g) ? g : Guid.Empty;
             // An empty desktop list means Windows did not answer, not that the desktop is gone: keep it for later.
             if (key != "" && _desktops.All.Count == 0) continue;
-            if (key == "" || Exists(id)) _desktops.SetWallpaper(id, before[key]);
-            before.Remove(key);
             _shown.Remove(key);
+            if ((key == "" || Exists(id)) && !_desktops.SetWallpaper(id, before[key])) continue;      // Explorer is busy or gone: again next time
+            before.Remove(key);
             _host.Save();
         }
         foreach (var (key, file) in want)
@@ -301,11 +303,11 @@ public sealed class WorkspaceEngine
             Guid id = key == "" ? Guid.Empty : Guid.Parse(key);
             if (!before.ContainsKey(key))
             {
-                before[key] = _desktops.GetWallpaper(id) ?? "";
+                if (_desktops.GetWallpaper(id) is not { } original) continue;      // no answer: don't replace what can't be put back
+                before[key] = original;
                 _host.Save();          // first the note, then the change
             }
-            _desktops.SetWallpaper(id, file);
-            _shown[key] = file;
+            if (_desktops.SetWallpaper(id, file)) _shown[key] = file;
         }
     }
 }

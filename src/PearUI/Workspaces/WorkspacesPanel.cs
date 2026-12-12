@@ -50,7 +50,8 @@ internal static class WorkspacesPanel
             }
             list.Children.Add(WorkspaceUi.Row(new TextBlock { Text = Loc.T("New Workspace…"), VerticalAlignment = VerticalAlignment.Center }, () => FocusEditor.Edit(null), 36));
         }
-        root.Loaded += (_, _) => { WorkspaceManager.Changed -= Show; WorkspaceManager.Changed += Show; Show(); };
+        Show();
+        root.Loaded += (_, _) => { WorkspaceManager.Changed -= Show; WorkspaceManager.Changed += Show; };
         root.Unloaded += (_, _) => WorkspaceManager.Changed -= Show;
         return root;
     }

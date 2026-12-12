@@ -133,6 +133,8 @@ public class WidgetLayoutTests
         Assert.Equal(new LayoutSize(360, 170), WidgetLayout.SizeOf("Calendar", "Medium"));
         Assert.Equal(new LayoutSize(170, 170), WidgetLayout.SizeOf("Stats", "Huge"));
         Assert.Equal(new LayoutSize(170, 170), WidgetLayout.SizeOf("Battery", null));
+        Assert.Equal(new LayoutSize(380, 560), WidgetLayout.SizeOf("Duet", "Small"));
+        Assert.Equal(new LayoutSize(480, 760), WidgetLayout.SizeOf("Duet", "Medium"));
     }
 
     [Fact]

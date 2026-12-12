@@ -109,7 +109,6 @@ public sealed class WidgetHost
             _timer = null;
         }
         CloseAll();
-        DuetWindow.Stop();
     }
 
     /// <summary>Recreates every window (glass and see-through windows are different window types, see OverlayWindow).</summary>
@@ -160,7 +159,7 @@ public sealed class WidgetHost
         if (!_running || raised.Count == 0) { _raisedWatch.Stop(); return; }
         IntPtr fg = Win32.GetForegroundWindow();
         string cls = fg == IntPtr.Zero ? "" : Win32.GetClass(fg);
-        if (cls is "Progman" or "WorkerW") return;
+        if (cls is "Progman" or "WorkerW" || IsTypedIn(fg)) return;
         foreach (var w in raised) w.SendToBottom();
     }
 
@@ -292,8 +291,6 @@ public sealed class WidgetHost
             _windows.Remove(w);
             try { w.Close(); } catch { }
         }
-
-        if (wanted.Values.All(p => p.Kind != "Duet")) DuetWindow.Stop();
 
         var now = DateTime.Now;
         foreach (var p in wanted.Values)
@@ -492,6 +489,7 @@ public sealed class WidgetHost
     {
         if (!_running) return;
         IntPtr fg = Win32.GetForegroundWindow();
+        if (IsTypedIn(fg)) return;   // typing in a widget is still being on the desktop: the others stay as they are
 
         // Show Desktop (Win+D) brings the desktop window over every app window and over the widgets too: lift the widgets
         // above it while it is in front, and send them back to the bottom once an app is in front again.
@@ -520,6 +518,8 @@ public sealed class WidgetHost
         _lastForeground = fg;
         CheckFullScreen();
     }
+
+    private bool IsTypedIn(IntPtr hwnd) => hwnd != IntPtr.Zero && _windows.Any(w => !w.IsClosed && w.Body.TakesTyping && w.Handle == hwnd);
 
     private void OnAppActivated(object sender, EventArgs e) => OnForegroundChanged();
 

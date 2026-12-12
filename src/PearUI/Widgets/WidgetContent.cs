@@ -30,6 +30,9 @@ internal abstract class WidgetContent
     /// <summary>True when something on screen changes every second (the host then ticks every second).</summary>
     public virtual bool NeedsSeconds => false;
 
+    /// <summary>True for a widget you type in: its window may then have the keyboard, and is never see-through (a web page can't be drawn in one that is).</summary>
+    public virtual bool TakesTyping => false;
+
     /// <summary>What a screen reader says for this widget, with the current values.</summary>
     public string AccessibleName { get; protected set; } = "";
 

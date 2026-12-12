@@ -60,8 +60,9 @@ public static class WidgetLayout
     /// <summary>"Medium" stays "Medium"; anything else (missing, misspelt, an older "Large") is "Small".</summary>
     public static string NormalizeSize(string size) => size == "Medium" ? "Medium" : "Small";
 
-    /// <summary>A widget's fixed size in DIP. All kinds share the two sizes, like macOS.</summary>
+    /// <summary>A widget's fixed size in DIP. All kinds share the two sizes, like macOS; only a chat needs the room of a window.</summary>
     public static LayoutSize SizeOf(string kind, string size) =>
+        kind == "Duet" ? NormalizeSize(size) == "Medium" ? new LayoutSize(480, 760) : new LayoutSize(380, 560) :
         NormalizeSize(size) == "Medium" ? new LayoutSize(360, 170) : new LayoutSize(170, 170);
 
     // ---------- grid ----------

@@ -66,7 +66,7 @@ public partial class DockWindow : OverlayWindow
     // Windows rounds the blur by a fixed 8 DIP and cannot clip it to another shape, so the blur only fits the default plate. Any radius
     // the user picks gets the same look at every value: the clean tinted plate, drawn by PearUI, without the blur.
     private static bool BlurFitsRadius => ConfiguredRadius < 0;
-    private readonly DockBackdropWindow _backdrop = Backdrop.BlurAvailable && BlurFitsRadius ? new DockBackdropWindow() : null;
+    private readonly DockBackdropWindow _backdrop = !LiquidGlass.Available && Backdrop.BlurAvailable && BlurFitsRadius ? new DockBackdropWindow() : null;
     private readonly Dictionary<string, ItemView> _views = new();
     private List<Item> _items = new();
     private AppBar _appBar;
@@ -130,7 +130,20 @@ public partial class DockWindow : OverlayWindow
         _edgeTimer.Tick += (_, _) => EdgeTick();
         _slowTimer.Tick += (_, _) => SlowTick();
         ThemeManager.ThemeChanged += OnThemeChanged;
-        if (_backdrop == null && Backdrop.BlurAvailable)
+        if (LiquidGlass.Available)
+        {
+            // The same glass as the menus, in any shape (see LiquidGlass): it has its own rim and shadow.
+            Plate.Effect = null;
+            Plate.SetResourceReference(Border.BackgroundProperty, "Brush.LiquidFill");
+            LiquidGlass.SetFrost(Plate, 0.45);
+            LiquidGlass.SetRadius(Plate, 18);
+            NameTip.Effect = null;
+            NameTip.BorderThickness = new Thickness(0);
+            NameTip.CornerRadius = new CornerRadius(10);
+            NameTip.SetResourceReference(Border.BackgroundProperty, "Brush.LiquidFill");
+            LiquidGlass.SetRadius(NameTip, 10);
+        }
+        else if (_backdrop == null && Backdrop.BlurAvailable)
         {
             // A chosen corner radius: no blur window behind the plate, so the plate is the glass itself (see ThemeManager).
             Plate.SetResourceReference(Border.BackgroundProperty, "Brush.DockPlateGlass");
@@ -233,7 +246,7 @@ public partial class DockWindow : OverlayWindow
         try
         {
             if (_backdrop != null && _backdrop.IsVisible && _backdrop.Handle != IntPtr.Zero) return _backdrop.Handle;
-            if (IsVisible && Handle != IntPtr.Zero) return Handle;
+            if (IsVisible && Handle != IntPtr.Zero) return LiquidGlass.WindowUnder(Handle) is var glass && glass != IntPtr.Zero ? glass : Handle;
         }
         catch { }
         return IntPtr.Zero;
@@ -561,6 +574,11 @@ public partial class DockWindow : OverlayWindow
         double radius = ConfiguredRadius < 0
             ? (_backdrop != null ? DockBackdropWindow.PlateRadius : Math.Min(18, PlateHeight * 0.3))
             : Math.Min(ConfiguredRadius, PlateHeight / 2);   // never more than a capsule
+        if (LiquidGlass.GetRadius(Plate) > 0)
+        {
+            if (ConfiguredRadius < 0) radius = Math.Min(24, PlateHeight * 0.36);
+            LiquidGlass.SetRadius(Plate, Math.Max(radius, 1));
+        }
         Plate.CornerRadius = new CornerRadius(radius);
 
         double zoneTop = plateBottom - (mag + Pad * 2 + DotSpace) - 8;
@@ -648,6 +666,12 @@ public partial class DockWindow : OverlayWindow
 
     private void UpdateBackdrop(double x, double y, double w, double h)
     {
+        if (LiquidGlass.GetRadius(Plate) > 0)
+        {
+            // Slid away: no glass at all, so a hidden Dock costs nothing.
+            Plate.Visibility = HideOffset.Y >= ConcealOffset - 1 ? Visibility.Hidden : Visibility.Visible;
+            LiquidGlass.Refresh(Handle);
+        }
         if (_backdrop == null || _backdrop.Handle == IntPtr.Zero) return;
         bool show = !_fullScreenHidden && IsVisible;
         double offset = HideOffset.Y;
@@ -817,6 +841,7 @@ public partial class DockWindow : OverlayWindow
         // The blur window first, then the Dock: each goes just above the normal windows and no higher (see OverlayWindow.RaiseIfCovered).
         _backdrop?.RaiseIfCovered();
         RaiseIfCovered();
+        LiquidGlass.Refresh(Handle);
     }
 
     private void SlowTick()

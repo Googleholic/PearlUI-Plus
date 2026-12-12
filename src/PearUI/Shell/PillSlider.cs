@@ -28,10 +28,10 @@ public sealed class PillSlider : Grid
         BorderBrush = new SolidColorBrush(Color.FromArgb(0x1C, 0, 0, 0)), BorderThickness = new Thickness(0.5),
         Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 0.5, Direction = 0, Opacity = 0.22 },
     };
-    private readonly TextBlock _icon = new()
+    private readonly GlassIcon _icon = new()
     {
-        FontSize = 12.5, Width = H, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false,
+        Size = 16, Margin = new Thickness((H - 16) / 2, 0, 0, 0),
+        HorizontalAlignment = HorizontalAlignment.Left,
         Foreground = new SolidColorBrush(Color.FromRgb(0x6E, 0x6E, 0x73)),
     };
 
@@ -61,7 +61,6 @@ public sealed class PillSlider : Grid
         Background = Brushes.Transparent; // whole area is clickable
         Cursor = Cursors.Arrow;
         _track.SetResourceReference(Border.BackgroundProperty, "Brush.SliderTrack");
-        _icon.SetResourceReference(TextBlock.FontFamilyProperty, "Font.Icons");
         Children.Add(_track);
         Children.Add(_fill);
         Children.Add(_knob);

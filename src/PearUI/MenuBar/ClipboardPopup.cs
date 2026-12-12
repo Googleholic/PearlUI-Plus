@@ -35,7 +35,7 @@ public sealed class ClipboardPopup : BarPopup
     public ClipboardPopup(IntPtr target) : base(380)
     {
         _target = target;
-        FallbackCornerRadius = 10;
+        FallbackCornerRadius = 20;
 
         _search.FontSize = 13;
         _search.Padding = new Thickness(8, 4, 8, 4);

@@ -289,7 +289,7 @@ public static class ShelfWindow
         private ListBoxItem _pressItem;
         private bool _deferSelect;
 
-        public ShelfPanel(bool fromDrag, bool hover = false) : base(SurfaceKind.Popup, noActivate: false)
+        public ShelfPanel(bool fromDrag, bool hover = false) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
         {
             _hover = hover;
             fromDrag |= hover;   // neither takes the focus from the app that is in front

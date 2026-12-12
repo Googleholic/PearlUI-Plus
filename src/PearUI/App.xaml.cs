@@ -212,6 +212,7 @@ public partial class App : Application
 
     private void CreatePopups()
     {
+        System.Threading.Tasks.Task.Run(Shell.LiquidLens.Warm);
         _launcher?.Close();
         _controlCenter?.Close();
         _allApps?.Close();

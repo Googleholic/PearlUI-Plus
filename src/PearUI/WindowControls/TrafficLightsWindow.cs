@@ -120,6 +120,7 @@ public sealed class TrafficLightsWindow : OverlayWindow
     }
 
     private IntPtr _sampledFor;
+    private int _buttonPx;
     // Title bars fade to their active color; sample again once that settles.
     private readonly System.Windows.Threading.DispatcherTimer _resample = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly System.Windows.Threading.DispatcherTimer _handoff = new() { Interval = TimeSpan.FromMilliseconds(300) };
@@ -264,6 +265,9 @@ public sealed class TrafficLightsWindow : OverlayWindow
             HideOverlays();
             return;
         }
+
+        if (!dragging || _target != _sampledFor) _buttonPx = CaptionCoverWindow.CloseButtonHeight(_target, r, s, right);
+        barPx = Math.Max(barPx, _buttonPx);   // never shorter than the app's own buttons, or their lower half shows
 
         ApplyLayout(right && !fixedLeft ? Layout.Right : Layout.Left);
         bool targetChanged = _target != _sampledFor;

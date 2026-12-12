@@ -12,9 +12,9 @@ public abstract class BarPopup : OverlayWindow
 
     public event Action PopupClosed;
 
-    protected BarPopup(double width) : base(SurfaceKind.Popup, noActivate: false)
+    protected BarPopup(double width) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
     {
-        FallbackCornerRadius = 12;
+        FallbackCornerRadius = 20;
         SizeToContent = SizeToContent.Manual;
         Width = width;
         Deactivated += (_, _) => CloseMenu();

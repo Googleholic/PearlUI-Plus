@@ -31,11 +31,12 @@ public partial class MenuBarWindow : OverlayWindow
 
     public Forms.Screen Screen => _screen;
 
-    public MenuBarWindow(Forms.Screen screen) : base(SurfaceKind.Bar, noActivate: true)
+    public MenuBarWindow(Forms.Screen screen) : base(ClearBar.Kind, noActivate: true)
     {
         _screen = screen;
         InitializeComponent();
         Height = BarHeight;
+        ClearBar.Attach(this, screen);
         LogoPath.Data = PearLogo.CreateGeometry();
 
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };

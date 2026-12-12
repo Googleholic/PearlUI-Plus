@@ -53,6 +53,26 @@ public sealed class PowerMenuWindow : OverlayWindow
         (PowerAction.Lock, "Lock Screen", ""),
     };
 
+    /// <summary>The look of the glass elsewhere (see LiquidGlass), painted: what is behind these is only a still, blurred wallpaper, with nothing to bend.</summary>
+    private static Brush Glass(byte alpha)
+    {
+        var b = new RadialGradientBrush { Center = new Point(0.5, 0.5), GradientOrigin = new Point(0.5, 0.5), RadiusX = 0.5, RadiusY = 0.5 };
+        b.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(alpha / 2), 0xFF, 0xFF, 0xFF), 0.55));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Min(alpha * 1.5, 255), 0xFF, 0xFF, 0xFF), 1));
+        b.Freeze();
+        return b;
+    }
+
+    private static Brush Rim(byte alpha)
+    {
+        var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        b.GradientStops.Add(new GradientStop(Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF), 0));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(alpha / 5), 0xFF, 0xFF, 0xFF), 0.5));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(alpha * 0.7), 0xFF, 0xFF, 0xFF), 1));
+        b.Freeze();
+        return b;
+    }
+
     private UIElement BuildUi()
     {
         var root = new Grid { Background = Brushes.Transparent };
@@ -65,11 +85,11 @@ public sealed class PowerMenuWindow : OverlayWindow
         var cancel = new Border
         {
             CornerRadius = new CornerRadius(17), Padding = new Thickness(26, 8, 26, 9), Margin = new Thickness(0, 26, 0, 0), HorizontalAlignment = HorizontalAlignment.Center,
-            Background = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)), Cursor = Cursors.Hand,
+            Background = Glass(0x26), BorderBrush = Rim(0x70), BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
             Child = new TextBlock { Text = "Cancel", FontSize = 14, Foreground = Brushes.White },
         };
-        cancel.MouseEnter += (_, _) => cancel.Background = new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF));
-        cancel.MouseLeave += (_, _) => cancel.Background = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+        cancel.MouseEnter += (_, _) => cancel.Background = Glass(0x44);
+        cancel.MouseLeave += (_, _) => cancel.Background = Glass(0x26);
         cancel.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (_pending != null) Cancel(); else CloseMenu(); };
 
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
@@ -104,8 +124,7 @@ public sealed class PowerMenuWindow : OverlayWindow
         var circle = new Border
         {
             Width = 92, Height = 92, CornerRadius = new CornerRadius(46), Child = icon,
-            Background = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+            Background = Glass(0x26), BorderBrush = Rim(0x90), BorderThickness = new Thickness(1.2),
         };
         _circles[action] = circle;
 
@@ -115,7 +134,7 @@ public sealed class PowerMenuWindow : OverlayWindow
         column.Children.Add(text);
         var host = new Border { Background = Brushes.Transparent, Child = column };
 
-        host.MouseEnter += (_, _) => { if (_pending != action) circle.Background = new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF)); };
+        host.MouseEnter += (_, _) => { if (_pending != action) circle.Background = Glass(0x44); };
         host.MouseLeave += (_, _) => Highlight();
         host.MouseLeftButtonUp += (_, e) => { e.Handled = true; Choose(action); };
         return host;
@@ -126,8 +145,8 @@ public sealed class PowerMenuWindow : OverlayWindow
         foreach (var (action, circle) in _circles)
         {
             bool on = _pending == action;
-            circle.Background = new SolidColorBrush(Color.FromArgb(on ? (byte)0x66 : (byte)0x26, 0xFF, 0xFF, 0xFF));
-            circle.BorderBrush = new SolidColorBrush(Color.FromArgb(on ? (byte)0xB0 : (byte)0x30, 0xFF, 0xFF, 0xFF));
+            circle.Background = Glass(on ? (byte)0x66 : (byte)0x26);
+            circle.BorderBrush = Rim(on ? (byte)0xF0 : (byte)0x90);
         }
     }
 

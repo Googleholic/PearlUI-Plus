@@ -1,4 +1,5 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:shell="clr-namespace:PearUI.Shell"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <FontFamily x:Key="Font.UI">Segoe UI Variable Text, Segoe UI</FontFamily>
@@ -40,12 +41,9 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border Margin="10,4,10,14" Background="{DynamicResource Brush.Menu}"
-                            BorderBrush="{DynamicResource Brush.PopupBorder}" BorderThickness="1"
-                            CornerRadius="8" Padding="0,5" MinWidth="200">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="18" ShadowDepth="5" Direction="270" Opacity="0.28"/>
-                        </Border.Effect>
+                    <Border Margin="10,4,10,14" Background="{DynamicResource Brush.LiquidFill}"
+                            BorderBrush="{DynamicResource Brush.LiquidRim}" BorderThickness="1" shell:LiquidGlass.Radius="16"
+                            CornerRadius="16" Padding="0,6" MinWidth="200">
                         <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
                     </Border>
                 </ControlTemplate>
@@ -59,7 +57,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
-                    <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Margin="5,0" Padding="6,3,12,4">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="10" Margin="6,0" Padding="8,5,12,6">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="18"/>
@@ -416,7 +414,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
-                    <Border x:Name="Bd" CornerRadius="6" Padding="10,6,12,6" Margin="0,1" Background="Transparent">
+                    <Border x:Name="Bd" CornerRadius="9" Padding="10,6,12,6" Margin="0,1" Background="Transparent">
                         <ContentPresenter VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -450,14 +448,11 @@
                                           ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
                         <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
-                               AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                               AllowsTransparency="True" Focusable="False" PopupAnimation="None">
                             <Grid MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                   MaxHeight="{TemplateBinding MaxDropDownHeight}">
-                                <Border Margin="0,4,0,14" Padding="4" CornerRadius="10" Background="{DynamicResource Brush.Menu}"
-                                        BorderBrush="{DynamicResource Brush.PopupBorder}" BorderThickness="1">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.35"/>
-                                    </Border.Effect>
+                                <Border Margin="0,4,0,14" Padding="5" CornerRadius="14" Background="{DynamicResource Brush.LiquidFill}" shell:LiquidGlass.Radius="14"
+                                        BorderBrush="{DynamicResource Brush.LiquidRim}" BorderThickness="1">
                                     <ScrollViewer SnapsToDevicePixels="True" VerticalScrollBarVisibility="Auto">
                                         <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
                                     </ScrollViewer>
@@ -470,6 +465,28 @@
                             <Setter Property="Opacity" Value="0.45"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Tooltips: a small piece of the same glass as the menus. -->
+    <Style TargetType="ToolTip">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="HasDropShadow" Value="False"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.GlassText}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <Border Margin="4,4,4,10" Padding="10,4,10,5" CornerRadius="11" BorderThickness="1" MaxWidth="420" shell:LiquidGlass.Radius="11"
+                            Background="{DynamicResource Brush.LiquidFill}" BorderBrush="{DynamicResource Brush.LiquidRim}">
+                        <ContentPresenter>
+                            <ContentPresenter.Resources>
+                                <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+                            </ContentPresenter.Resources>
+                        </ContentPresenter>
+                    </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

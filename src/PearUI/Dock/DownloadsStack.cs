@@ -30,7 +30,7 @@ public sealed class DownloadsStack : OverlayWindow
 
     public event Action StackClosed;
 
-    public DownloadsStack(string folder) : base(SurfaceKind.Popup, noActivate: false)
+    public DownloadsStack(string folder) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
     {
         _folder = folder;
         Title = "PearUI Downloads";

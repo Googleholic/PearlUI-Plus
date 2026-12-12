@@ -75,6 +75,7 @@ public static class ThemeManager
         Color secondary = IsDark ? Color.FromArgb(0x99, 0xEB, 0xEB, 0xF5) : Color.FromArgb(0x8C, 0x3C, 0x3C, 0x43);
 
         Set(r, "Brush.Text", text);
+        Set(r, "Brush.GlassText", text);   // the same, for tooltips: the clear menu bar has its own Brush.Text
         Set(r, "Brush.SecondaryText", secondary);
         Set(r, "Brush.Accent", Accent);
         Set(r, "Brush.AccentText", Colors.White);
@@ -105,6 +106,19 @@ public static class ThemeManager
         Set(r, "Brush.GlassCard", IsDark ? Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x14, 0x00, 0x00, 0x00));
         Set(r, "Brush.Sidebar", IsDark ? Color.FromRgb(0x26, 0x26, 0x28) : Color.FromRgb(0xE8, 0xE8, 0xEB));
 
+        // Liquid glass (menus, popups, Control Center cards): next to nothing over the glass, which has its own tint and rim. Without it these are the surface.
+        bool liquid = Shell.LiquidGlass.Available;
+        byte fill = liquid ? (byte)0x02 : (byte)0xF2;   // the glass has its own tint; not 0, or clicks would fall through
+        r["Brush.LiquidFill"] = Gradient(new Point(0, 0), new Point(0.35, 1),
+            (IsDark ? Color.FromArgb(fill, 0x3C, 0x3E, 0x48) : Color.FromArgb(fill, 0xFF, 0xFF, 0xFF), 0),
+            (IsDark ? Color.FromArgb(fill, 0x22, 0x23, 0x2A) : Color.FromArgb(fill, 0xF4, 0xF5, 0xF9), 0.45),
+            (IsDark ? Color.FromArgb(fill, 0x18, 0x19, 0x1F) : Color.FromArgb(fill, 0xEC, 0xEE, 0xF4), 1));
+        // The rim: light catches the top left and, weaker, the bottom right.
+        r["Brush.LiquidRim"] = Gradient(new Point(0, 0), new Point(1, 1),
+            (Color.FromArgb((byte)(liquid ? 0 : IsDark ? 0x8C : 0xFF), 0xFF, 0xFF, 0xFF), 0),
+            (Color.FromArgb((byte)(liquid ? 0 : IsDark ? 0x1C : 0x70), 0xFF, 0xFF, 0xFF), 0.5),
+            (Color.FromArgb((byte)(liquid ? 0 : IsDark ? 0x5C : 0xD0), 0xFF, 0xFF, 0xFF), 1));
+
         // Dock plate: drawn by WPF on top of a separate blurred window.
         Set(r, "Brush.DockPlate", blur
             ? (IsDark ? Color.FromArgb(0x0E, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF))
@@ -122,6 +136,14 @@ public static class ThemeManager
         Set(r, "Brush.Tooltip", IsDark ? Color.FromArgb(0xF0, 0x3A, 0x3A, 0x3C) : Color.FromArgb(0xF0, 0xEC, 0xEC, 0xEC));
 
         ThemeChanged?.Invoke();
+    }
+
+    private static LinearGradientBrush Gradient(Point from, Point to, params (Color Color, double At)[] stops)
+    {
+        var b = new LinearGradientBrush { StartPoint = from, EndPoint = to };
+        foreach (var s in stops) b.GradientStops.Add(new GradientStop(s.Color, s.At));
+        b.Freeze();
+        return b;
     }
 
     private static void Set(ResourceDictionary r, string key, Color c)

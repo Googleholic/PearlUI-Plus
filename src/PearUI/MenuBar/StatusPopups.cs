@@ -62,7 +62,7 @@ public sealed class BatteryPopup : BarPopup
 
     public BatteryPopup() : base(290)
     {
-        FallbackCornerRadius = 14;
+        FallbackCornerRadius = 20;
         var bat = SystemStatus.GetBattery();
         var root = new StackPanel { Margin = new Thickness(14, 14, 14, 10) };
 
@@ -158,7 +158,7 @@ public sealed class BrightnessPopup : BarPopup
 
     public BrightnessPopup() : base(300)
     {
-        FallbackCornerRadius = 14;
+        FallbackCornerRadius = 20;
         var root = new StackPanel { Margin = new Thickness(16, 14, 16, 16) };
         root.Children.Add(PopupParts.Title("Display"));
         root.Children.Add(_slider);
@@ -186,7 +186,7 @@ public sealed class DisksPopup : BarPopup
 {
     public DisksPopup() : base(320)
     {
-        FallbackCornerRadius = 14;
+        FallbackCornerRadius = 20;
         var root = new StackPanel { Margin = new Thickness(10, 12, 10, 12) };
         var title = PopupParts.Title("Disks");
         title.Margin = new Thickness(6, 0, 0, 6);
@@ -255,7 +255,7 @@ public sealed class PrivacyPopup : BarPopup
     public PrivacyPopup(string kind) : base(300)
     {
         _kind = kind;
-        FallbackCornerRadius = 14;
+        FallbackCornerRadius = 20;
         Content = _root;
         Build();
     }
@@ -313,7 +313,7 @@ public sealed class NotificationsPopup : BarPopup
 
     public NotificationsPopup() : base(370)
     {
-        FallbackCornerRadius = 14;
+        FallbackCornerRadius = 20;
         Content = _root;
         Build();
         _changed = () => Dispatcher.BeginInvoke(Fill);

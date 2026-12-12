@@ -91,6 +91,7 @@ struct Lights
     bool  probingCaption; // a window can re-enter its subclass while processing WM_NCHITTEST
     int   captionSide; // -1 = left, 0 = unknown, 1 = right
     int   captionW, captionH; // measured caption footprint, in screen pixels
+    int   buttonH;     // height (px) of the app's own close button as the app itself reports it; 0 = it does not say
     int   btnW;        // cover width in DIPs; 0 = standard
     bool  steam;       // Steam's window (SDL_app): its own buttons are taller than the strip would measure, see SampleTitleBar
     bool  hold;        // a new Windows-app window: its strip stays hidden until Windows has hidden ("cloaked") the window, see Reposition
@@ -316,6 +317,16 @@ int CaptionExtent(int inside, int outside, HitAt hitAt)
     return outside;
 }
 
+// How tall the app's close button is: the rows below the top of the window that the app calls "close". 0 when the app does not say
+// (it draws its buttons as ordinary page content, as Discord does).
+int CloseButtonHeight(HWND owner, const RECT& frame, float scale, bool right)
+{
+    int x = right ? frame.right - (int)(23 * scale + 0.5f) : frame.left + (int)(23 * scale + 0.5f);
+    int row = (int)(17 * scale + 0.5f), limit = (int)(64 * scale);
+    if (CaptionHit(owner, x, frame.top + row) != HTCLOSE || CaptionHit(owner, x, frame.top + limit) == HTCLOSE) return 0;
+    return CaptionExtent(row, limit, [&](int distance) { return CaptionHit(owner, x, frame.top + distance); });
+}
+
 int CaptionSide(const Lights* L, const RECT& frame, float scale, RECT& bounds)
 {
     int reported = ReportedCaptionSide(L, scale, bounds);
@@ -365,6 +376,9 @@ Layout LayoutFor(const Lights* L)
         else if (L->kind == 1 && L->capH > 1) m.h = L->capH - 1;
         else if (L->kind == 2 && L->barH > 0) m.h = L->barH;
         if (m.cover && (!m.right || L->windowsFrame) && L->captionH > m.h) m.h = L->captionH;
+        // The height read from the screen can stop at an icon or a line inside the bar. The app's own buttons must never show under the
+        // strip, so it always reaches the bottom of them.
+        if (m.cover && L->buttonH > m.h) m.h = L->buttonH;
         m.firstX = m.right ? m.w - (RightMargin + Dot * 3 + Gap * 2) * m.s : PadX * m.s;
     }
     else
@@ -790,7 +804,15 @@ void Reposition(Lights* L, bool resample = false)
     // inside the strip's inner edge when it covers them, left of where they are when the strip is on the other side.
     if ((m.cover || L->kind == 2) && (resample || m.right != L->right || !L->barH))
     {
-        if (m.cover) SampleTitleBar(L, m.right ? x : x + m.w, y, m.s, m.right);
+        if (m.cover)
+        {
+            L->probingCaption = true;
+            int height = CloseButtonHeight(L->owner, fb, m.s, L->captionSide > 0);
+            L->probingCaption = false;
+            if (!L->owner || !L->overlay) return;
+            L->buttonH = height > insetY ? height - insetY : 0;   // counted from the strip's top
+            SampleTitleBar(L, m.right ? x : x + m.w, y, m.s, m.right);
+        }
         else SampleTitleBar(L, fb.right - (L->btnW > 0 ? (int)(L->btnW * m.s + 0.5f) : (int)(RightW * m.s + 0.5f)), fb.top + 1, m.s, true);
         m = LayoutFor(L);   // the bar's height may have just been measured
     }

@@ -94,7 +94,7 @@ internal sealed class UpdateWindow : OverlayWindow
         bottom.Children.Add(_progress);
         bottom.Children.Add(_status);
 
-        _update.Content = Updater.CanSelfUpdate ? "Update Now" : "Open Download Page";
+        _update.Content = Updater.CanSelfUpdate || ForkUpdate.IsAvailable ? "Update Now" : "Open Download Page";
         _update.IsDefault = true;
         var buttons = new Grid { Margin = new Thickness(0, 18, 0, 0) };
         buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -173,8 +173,9 @@ internal sealed class UpdateWindow : OverlayWindow
     {
         if (!Updater.CanSelfUpdate)
         {
-            // A copy built from source can't replace itself: the download page is the way.
-            Core.Launch.Open(_release.PageUrl);
+            // Fork: merge their release into our source and rebuild. Without the source folder, the download page is the way.
+            if (ForkUpdate.IsAvailable) ForkUpdate.Start();
+            else Core.Launch.Open(_release.PageUrl);
             Close();
             return;
         }

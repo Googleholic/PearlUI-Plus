@@ -19,9 +19,9 @@ public partial class LauncherWindow : Shell.OverlayWindow
     private CancellationTokenSource _fileCts;
     private DateTime _shownAt;
 
-    public LauncherWindow() : base(Shell.SurfaceKind.Popup, noActivate: false)
+    public LauncherWindow() : base(Shell.SurfaceKind.Popup, noActivate: false, liquid: true)
     {
-        FallbackCornerRadius = 14;
+        FallbackCornerRadius = 26;
         InitializeComponent();
         Results.ItemsSource = _results;
         Deactivated += (_, _) => { if ((DateTime.Now - _shownAt).TotalMilliseconds > 150) HideLauncher(); };

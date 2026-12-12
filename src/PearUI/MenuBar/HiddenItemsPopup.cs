@@ -12,7 +12,7 @@ public sealed class HiddenItemsPopup : BarPopup
 
     internal HiddenItemsPopup(IReadOnlyList<(string Key, string Name, string Glyph, Action Open)> items, Action<string> show) : base(4 * TileW + 20 + 8)
     {
-        FallbackCornerRadius = 12;
+        FallbackCornerRadius = 20;
 
         var title = new TextBlock { Text = "Hidden items", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(16, 14, 16, 2) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");

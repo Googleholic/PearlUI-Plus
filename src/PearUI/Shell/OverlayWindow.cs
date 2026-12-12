@@ -35,6 +35,8 @@ public class OverlayWindow : Window
 {
     public SurfaceKind Kind { get; }
     public bool IsGlass { get; }
+    /// <summary>The surface is <see cref="LiquidGlass"/>: a transparent window with a piece of rounded glass behind it.</summary>
+    public bool IsLiquid { get; }
     public bool NoActivate { get; set; }
     /// <summary>Hidden from the taskbar and Alt+Tab (right for popups and bars). Off for ordinary windows such as Settings.</summary>
     public bool ToolWindow { get; set; } = true;
@@ -50,11 +52,13 @@ public class OverlayWindow : Window
     /// WindowChrome extends the glass frame cleanly but resets any window region on every move.
     /// Windows that clip themselves with SetWindowRgn (the Dock backdrop) pass false.
     /// </param>
-    public OverlayWindow(SurfaceKind kind, bool noActivate, bool useChrome = true)
+    /// <param name="liquid">Menus and popups: use <see cref="LiquidGlass"/> (rounder, with a rim and a shadow) instead of Windows' acrylic.</param>
+    public OverlayWindow(SurfaceKind kind, bool noActivate, bool useChrome = true, bool liquid = false)
     {
         Kind = kind;
         NoActivate = noActivate;
-        IsGlass = kind == SurfaceKind.Clear || (kind != SurfaceKind.Transparent && Backdrop.BlurAvailable);
+        IsLiquid = liquid && LiquidGlass.Available;
+        IsGlass = !IsLiquid && (kind == SurfaceKind.Clear || (kind != SurfaceKind.Transparent && Backdrop.BlurAvailable));
 
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -127,7 +131,16 @@ public class OverlayWindow : Window
             _ => IsGlass ? "Brush.FullscreenGlass" : "Brush.FullscreenBackground",
         };
         _surface.SetResourceReference(Border.BackgroundProperty, key);
-        if (!IsGlass && Kind == SurfaceKind.Popup)
+        if (IsLiquid)
+        {
+            double radius = Math.Max(FallbackCornerRadius, 16);
+            _surface.CornerRadius = new CornerRadius(radius);
+            _surface.BorderThickness = new Thickness(1);
+            _surface.SetResourceReference(Border.BackgroundProperty, "Brush.LiquidFill");
+            _surface.SetResourceReference(Border.BorderBrushProperty, "Brush.LiquidRim");
+            LiquidGlass.SetRadius(_surface, radius);
+        }
+        else if (!IsGlass && Kind == SurfaceKind.Popup)
         {
             // Layered fallback: WPF draws smooth corners itself.
             _surface.CornerRadius = new CornerRadius(FallbackCornerRadius);

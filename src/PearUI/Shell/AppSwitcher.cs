@@ -266,7 +266,7 @@ internal sealed class AppSwitcherWindow : OverlayWindow
     private readonly List<Border> _tiles = new();
     private int _selected;
 
-    public AppSwitcherWindow(List<RunningApp> apps, int selected, Action<int> choose) : base(SurfaceKind.Popup, noActivate: true)
+    public AppSwitcherWindow(List<RunningApp> apps, int selected, Action<int> choose) : base(SurfaceKind.Popup, noActivate: true, liquid: true)
     {
         Title = "PearUI App Switcher";
         FallbackCornerRadius = 22;

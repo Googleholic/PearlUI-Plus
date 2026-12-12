@@ -94,6 +94,16 @@ public sealed class CaptionCoverWindow : OverlayWindow
         return null;
     }
 
+    /// <summary>How tall the app's own close button is (px from the top of the frame), or 0 when the app does not report it. The bar's height
+    /// read from the screen can stop at an icon inside the bar, and the lower half of the Windows buttons would show under the cover.</summary>
+    internal static int CloseButtonHeight(IntPtr target, Win32.RECT frame, double scale, bool right)
+    {
+        int inset = (int)Math.Round(23 * scale), x = right ? frame.Right - inset : frame.Left + inset;
+        int row = (int)Math.Round(17 * scale), limit = (int)(64 * scale);
+        if (CaptionHit(target, x, frame.Top + row) != HitClose || CaptionHit(target, x, frame.Top + limit) == HitClose) return 0;
+        return CaptionExtent(row, limit, distance => CaptionHit(target, x, frame.Top + distance));
+    }
+
     private static int CaptionHit(IntPtr target, int x, int y)
     {
         var point = new IntPtr((y << 16) | (x & 0xffff));

@@ -27,7 +27,7 @@ public sealed class BackgroundAppsPopup : BarPopup
 
     public BackgroundAppsPopup() : base(4 * TileW + 20 + 8)
     {
-        FallbackCornerRadius = 12;
+        FallbackCornerRadius = 20;
 
         var title = new TextBlock { Text = "Background apps", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(16, 14, 16, 2) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");

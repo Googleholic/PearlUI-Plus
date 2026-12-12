@@ -1,0 +1,10 @@
+<Project>
+  <!-- Fork: remembers where this copy was built from, so "Update" in the app can merge the original project's release into our source. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="PearUI.ForkSource" Value="$([System.IO.Path]::TrimEndingDirectorySeparator('$(MSBuildThisFileDirectory)'))" />
+  </ItemGroup>
+  <!-- Fork: the renderer of the glass menus; build it with native\PearGlass\build.ps1 (fork\install.ps1 does). -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'PearUI' And Exists('$(MSBuildThisFileDirectory)native\PearGlass\out\PearGlass64.dll')">
+    <Content Include="$(MSBuildThisFileDirectory)native\PearGlass\out\PearGlass64.dll" Link="PearGlass64.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

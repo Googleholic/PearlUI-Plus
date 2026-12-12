@@ -197,7 +197,7 @@ internal static class NotificationBanners
         public Banner(NotificationItem n, Action<Banner, bool> done, Action<Banner, double, bool> swipe)
             // The modern banner is a layered window that WPF draws: Windows' own blur only rounds a window's corners by about 8 DIP, and
             // the modern look has about 20. The older banner keeps the real blur.
-            : base(Modern ? SurfaceKind.Transparent : SurfaceKind.Popup, noActivate: true)
+            : base(Modern ? SurfaceKind.Transparent : SurfaceKind.Popup, noActivate: true, liquid: true)
         {
             Item = n;
             FallbackCornerRadius = 14;
@@ -212,7 +212,8 @@ internal static class NotificationBanners
                 // Frosted material: the wallpaper, blurred by PearUI (Windows' own blur cannot have corners this round), under the same
                 // tint Finder's sidebar has. If the wallpaper can't be read, a plain translucent gradient is used instead.
                 var screen = Forms.Screen.PrimaryScreen;
-                var blurred = WallpaperBlur.ForMonitor(screen.Bounds.Width, screen.Bounds.Height);
+                bool liquid = LiquidGlass.Available;   // live blur of what is really behind it, the same glass as the menus
+                var blurred = liquid ? null : WallpaperBlur.ForMonitor(screen.Bounds.Width, screen.Bounds.Height);
                 Brush fill;
                 if (blurred != null)
                 {
@@ -236,7 +237,7 @@ internal static class NotificationBanners
                 var layers = new Grid { Margin = new Thickness(0) };
                 layers.Children.Add(tint);
                 layers.Children.Add(new Border { Padding = new Thickness(6), Child = card });
-                Content = new Border
+                var plate = new Border
                 {
                     CornerRadius = new CornerRadius(20),
                     Background = fill,
@@ -244,6 +245,13 @@ internal static class NotificationBanners
                     BorderBrush = new SolidColorBrush(dark ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x22, 0x00, 0x00, 0x00)),
                     Child = layers,
                 };
+                if (liquid)
+                {
+                    plate.SetResourceReference(Border.BackgroundProperty, "Brush.LiquidFill");
+                    plate.SetResourceReference(Border.BorderBrushProperty, "Brush.LiquidRim");
+                    LiquidGlass.SetRadius(plate, 20);
+                }
+                Content = plate;
                 LocationChanged += (_, _) => UpdateBlur();
                 SizeChanged += (_, _) => UpdateBlur();
                 Loaded += (_, _) => UpdateBlur();

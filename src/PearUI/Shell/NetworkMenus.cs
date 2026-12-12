@@ -258,7 +258,7 @@ internal sealed class PasswordPrompt : OverlayWindow
     private readonly TaskCompletionSource<string> _tcs = new();
     private readonly PasswordBox _box = new();
 
-    private PasswordPrompt(string ssid, bool wrong) : base(SurfaceKind.Popup, noActivate: false)
+    private PasswordPrompt(string ssid, bool wrong) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
     {
         Title = "PearUI Wi‑Fi Password";
         Width = 340;

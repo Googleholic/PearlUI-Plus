@@ -41,20 +41,8 @@ internal static class Updater
         }
     }
 
-    /// <summary>True when this copy runs from the installed location, so an update can replace it. A copy built from source can't.</summary>
-    public static bool CanSelfUpdate
-    {
-        get
-        {
-            if (PackageIdentity.IsPackaged) return false;   // the Microsoft Store updates a packaged copy
-            try
-            {
-                string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PearUI", "app");
-                return Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\').Equals(installed, StringComparison.OrdinalIgnoreCase);
-            }
-            catch { return false; }
-        }
-    }
+    /// <summary>True when the original project's installer may replace this copy.</summary>
+    public static bool CanSelfUpdate => false;   // fork: their installer would replace our changes, see ForkUpdate
 
     /// <summary>The newest release if it is newer than this app, otherwise null. Throws when GitHub can't be reached.</summary>
     public static async Task<ReleaseInfo> CheckAsync(CancellationToken ct = default)

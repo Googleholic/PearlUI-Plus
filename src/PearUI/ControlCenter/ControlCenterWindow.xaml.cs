@@ -56,18 +56,11 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
         bool dark = ThemeManager.IsDark;
         static System.Windows.Media.SolidColorBrush B(byte a, byte r, byte g, byte b) =>
             new(System.Windows.Media.Color.FromArgb(a, r, g, b));
-        // The macOS 26 look: round, clear cards with a bright rim, like liquid glass.
-        // With no panel behind them the cards have to hold up on their own over any wallpaper, so they are mostly solid.
-        static System.Windows.Media.LinearGradientBrush Glass(byte a, System.Windows.Media.Color top, System.Windows.Media.Color bottom) =>
-            new(System.Windows.Media.Color.FromArgb(a, top.R, top.G, top.B), System.Windows.Media.Color.FromArgb(a, bottom.R, bottom.G, bottom.B), 90);
-        Resources["Brush.Tile"] = dark
-            ? Glass(0xEC, System.Windows.Media.Color.FromRgb(0x3A, 0x3D, 0x46), System.Windows.Media.Color.FromRgb(0x24, 0x26, 0x2D))
-            : Glass(0xF4, System.Windows.Media.Color.FromRgb(0xFF, 0xFF, 0xFF), System.Windows.Media.Color.FromRgb(0xEE, 0xF0, 0xF5));
-        Resources["Brush.TileIcon"] = dark ? B(0x4D, 0xFF, 0xFF, 0xFF) : B(0x26, 0x00, 0x00, 0x00);
-        Resources["Brush.SliderTrack"] = dark ? B(0x59, 0xFF, 0xFF, 0xFF) : B(0x33, 0x00, 0x00, 0x00);
+        // The cards themselves are glass (Brush.LiquidFill over LiquidGlass); these are the parts that sit on them.
+        Resources["Brush.TileIcon"] = dark ? B(0x2E, 0xFF, 0xFF, 0xFF) : B(0x1C, 0x00, 0x00, 0x00);
+        Resources["Brush.SliderTrack"] = dark ? B(0x33, 0xFF, 0xFF, 0xFF) : B(0x33, 0x00, 0x00, 0x00);
         Resources["Brush.Separator"] = dark ? B(0x80, 0xFF, 0xFF, 0xFF) : B(0x55, 0x00, 0x00, 0x00);
-        Resources["Brush.CardEdge"] = dark ? B(0x5A, 0xFF, 0xFF, 0xFF) : B(0xB0, 0xFF, 0xFF, 0xFF);   // the bright rim of each card
-        Resources["CC.Card"] = new CornerRadius(28);
+        Resources["CC.Card"] = new CornerRadius(26);
         Resources["CC.Tile"] = new CornerRadius(22);
     }
 
@@ -251,8 +244,8 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
 
     private ToggleButton MakeTileButton(QuickTile tile) => new()
     {
-        Style = (Style)FindResource("SquareTile"), Tag = Loc.T(tile.Label), Margin = new Thickness(3), Height = 68, ToolTip = Loc.T(tile.FullName ?? tile.Label),
-        Content = new TextBlock { Style = (Style)FindResource("Icon"), Text = tile.Glyph, FontSize = 17 },
+        Style = (Style)FindResource("SquareTile"), Tag = Loc.T(tile.Label), Margin = new Thickness(3), Height = 76, ToolTip = Loc.T(tile.FullName ?? tile.Label),
+        Content = new Shell.GlassIcon { Text = tile.Glyph, Size = 20 },
     };
 
     /// <summary>A small round button on a tile in edit mode (remove, move, add).</summary>

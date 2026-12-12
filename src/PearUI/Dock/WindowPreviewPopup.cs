@@ -26,7 +26,7 @@ internal sealed class WindowPreviewPopup : OverlayWindow
     private readonly List<Card> _cards = new();
     public string AppKey { get; }
 
-    public WindowPreviewPopup(RunningApp app, string fallbackName) : base(SurfaceKind.Popup, noActivate: true)
+    public WindowPreviewPopup(RunningApp app, string fallbackName) : base(SurfaceKind.Popup, noActivate: true, liquid: true)
     {
         AppKey = app.Key;
         Title = "PearUI Window Preview";

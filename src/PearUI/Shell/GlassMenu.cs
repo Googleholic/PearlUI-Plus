@@ -23,14 +23,14 @@ public sealed class GlassMenu : OverlayWindow
 
     public event Action MenuClosed;
 
-    public GlassMenu(IEnumerable<Entry> entries) : base(SurfaceKind.Popup, noActivate: false)
+    public GlassMenu(IEnumerable<Entry> entries) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
     {
         Title = "PearUI Menu";
         FallbackCornerRadius = 8;
         SizeToContent = SizeToContent.WidthAndHeight;
         MinWidth = 220;
 
-        var list = new StackPanel { Margin = new Thickness(0, 5, 0, 5) };
+        var list = new StackPanel { Margin = new Thickness(0, 6, 0, 6) };
         foreach (var e in entries)
         {
             if (e == null)
@@ -72,8 +72,8 @@ public sealed class GlassMenu : OverlayWindow
 
         var row = new Border
         {
-            Child = grid, CornerRadius = new CornerRadius(5), Margin = new Thickness(5, 0, 5, 0),
-            Padding = new Thickness(6, 3, 12, 4), Background = Brushes.Transparent,
+            Child = grid, CornerRadius = new CornerRadius(10), Margin = new Thickness(6, 0, 6, 0),
+            Padding = new Thickness(8, 5, 12, 6), Background = Brushes.Transparent,
             Opacity = e.Enabled ? 1 : 0.35,
         };
         row.SetResourceReference(TextElement.ForegroundProperty, "Brush.Text");

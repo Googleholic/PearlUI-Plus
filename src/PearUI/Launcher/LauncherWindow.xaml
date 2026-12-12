@@ -19,7 +19,7 @@
                            IsHitTestVisible="False"/>
             </Grid>
             <Border x:Name="Divider" Height="1" Background="{DynamicResource Brush.Separator}" Visibility="Collapsed"/>
-            <ListBox x:Name="Results" MaxHeight="440" Background="Transparent" BorderThickness="0" Margin="6"
+            <ListBox x:Name="Results" MaxHeight="440" Background="Transparent" BorderThickness="0" Margin="8"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed"
                      MouseUp="Results_MouseUp" Focusable="False">
                 <ListBox.ItemContainerStyle>
@@ -29,7 +29,7 @@
                         <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="Bd" CornerRadius="8" Padding="10,6" Background="Transparent">
+                                    <Border x:Name="Bd" CornerRadius="14" Padding="10,6" Background="Transparent">
                                         <ContentPresenter/>
                                     </Border>
                                     <ControlTemplate.Triggers>

@@ -17,7 +17,7 @@ public sealed class VolumePopup : BarPopup
 
     public VolumePopup() : base(320)
     {
-        FallbackCornerRadius = 14;
+        FallbackCornerRadius = 20;
         var title = new TextBlock { Text = "Sound", FontWeight = FontWeights.SemiBold, FontSize = 13, Margin = new Thickness(0, 0, 0, 10) };
 
         _muteGlyph.SetResourceReference(TextBlock.FontFamilyProperty, "Font.Icons");

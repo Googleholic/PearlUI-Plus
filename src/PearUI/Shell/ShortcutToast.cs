@@ -23,7 +23,7 @@ internal sealed class ShortcutToast : OverlayWindow
         catch { }
     }
 
-    private ShortcutToast(string keys, string message) : base(SurfaceKind.Popup, noActivate: true)
+    private ShortcutToast(string keys, string message) : base(SurfaceKind.Popup, noActivate: true, liquid: true)
     {
         Title = "PearUI Shortcut";
         FallbackCornerRadius = 14;

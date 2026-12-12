@@ -97,29 +97,18 @@ internal sealed partial class FinderWindow
 
     // ---------------------------------------------------------------- renaming, and taking it back
     // What each rename did. Emptied by what can't be stepped over safely: moving files and throwing them away.
-    private readonly Stack<List<(string From, string To)>> _undo = new();
-
-    private void Renamed(List<(string From, string To)> names, bool undo = false)
-    {
-        bool tags = false;
-        // Through a name of its own first, so files that swapped names do not end up with each other's tags.
-        for (int i = 0; i < names.Count; i++) tags |= FinderTags.Book.Move(names[i].From, "::renaming\\" + i);
-        for (int i = 0; i < names.Count; i++) FinderTags.Book.Move("::renaming\\" + i, names[i].To);
-        if (tags) TagsChanged();
-        if (!undo) _undo.Push(names);
-    }
+    private readonly RenameHistory _undo = new();
+    private HashSet<string> _selectMany;   // files that just got their old names back: selected once the list has been read again
 
     private async void Undo()
     {
-        if (_undo.Count == 0) return;
-        var back = _undo.Pop().Select(n => (From: n.To, To: n.From)).ToList();
         try
         {
-            await Task.Run(() => RenamePlan.Run(back));
-            Renamed(back, undo: true);
-            _selectAfter = back[0].To;
+            if (await _undo.UndoAsync(Renames.RunAsync) is not { } back) return;
+            TagsChanged();
+            _selectMany = back.Select(n => n.To).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Finder"); }
+        catch (Exception ex) { MessageBox.Show(this, Renames.Explain(ex), "Finder"); }
         Reload();
     }
 
@@ -131,6 +120,6 @@ internal sealed partial class FinderWindow
         if (view == null || InTrash) return;
         var files = view.Cast<FinderItem>().Where(i => chosen.Contains(i) && !i.IsDrive).Select(i => (i.Path, i.IsDir)).ToList();
         if (files.Count == 0) return;
-        BatchRenameWindow.Open(this, files, names => { Renamed(names); Reload(); });
+        BatchRenameWindow.Open(this, files, names => { _undo.Add(names); TagsChanged(); Reload(); });
     }
 }

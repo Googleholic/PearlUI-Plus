@@ -2,7 +2,7 @@ using System.IO;
 
 namespace PearUI.Finder;
 
-/// <summary>New names for several files at once, what is wrong with them, and the renaming itself. Plain C# so the tests can link it.</summary>
+/// <summary>New names for several files at once and what is wrong with them (<see cref="RenameJournal"/> does the renaming). Plain C# so the tests can link it.</summary>
 internal static class RenamePlan
 {
     internal enum Problem { None, Empty, Invalid, SameAsAnother, Exists }
@@ -68,42 +68,4 @@ internal static class RenamePlan
     /// <summary>What Windows can store: no slashes and such, not a device's name, no space or full stop at the end.</summary>
     private static bool IsAllowed(string name) =>
         name.Length <= 255 && name.IndexOfAny(Forbidden) < 0 && !name.EndsWith(' ') && !name.EndsWith('.') && !Reserved.Contains(name.Split('.')[0].Trim());
-
-    // ---------------------------------------------------------------- doing it
-    /// <summary>
-    /// Renames all of them or none: when one fails, those already done are put back and the reason is thrown. Files may take each other's names
-    /// (a to b while b becomes c): then all step aside first.
-    /// </summary>
-    public static void Run(IReadOnlyList<(string From, string To)> steps)
-    {
-        var todo = steps.Where(s => s.From != s.To).ToList();
-        var done = new Stack<(string From, string To)>();
-        void Go(string from, string to)
-        {
-            // Neither of these replaces a file that is already there.
-            if (Directory.Exists(from)) Directory.Move(from, to); else File.Move(from, to);
-            done.Push((from, to));
-        }
-        try
-        {
-            var old = new HashSet<string>(todo.Select(s => s.From), StringComparer.OrdinalIgnoreCase);
-            if (todo.Any(s => old.Contains(s.To) && !string.Equals(s.From, s.To, StringComparison.OrdinalIgnoreCase)))
-            {
-                string aside = ".renaming-" + Guid.NewGuid().ToString("N")[..8] + "-";
-                for (int i = 0; i < todo.Count; i++)
-                {
-                    string temp = Path.Combine(Path.GetDirectoryName(todo[i].From), aside + i);
-                    Go(todo[i].From, temp);
-                    todo[i] = (temp, todo[i].To);
-                }
-            }
-            foreach (var (from, to) in todo) Go(from, to);
-        }
-        catch
-        {
-            foreach (var (from, to) in done)
-                try { if (Directory.Exists(to)) Directory.Move(to, from); else File.Move(to, from); } catch { }
-            throw;
-        }
-    }
 }

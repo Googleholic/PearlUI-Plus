@@ -197,13 +197,14 @@ internal sealed class BatchRenameWindow : OverlayWindow
         _busy = true;
         _rename.IsEnabled = false;
         var names = _steps.Where(s => s.Changes).Select(s => (s.From, s.To)).ToList();
-        try { await Task.Run(() => RenamePlan.Run(names)); }
+        try { await Renames.RunAsync(names); }
         catch (Exception ex)
         {
-            // All or nothing: the files have their old names again.
+            // All or nothing: the files have their old names again, or it says which have not.
             _busy = false;
+            if (ex is RenameFailedException) MessageBox.Show(this, Renames.Explain(ex), "Finder");
             ReadFolders();
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => Say(ex.Message, true));
+            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => Say(ex.Message, true));
             return;
         }
         Close();

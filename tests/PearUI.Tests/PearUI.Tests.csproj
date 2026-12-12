@@ -64,6 +64,7 @@
     <Compile Include="..\..\src\PearUI\Actions\Symbols.cs" Link="Linked\Symbols.cs" />
     <Compile Include="..\..\src\PearUI\Finder\TagBook.cs" Link="Linked\TagBook.cs" />
     <Compile Include="..\..\src\PearUI\Finder\RenamePlan.cs" Link="Linked\RenamePlan.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\RenameJournal.cs" Link="Linked\RenameJournal.cs" />
     <Compile Include="..\..\src\PearUI\Finder\CloudFiles.cs" Link="Linked\CloudFiles.cs" />
   </ItemGroup>
 

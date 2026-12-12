@@ -65,6 +65,7 @@ internal sealed partial class FinderWindow
         _sortKey = t.SortKey; _sortAsc = t.SortAsc;
         _loadId++;   // whatever the other tab was still reading is not for this one
         _selectAfter = null;
+        _selectMany = null;
         _search.Text = "";
         StopWatching();
         _quiet = true;

@@ -89,7 +89,7 @@ public partial class DockWindow
         if (S.DockFolders.Any(f => string.Equals(f.Path, pick.FolderName, StringComparison.OrdinalIgnoreCase))) return;
         S.DockFolders.Add(new DockFolder { Path = pick.FolderName });
         SettingsStore.Save(raiseEvent: false);
-        RebuildItems();
+        RefreshAll();
     }
 
     private void AddFolderMenu(Item it, ContextMenu menu)
@@ -108,7 +108,7 @@ public partial class DockWindow
         Add("Sort by Name", () => Sort(true), it.Folder.ByName);
         menu.Items.Add(new Separator());
         Add("Add Folder to Dock…", () => Dispatcher.BeginInvoke(() => AddFolder()));   // after the menu has gone
-        Add("Remove from Dock", () => { S.DockFolders.Remove(it.Folder); SettingsStore.Save(raiseEvent: false); RebuildItems(); });
+        Add("Remove from Dock", () => { S.DockFolders.Remove(it.Folder); SettingsStore.Save(raiseEvent: false); RefreshAll(); });
     }
 
     /// <summary>The same drive: move, like File Explorer. Another drive: copy, so nothing leaves the place it was dragged from.</summary>
@@ -123,7 +123,7 @@ public partial class DockWindow
 
     // ===================== minimised windows =====================
     private const int MaxMinimised = 10;
-    private readonly List<IntPtr> _minimised = new();   // in the order they were minimised
+    private static readonly List<IntPtr> _minimised = new();   // in the order they were minimised, the same in every Dock
 
     // Stage Manager minimises windows itself, and has its own strip for them.
     private static bool ShowsMinimised => S.DockMinimizedWindows && !StageManager.StageManager.Instance.Enabled;
@@ -146,14 +146,16 @@ public partial class DockWindow
         return list;
     }
 
+    private static async void LoadWindowPicture(Image img, IntPtr hwnd, string iconSource) => img.Source = await WindowPicture(hwnd, iconSource);
+
     /// <summary>The window's last picture with the app's icon on its corner; only the icon for a window there is no picture of.</summary>
-    private static async void LoadWindowPicture(Image img, IntPtr hwnd, string iconSource)
+    private static async Task<ImageSource> DrawWindowPicture(IntPtr hwnd, string iconSource)
     {
         try
         {
             var picture = WindowAnimator.PictureOf(hwnd);
             var icon = await ShellIcons.GetAsync(AppCatalog.Instance.IconFor(iconSource), 128);
-            if (picture == null) { img.Source = icon; return; }
+            if (picture == null) return icon;
 
             const double side = 256, badge = 104;
             double k = Math.Min(side / picture.PixelWidth, side / picture.PixelHeight);
@@ -172,9 +174,9 @@ public partial class DockWindow
             var done = new RenderTargetBitmap((int)side, (int)side, 96, 96, PixelFormats.Pbgra32);
             done.Render(drawing);
             done.Freeze();
-            img.Source = done;
+            return done;
         }
-        catch { }
+        catch { return null; }
     }
 
     /// <summary>Where a window that is being minimised will appear (just left of the Recycle Bin), or where its picture is now.</summary>

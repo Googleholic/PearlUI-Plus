@@ -53,7 +53,7 @@ public sealed partial class AllAppsWindow
     private List<AppEntry> AppsIn(AppFolder f)
     {
         var byId = AppCatalog.Instance.Apps.ToDictionary(a => a.Aumid, StringComparer.OrdinalIgnoreCase);
-        return f.Apps.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
+        return f.Apps.Where(id => byId.ContainsKey(id) && !IsHidden(id)).Select(id => byId[id]).ToList();
     }
 
     private static string IdOf(object o) => o is AppFolder f ? "folder:" + f.Id : ((AppEntry)o).Aumid;
@@ -69,7 +69,7 @@ public sealed partial class AllAppsWindow
         var order = s.AllAppsOrder ?? new List<string>();
         int Place(object o) { int i = order.IndexOf(IdOf(o)); return i < 0 ? int.MaxValue : i; }
         return folders.Cast<object>()
-            .Concat(apps.Where(a => !inFolders.Contains(a.Aumid)))
+            .Concat(apps.Where(a => !inFolders.Contains(a.Aumid) && !IsHidden(a.Aumid)))
             .OrderBy(Place)
             .ThenBy(o => s.AllAppsFoldersFirst && o is AppFolder ? 0 : 1)
             .ThenBy(o => o is AppFolder f ? f.Name : ((AppEntry)o).Name, StringComparer.CurrentCultureIgnoreCase)
@@ -299,7 +299,7 @@ public sealed partial class AllAppsWindow
     // ===================== press, hold and drag apps =====================
     private void BeginHold(AppEntry app, FrameworkElement tile)
     {
-        if (_search.Text.Length > 0) return; // folders are edited in the normal grid only
+        if (_search.Text.Length > 0 || _showHidden) return; // folders are edited in the normal grid only
         _holdApp = app;
         _holdTile = tile;
         _holdTimer.Stop();

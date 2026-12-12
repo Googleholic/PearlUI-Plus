@@ -146,6 +146,9 @@ public sealed partial class AllAppsWindow : OverlayWindow
         Grid.SetRow(_dots, 2);
         _dots.VerticalAlignment = VerticalAlignment.Center;
         _content.Children.Add(_dots);
+        var hidden = BuildHiddenButton();
+        Grid.SetRow(hidden, 2);
+        _content.Children.Add(hidden);
 
         root.Children.Add(_backdropLayer);
         root.Children.Add(_content);
@@ -172,6 +175,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
         var b = new System.Drawing.Rectangle(full.Left, full.Top + top, full.Width, full.Height - top);
 
         _closing = false;
+        _showHidden = false;
         _search.Text = "";
         _page = 0;
         if (IsLiquid) { OpenPanel(b, s); return; }
@@ -256,7 +260,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
     private string _builtKey;
 
     private string BuildKey() =>
-        $"{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(AppCatalog.Instance.Apps)}|{_cols}|{_rows}|{_iconSize}|{_cellW}|{_viewW}|{_search.Text.Trim()}";
+        $"{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(AppCatalog.Instance.Apps)}|{_cols}|{_rows}|{_iconSize}|{_cellW}|{_viewW}|{_search.Text.Trim()}|{_showHidden}|{string.Join(',', SettingsStore.Current.HiddenApps ?? new())}";
 
     private void ResetToFirstPage()
     {
@@ -297,12 +301,14 @@ public sealed partial class AllAppsWindow : OverlayWindow
     {
         string q = _search.Text.Trim();
         var apps = AppCatalog.Instance.Apps;
+        if (_showHidden && HiddenApps().Count == 0) _showHidden = false;   // the last one was put back
+        UpdateHiddenButton(searching: q.Length > 0);
         _visible = q.Length == 0
-            ? apps.ToList()
+            ? (_showHidden ? HiddenApps() : apps.Where(a => !IsHidden(a.Aumid)).ToList())
             : apps.Select(a => (a, s: SearchProviders.Score(a.Name, q))).Where(t => t.s > 0)
                   .OrderByDescending(t => t.s).ThenBy(t => t.a.Name).Select(t => t.a).ToList();
         // Searching shows matching apps directly (even ones inside folders); otherwise folders + loose apps.
-        var items = q.Length == 0 ? GridItems() : _visible.Cast<object>().ToList();
+        var items = q.Length == 0 && !_showHidden ? GridItems() : _visible.Cast<object>().ToList();
 
         int perPage = _cols * _rows;
         _pageCount = Math.Max(1, (int)Math.Ceiling(items.Count / (double)perPage));
@@ -691,8 +697,12 @@ public sealed partial class AllAppsWindow : OverlayWindow
         });
         if (app.ExePath != null) Add("Show in File Explorer", () => { CloseGrid(animated: true); Launch.RevealInExplorer(app.ExePath); });
         IconStyles.AddMenuItems(m.Items, app.Name, app.ExePath, AppCatalog.Instance.IconFor(app.Target));
-        AddFolderMenuItems(m, app);
-        AddOrderMenuItems(m, app);
+        if (!IsHidden(app.Aumid))
+        {
+            AddFolderMenuItems(m, app);
+            AddOrderMenuItems(m, app);
+        }
+        AddHideMenuItem(m, app);
         m.IsOpen = true;
     }
 
@@ -703,6 +713,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
             case Key.Escape:
                 if (_openFolder != null) CloseFolder();
                 else if (_search.Text.Length > 0) _search.Clear();
+                else if (_showHidden) ShowHiddenApps(false);
                 else CloseGrid(animated: true);
                 e.Handled = true;
                 break;

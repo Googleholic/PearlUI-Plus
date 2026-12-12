@@ -81,6 +81,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         Widgets.WidgetHost.Instance.WidgetsChanged += OnWidgetsChanged;
         Closed += (_, _) => Widgets.WidgetHost.Instance.WidgetsChanged -= OnWidgetsChanged;
         FillAllApps();
+        Activated += (_, _) => FillHiddenApps();   // one may have been hidden from All Apps while this window was open
     }
 
     private void OnThemeChanged() => Dispatcher.BeginInvoke(ApplyTitleBarTheme);
@@ -88,7 +89,28 @@ public partial class SettingsWindow : Shell.OverlayWindow
     private void OnWidgetsChanged() => Dispatcher.BeginInvoke(BuildWidgetRows);
     private void OnCatalogLoaded() => Dispatcher.BeginInvoke(FillAllApps);
 
-    private void FillAllApps() => AllApps.ItemsSource = AppCatalog.Instance.Apps.ToList();
+    private void FillAllApps()
+    {
+        AllApps.ItemsSource = AppCatalog.Instance.Apps.ToList();
+        FillHiddenApps();
+    }
+
+    /// <summary>The apps hidden from All Apps, each with a button to put it back.</summary>
+    private void FillHiddenApps()
+    {
+        HiddenAppsList.Children.Clear();
+        foreach (var app in PearUI.AllApps.AllAppsWindow.HiddenApps())
+        {
+            var show = new Button { Content = "Show", Style = (Style)FindResource("FlatButton") };
+            System.Windows.Automation.AutomationProperties.SetName(show, "Show " + app.Name);
+            show.Click += (_, _) => { PearUI.AllApps.AllAppsWindow.SetHidden(app.Aumid, false); FillHiddenApps(); };
+            DockPanel.SetDock(show, System.Windows.Controls.Dock.Right);
+            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+            row.Children.Add(show);
+            row.Children.Add(new TextBlock { Text = app.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            HiddenAppsList.Children.Add(row);
+        }
+    }
 
     private void ApplyTitleBarTheme()
     {

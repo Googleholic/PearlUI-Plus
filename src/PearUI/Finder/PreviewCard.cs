@@ -76,7 +76,7 @@ internal sealed class PreviewCard : Border
 
         _facts.Children.Clear();
         _facts.RowDefinitions.Clear();
-        _folder.Content = null;
+        (_folder.Content, _folder.ContentTemplate) = (null, null);   // the template alone would still draw a folder
         _picture.Source = null;
         if (one == null)
         {

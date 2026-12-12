@@ -115,7 +115,8 @@ internal sealed class BatchRenameWindow : OverlayWindow
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling);
         var plate = new Border { Child = _list, CornerRadius = new CornerRadius(12) };
-        plate.SetResourceReference(Border.BackgroundProperty, "Brush.Field");
+        // As solid as Finder itself: names are hard to read over glass with bright photos behind it.
+        plate.Background = new SolidColorBrush(Themes.ThemeManager.IsDark ? Color.FromArgb(0xF0, 0x1C, 0x1C, 0x20) : Color.FromArgb(0xF0, 0xFC, 0xFC, 0xFD));
 
         var buttons = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
         _rename = new Button { Content = Loc.T("Rename"), Style = (Style)Application.Current.FindResource("AccentButton"), Margin = new Thickness(8, 0, 0, 0) };

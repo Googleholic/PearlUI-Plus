@@ -202,6 +202,10 @@ public static class LiquidGlass
             _lens = LiquidLens.Glass.TryCreate(c);
             if (_lens != null) _root.Children.InsertAtTop(_lens.Root);
 
+            // To Windows a menu or tooltip is part of the window it was opened from, so glass over that window showed the menu's own text in it.
+            // Popups are topmost and WPF closes them itself: they can do without an owner.
+            if (_src.RootVisual is not Window) Win32.SetWindowLongPtr(_src.Handle, -8 /* GWLP_HWNDPARENT */, IntPtr.Zero);
+
             _src.AddHook(Hook);
             if (_src.RootVisual is UIElement content) content.LayoutUpdated += OnLayout;
             _src.Disposed += OnDisposed;

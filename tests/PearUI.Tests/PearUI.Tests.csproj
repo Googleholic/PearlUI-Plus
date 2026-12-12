@@ -34,6 +34,10 @@
     <Compile Include="..\..\src\PearUI\Core\ChangeGate.cs" Link="Linked\ChangeGate.cs" />
     <Compile Include="..\..\src\PearUI\Core\EfficiencyPolicy.cs" Link="Linked\EfficiencyPolicy.cs" />
     <Compile Include="..\..\src\PearUI\Core\InputSourceLabel.cs" Link="Linked\InputSourceLabel.cs" />
+    <Compile Include="..\..\src\PearUI\Workspaces\DesktopList.cs" Link="Linked\DesktopList.cs" />
+    <Compile Include="..\..\src\PearUI\Workspaces\FocusMode.cs" Link="Linked\FocusMode.cs" />
+    <Compile Include="..\..\src\PearUI\Workspaces\WorkspaceLook.cs" Link="Linked\WorkspaceLook.cs" />
+    <Compile Include="..\..\src\PearUI\Workspaces\WorkspaceEngine.cs" Link="Linked\WorkspaceEngine.cs" />
     <Compile Include="..\..\src\PearUI\Dock\DockFit.cs" Link="Linked\DockFit.cs" />
   </ItemGroup>
 

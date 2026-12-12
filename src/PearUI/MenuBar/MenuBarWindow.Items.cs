@@ -25,6 +25,7 @@ public partial class MenuBarWindow
     {
         _statusItems = new()
         {
+            new("workspaces", MakeWorkspaceButton(), "Workspaces", Workspaces.WorkspaceLook.Plain, () => Workspaces_Click(_workspaceButton, null)),
             new("clipboard", ClipboardButton, "Clipboard history", "", () => Clipboard_Click(ClipboardButton, null)),
             new("media", MediaButton, "Now playing", "", () => Media_Click(MediaButton, null)),
             new("mic", MicButton, "Microphone", "", () => Mic_Click(MicButton, null)),

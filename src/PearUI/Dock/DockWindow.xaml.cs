@@ -286,7 +286,7 @@ public partial class DockWindow : OverlayWindow
         var used = new HashSet<RunningApp>();
         var list = new List<Item>();
 
-        foreach (var pin in S.PinnedApps ?? new List<PinnedApp>())
+        foreach (var pin in Workspaces.DockPins.Current)
         {
             var run = apps.FirstOrDefault(a => !used.Contains(a) && WindowTracker.Matches(pin, a));
             if (run != null) used.Add(run);
@@ -357,7 +357,7 @@ public partial class DockWindow : OverlayWindow
         int from = _items.IndexOf(cur), to = _items.IndexOf(target);
         _items.RemoveAt(from);
         _items.Insert(to, cur);
-        S.PinnedApps = _items.Where(i => i.Kind == Kind.App && i.Pin != null).Select(i => i.Pin).ToList();
+        Workspaces.DockPins.Current = _items.Where(i => i.Kind == Kind.App && i.Pin != null).Select(i => i.Pin).ToList();
         StartRendering(0.8);   // the render loop slides the others into their new places
     }
 
@@ -1056,7 +1056,7 @@ public partial class DockWindow : OverlayWindow
                     else if (run != null) App.Instance.PinApp(run);
                     else if (it.LaunchTarget != null)
                     {
-                        (S.PinnedApps ??= new List<PinnedApp>()).Add(new PinnedApp { Name = it.Name, Target = it.LaunchTarget });
+                        Workspaces.DockPins.Current.Add(new PinnedApp { Name = it.Name, Target = it.LaunchTarget });
                         SettingsStore.Save();
                     }
                 });

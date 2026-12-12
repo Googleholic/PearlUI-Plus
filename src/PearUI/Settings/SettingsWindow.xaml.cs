@@ -206,6 +206,8 @@ public partial class SettingsWindow : Shell.OverlayWindow
         ShelfEnabledBox.IsChecked = S.ShelfEnabled;
         ShelfEdgeTabBox.IsChecked = S.ShelfEdgeTab;
         WidgetsEnabledBox.IsChecked = S.WidgetsEnabled;
+        ServerHostBox.Text = Widgets.ServerWatch.Host;
+        ServerPageBox.Text = S.ServerPage;
         if (LanguageBox.Items.Count == 1)
             foreach (var l in Loc.Languages) LanguageBox.Items.Add(new ComboBoxItem { Tag = l.Code, Content = l.Name });
         foreach (ComboBoxItem i in LanguageBox.Items) if ((string)i.Tag == (S.AppLanguage ?? "System")) LanguageBox.SelectedItem = i;
@@ -334,6 +336,16 @@ public partial class SettingsWindow : Shell.OverlayWindow
         Bool(ShelfEnabledBox, v => S.ShelfEnabled = v);
         Bool(ShelfEdgeTabBox, v => S.ShelfEdgeTab = v);
         Bool(WidgetsEnabledBox, v => S.WidgetsEnabled = v);
+        // Saved when finished, not at every letter: half a name would be looked up as a server.
+        void Finished(TextBox box, Func<string> saved, Action<string> set)
+        {
+            void Save() { if (!_loading && box.Text.Trim() != saved()) { set(box.Text.Trim()); Changed(); } }
+            box.LostKeyboardFocus += (_, _) => Save();
+            box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Save(); };
+            Closing += (_, _) => Save();
+        }
+        Finished(ServerHostBox, () => Widgets.ServerWatch.Host, v => S.ServerHost = v);
+        Finished(ServerPageBox, () => S.ServerPage ?? "", v => S.ServerPage = v);
         WidgetsResetButton.Click += (_, _) => Widgets.WidgetHost.Instance.ResetPositions();
         Bool(StageStripOnlyAtEdge, v => S.StageStripOnlyAtEdge = v);
         Bool(StageKeepWindows, v => S.StageKeepWindows = v);

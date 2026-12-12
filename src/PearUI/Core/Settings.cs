@@ -207,6 +207,10 @@ public partial class AppSettings
     public bool WidgetsEnabled { get; set; }
     /// <summary>The place the Weather widget shows (a city name). Empty = the widget asks for one. Only the name is sent, to Open-Meteo.</summary>
     public string WeatherCity { get; set; } = "";
+    /// <summary>The server the Server widget looks at, as typed after ssh (a name from the ssh configuration or user@address). Empty = the first one in that configuration.</summary>
+    public string ServerHost { get; set; } = "";
+    /// <summary>The web page a click on the Server widget opens. Empty = a click looks again.</summary>
+    public string ServerPage { get; set; } = "";
     /// <summary>"Auto" follows the region, "Metric" is °C, "Imperial" is °F.</summary>
     public string WeatherUnits { get; set; } = "Auto";
     /// <summary>The widgets on the desktop and where they sit (fractions of the work area, so they survive DPI and resolution changes).</summary>

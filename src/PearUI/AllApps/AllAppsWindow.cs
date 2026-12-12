@@ -610,6 +610,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
             Tag = "app:" + app.Aumid, // drop target for folder drag & drop
         };
         tile.MouseEnter += (_, _) => Hover(tile);
+        tile.ToolTipOpening += (_, e) => e.Handled = !IsCut(name);   // the name is already there: only for one that does not fit
         tile.MouseLeave += (_, _) => { img.Opacity = 1; UpdateSelection(); };
         tile.MouseLeftButtonDown += (_, e) =>
         {

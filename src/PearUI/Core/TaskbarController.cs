@@ -50,33 +50,82 @@ public static class TaskbarController
         foreach (var h in TaskbarWindows()) Win32.ShowWindow(h, Win32.SW_HIDE);
         _hidden = true;
 
-        // Explorer re-shows the taskbar after some events (Start menu, explorer restart): keep it hidden.
-        _keeper ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _keeper.Tick -= Keep;
-        _keeper.Tick += Keep;
-        _keeper.Start();
+        Watch();
     }
 
-    private static void Keep(object s, EventArgs e)
+    // ---------- keeping it hidden ----------
+    // Explorer brings the taskbar back by itself: when a monitor wakes, when the Start menu opens, when it restarts. Windows says so at once, and
+    // a thread of its own answers, because at such a moment the UI thread is busy putting the menu bar and Dock back.
+    private static readonly object Gate = new();
+    private static Dispatcher _watch;
+    private static Thread _thread;
+    private static Win32.WinEventDelegate _proc;   // kept: Windows calls it
+    private static IntPtr _hook;
+    private static uint _explorer;
+
+    private static void Watch()
     {
-        if (!_hidden) return;
-        foreach (var h in TaskbarWindows())
-            if (Win32.IsWindowVisible(h)) Win32.ShowWindow(h, Win32.SW_HIDE);
+        using var ready = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            _watch = Dispatcher.CurrentDispatcher;
+            ready.Set();
+            _proc = (_, _, hwnd, idObject, _, _, _) =>
+            {
+                if (idObject == 0 && hwnd != IntPtr.Zero && Win32.GetClass(hwnd) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") HideNow(hwnd);
+            };
+            // Once a second as well: an Explorer that was started again is another process to listen to.
+            _keeper = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
+            _keeper.Tick += (_, _) => Keep();
+            _keeper.Start();
+            Keep();
+            Dispatcher.Run();
+            if (_hook != IntPtr.Zero) Win32.UnhookWinEvent(_hook);
+            (_hook, _explorer) = (IntPtr.Zero, 0);
+        }) { IsBackground = true, Name = "Taskbar" };
+        thread.SetApartmentState(ApartmentState.STA);
+        _thread?.Join(1000);   // the one before has let go of Explorer
+        _thread = thread;
+        thread.Start();
+        ready.Wait();          // so Show always has something to stop
+    }
+
+    private static void Keep()
+    {
+        var main = Win32.FindWindow("Shell_TrayWnd", null);
+        if (main != IntPtr.Zero)
+        {
+            Win32.GetWindowThreadProcessId(main, out uint pid);
+            if (pid != _explorer && pid != 0)
+            {
+                if (_hook != IntPtr.Zero) Win32.UnhookWinEvent(_hook);
+                _hook = Win32.SetWinEventHook(Win32.EVENT_OBJECT_SHOW, Win32.EVENT_OBJECT_SHOW, IntPtr.Zero, _proc, pid, 0, Win32.WINEVENT_OUTOFCONTEXT);
+                _explorer = pid;
+            }
+        }
+        foreach (var h in TaskbarWindows()) HideNow(h);
+    }
+
+    private static void HideNow(IntPtr taskbar)
+    {
+        lock (Gate)   // never just after Show has given it back
+            if (_hidden && Win32.IsWindowVisible(taskbar)) Win32.ShowWindow(taskbar, Win32.SW_HIDE);
     }
 
     public static void Show()
     {
-        _keeper?.Stop();
         if (!_hidden)
         {
             // A previous session may have crashed with the taskbar hidden.
             RestoreIfCrashed();
             return;
         }
+        lock (Gate) _hidden = false;   // first, or it would be hidden again at once
+        _watch?.BeginInvokeShutdown(DispatcherPriority.Send);
+        _watch = null;
         foreach (var h in TaskbarWindows()) Win32.ShowWindow(h, Win32.SW_SHOW);
         if (_originalState >= 0) SetState(_originalState);
         ClearOriginalState();
-        _hidden = false;
     }
 
     // Persist the original state so a crash never leaves the user without a taskbar.

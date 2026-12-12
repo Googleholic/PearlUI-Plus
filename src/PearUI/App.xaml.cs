@@ -485,6 +485,12 @@ public partial class App : Application
     private void OnDisplaysChanged()
     {
         Core.ScreenBrightness.DisplaysChanged();
+        // A monitor that went or came back: put the menu bar and Dock right at once, not only when everything has settled.
+        _displayFast ??= new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(150) };
+        _displayFast.Stop();
+        _displayFast.Tick -= DisplayFastTick;
+        _displayFast.Tick += DisplayFastTick;
+        _displayFast.Start();
         _displayDebounce ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         _displayDebounce.Stop();
         _displayDebounce.Tick -= DisplayTick;
@@ -492,9 +498,34 @@ public partial class App : Application
         _displayDebounce.Start();
     }
 
+    private DispatcherTimer _displayFast;
+    private string _screensBuilt = Screens();   // what the menu bars and Docks were last made for
+    private bool _rebuiltFast;
+
+    /// <summary>The displays, where they are and their scaling, as one text to compare.</summary>
+    private static string Screens() =>
+        string.Join(";", Forms.Screen.AllScreens.Select(s => $"{s.DeviceName}|{s.Primary}|{s.Bounds}|{Win32.GetScaleForScreen(s)}"));
+
+    private void DisplayFastTick(object sender, EventArgs e)
+    {
+        _displayFast.Stop();
+        if (Screens() == _screensBuilt) return;
+        RebuildForDisplays();
+        _rebuiltFast = true;
+    }
+
     private void DisplayTick(object sender, EventArgs e)
     {
         _displayDebounce.Stop();
+        // Already done a moment ago for these same displays: a second time would only make it all flicker.
+        if (!_rebuiltFast || Screens() != _screensBuilt) RebuildForDisplays();
+        else Widgets.WidgetHost.Instance.Relayout();
+        _rebuiltFast = false;
+    }
+
+    private void RebuildForDisplays()
+    {
+        _screensBuilt = Screens();
         RebuildMenuBars();
         RebuildDock();
         Widgets.WidgetHost.Instance.Relayout();

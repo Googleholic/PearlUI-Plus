@@ -11,5 +11,6 @@ internal static class FeaturePanels
         ("Desktop", Workspaces.WorkspacesPanel.Create),
         ("Desktop", Tiling.TilingPanel.Create),
         ("MenuBar", MenuBar.ActivitiesPanel.Create),
+        ("Launcher", Launcher.SearchSettings.Panel),
     };
 }

@@ -20,6 +20,7 @@ public sealed class TerminalWindow : Window
 {
     private static TerminalWindow _instance;
     private string _firstTabDirectory;
+    private (ShellDef Shell, string Line)? _firstRun;   // what the first tab is for, when the window opens to run something
     private static double _fontSize = 14;
 
     /// <summary>Opens the terminal, or brings the open one to the front. <paramref name="newTab"/> adds a tab to it.</summary>
@@ -42,6 +43,19 @@ public sealed class TerminalWindow : Window
             // Already open: a folder always gets its own new tab.
             if (newTab || !string.IsNullOrWhiteSpace(directory)) _instance.NewTab(ShellCatalog.Default(), directory);
         }
+        _instance.Activate();
+        _instance.FocusActive();
+    }
+
+    /// <summary>Opens a new tab with the shell and runs one line in it. The tab stays open, so what it said can be read.</summary>
+    internal static void RunLine(ShellDef shell, string line)
+    {
+        if (_instance == null)
+        {
+            _instance = new TerminalWindow { _firstRun = (shell, line) };
+            if (DropMode) _instance.SlideIn(); else _instance.Show();
+        }
+        else { _instance.NewTab(shell, run: line); ShowOrActivate(); return; }
         _instance.Activate();
         _instance.FocusActive();
     }
@@ -180,7 +194,7 @@ public sealed class TerminalWindow : Window
         Content = root;
 
         SourceInitialized += (_, _) => ApplyLook();
-        Loaded += (_, _) => NewTab(ShellCatalog.Default(), _firstTabDirectory);
+        Loaded += (_, _) => NewTab(_firstRun?.Shell ?? ShellCatalog.Default(), _firstTabDirectory, _firstRun?.Line);
         PreviewKeyDown += OnWindowKey;
         Activated += (_, _) => FocusActive();
         Deactivated += (_, _) =>
@@ -390,9 +404,9 @@ public sealed class TerminalWindow : Window
     }
 
     // ================= tabs =================
-    private void NewTab(ShellDef shell, string directory = null)
+    private void NewTab(ShellDef shell, string directory = null, string run = null)
     {
-        var view = new TerminalView(shell) { HistoryProvider = SessionHistory, StartDirectory = directory };
+        var view = new TerminalView(shell) { HistoryProvider = SessionHistory, StartDirectory = directory, FirstLine = run };
         view.ApplyTheme(Dark ? TerminalView.Pro : TerminalView.Basic);
         view.SetFontSize(_fontSize);
         var tab = new Tab { View = view };

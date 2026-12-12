@@ -46,6 +46,7 @@ public partial class LauncherWindow : Shell.OverlayWindow
         double s = Win32.GetScaleForScreen(screen);
         var b = screen.Bounds;
 
+        LookInFront();
         _shownAt = DateTime.Now;
         if (AppCatalog.Instance.Apps.Count == 0) _ = AppCatalog.Instance.LoadAsync();
         Show();
@@ -64,6 +65,7 @@ public partial class LauncherWindow : Shell.OverlayWindow
     public void HideLauncher()
     {
         _fileCts?.Cancel();
+        StopAsking();
         Hide();
     }
 
@@ -77,8 +79,9 @@ public partial class LauncherWindow : Shell.OverlayWindow
     {
         string q = Query.Text;
         _fileCts?.Cancel();
+        StopAsking();
         _results.Clear();
-        foreach (var r in SearchProviders.Instant(q)) _results.Add(r);
+        foreach (var r in SearchProviders.Instant(q, _front)) _results.Add(r);
         LoadIcons(_results.ToList());
 
         _fileDebounce.Stop();
@@ -120,6 +123,7 @@ public partial class LauncherWindow : Shell.OverlayWindow
 
     private void Query_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (AskingKey(e)) return;
         switch (e.Key)
         {
             case Key.Escape:
@@ -163,7 +167,7 @@ public partial class LauncherWindow : Shell.OverlayWindow
 
     private void ExecuteSelected(bool reveal)
     {
-        if (Results.SelectedItem is not SearchResult r) return;
+        if (Results.SelectedItem is not SearchResult r || MoreToDo(r)) return;
         HideLauncher();
         if (reveal && r.RevealPath != null) Launch.RevealInExplorer(r.RevealPath);
         else r.Execute?.Invoke();

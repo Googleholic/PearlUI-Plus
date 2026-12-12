@@ -792,9 +792,8 @@ public partial class DockWindow : OverlayWindow
         bool atEdge = onScreen && p.Y >= _screen.Bounds.Bottom - Math.Max(2, (int)Math.Round(RevealBandDip * _scale));
         int plateTopPx = _winTopPx + (int)((WindowHeightDip - BottomMargin - PlateHeight - 20) * _scale);
 
-        // Nothing to make room for (empty desktop, everything minimized): keep the Dock showing. Only on the main monitor: another one
-        // is often empty, and a Dock that never leaves it is in the way.
-        if (_screen.Primary && !AnyWindowUnderDock(plateTopPx))
+        // Nothing to make room for (empty desktop, everything minimized): keep the Dock showing.
+        if (!AnyWindowUnderDock(plateTopPx))
         {
             if (_concealed) SetConcealed(false);
             return;

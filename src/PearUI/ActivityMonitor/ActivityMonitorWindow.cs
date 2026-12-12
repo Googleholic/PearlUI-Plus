@@ -98,7 +98,7 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
     {
         new("CPU", new Col[]
         {
-            new("% CPU", 80, r => r.Cpu.ToString("0.0", CultureInfo.CurrentCulture), r => r.Cpu),
+            new("% CPU", 80, r => r.Cpu.ToString("0.00", CultureInfo.CurrentCulture), r => r.Cpu),
             new("CPU Time", 100, r => Time(r.CpuTime100ns), r => r.CpuTime100ns),
             new("Threads", 80, r => Num(r.Threads), r => r.Threads),
             new("Handles", 80, r => Num(r.Handles), r => r.Handles),
@@ -583,15 +583,12 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
 
             if (_havePrev && _prev.TryGetValue(p.Pid, out var old) && p.Pid != 0)
             {
-                row.Cpu = Math.Max(0, (p.Cpu100ns - old.Cpu100ns) / (dt * 1e7) * 100);
+                double cores = Math.Max(0, (p.Cpu100ns - old.Cpu100ns) / (dt * 1e7) * 100);   // 100 = one core
+                row.Cpu = Math.Min(100, cores / Environment.ProcessorCount);                    // 100 = the whole PC, as in Task Manager
                 double rr = Math.Max(0, p.ReadBytes - old.ReadBytes) / dt, wr = Math.Max(0, p.WriteBytes - old.WriteBytes) / dt;
-                row.Energy = row.Cpu + (rr + wr) / (1024 * 1024) * 1.5;
+                row.Energy = cores + (rr + wr) / (1024 * 1024) * 1.5;
                 row.EnergyAvg = row.EnergyAvg * 0.9 + row.Energy * 0.1;
                 energySum += row.Energy;
-            }
-            else if (p.Pid == 0 && _havePrev && _prev.TryGetValue(0, out var idle0))
-            {
-                row.Cpu = Math.Max(0, (p.Cpu100ns - idle0.Cpu100ns) / (dt * 1e7) * 100);
             }
             if (gpu.Busy.TryGetValue(p.Pid, out var busy)) { row.Gpu = busy.Percent; row.GpuEngine = busy.Engine; } else { row.Gpu = 0; row.GpuEngine = ""; }
             if (gpu.Memory.TryGetValue(p.Pid, out var gm)) { row.GpuMem = gm.Dedicated; row.GpuShared = gm.Shared; } else { row.GpuMem = 0; row.GpuShared = 0; }

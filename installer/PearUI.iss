@@ -72,6 +72,10 @@ Filename: "powershell.exe"; \
 Filename: "{app}\PearUI.exe"; Flags: nowait; Check: RestartAfterUpdate
 Filename: "{app}\PearUI.exe"; Description: "Start PearUI now"; Flags: nowait postinstall skipifsilent
 
+; The Claude Duet widget keeps its own sign-in there.
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\PearUI\duet"
+
 [UninstallRun]
 Filename: "powershell.exe"; \
   Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\configure.ps1"" -InstallDir ""{app}"" -Uninstall"; \

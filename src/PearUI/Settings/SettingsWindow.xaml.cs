@@ -421,7 +421,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
     }
 
     // ---------- desktop widgets ----------
-    private static string WidgetKindLabel(string kind) => kind == "Stats" ? "System Stats" : kind == "Year" ? "Year Progress" : kind == "SpeedTest" ? "Speed Test" : kind; // Clock, Calendar, Battery
+    private static string WidgetKindLabel(string kind) => kind == "Stats" ? "System Stats" : kind == "Year" ? "Year Progress" : kind == "SpeedTest" ? "Speed Test" : kind == "Duet" ? "Claude Duet" : kind; // Clock, Calendar, Battery
 
     /// <summary>
     /// One row per widget kind: a switch that adds it to the desktop or removes every widget of that kind, and its size.

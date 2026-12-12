@@ -211,6 +211,8 @@ public partial class AppSettings
     public string ServerHost { get; set; } = "";
     /// <summary>The web page a click on the Server widget opens. Empty = a click looks again.</summary>
     public string ServerPage { get; set; } = "";
+    /// <summary>Where the Claude Duet chat was left, "left,top,width,height" in pixels. Empty = beside its widget.</summary>
+    public string DuetBounds { get; set; } = "";
     /// <summary>"Auto" follows the region, "Metric" is °C, "Imperial" is °F.</summary>
     public string WeatherUnits { get; set; } = "Auto";
     /// <summary>The widgets on the desktop and where they sit (fractions of the work area, so they survive DPI and resolution changes).</summary>

@@ -836,7 +836,9 @@ internal sealed partial class FinderWindow : Window
             _selectAfter = null;
             if (made != null) { _list.SelectedItems.Clear(); _list.SelectedItems.Add(made); _list.ScrollIntoView(made); if (IsActive && !_search.IsKeyboardFocused) FocusFiles(); }
         }
+        else if (_selectMany is { } many && _items.Where(it => many.Contains(it.Path)).ToList() is { Count: > 0 } back) { _list.Select(back); _list.ScrollIntoView(back[0]); }
         else if (keep.Count > 0 && changed) _list.Select(_items.Where(it => keep.Contains(it.Path)));
+        _selectMany = null;
         UpdatePreview();
         UpdateCount();
     }
@@ -1325,7 +1327,9 @@ internal sealed partial class FinderWindow : Window
         {
             string target = Path.Combine(Path.GetDirectoryName(path.TrimEnd('\\')) ?? "", name);
             if (dir) Directory.Move(path, target); else File.Move(path, target);
-            Renamed(new() { (path.TrimEnd('\\'), target) });
+            var names = new List<(string From, string To)> { (path.TrimEnd('\\'), target) };
+            _undo.Add(names);
+            if (Renames.MoveTags(names)) TagsChanged();
             _selectAfter = target;
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Finder"); }

@@ -196,6 +196,7 @@ public partial class App : Application
             t.Start();
         }
 
+        Guard("interrupted renames", Finder.Renames.Repair);
         Guard("workspaces", Workspaces.WorkspaceManager.Start);
         Guard("update checks", StartUpdateChecks);
         Guard("memory trimmer", MemoryTrimmer.Start);
@@ -777,6 +778,7 @@ public partial class App : Application
         catch { }
         try { _hotkeys?.Dispose(); } catch { }
         try { WindowTracker.Instance.Dispose(); } catch { }
+        try { Finder.Renames.Stop(); } catch { }   // a moment for files that are being renamed
         try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; } } catch { }
     }
 

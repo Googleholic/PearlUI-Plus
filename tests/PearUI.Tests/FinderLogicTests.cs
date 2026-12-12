@@ -7,7 +7,9 @@ namespace PearUI.Tests;
 public sealed class FinderLogicTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("pearui-finder-").FullName;
-    public void Dispose() => Directory.Delete(_dir, true);
+    private readonly string _journals = Directory.CreateTempSubdirectory("pearui-journals-").FullName;
+    public void Dispose() { Directory.Delete(_dir, true); Directory.Delete(_journals, true); }
+    private void Run(IReadOnlyList<(string From, string To)> steps) => RenameJournal.Run(_journals, steps).Close();
 
     private string At(string name) => Path.Combine(_dir, name);
     private string Make(string name, string text = null) { File.WriteAllText(At(name), text ?? name); return At(name); }
@@ -67,10 +69,10 @@ public sealed class FinderLogicTests : IDisposable
     public void Files_can_take_each_others_names_and_go_back()
     {
         var steps = new List<(string From, string To)> { (Make("1.txt"), At("2.txt")), (Make("2.txt"), At("3.txt")), (Make("3.txt"), At("1.txt")) };
-        RenamePlan.Run(steps);
+        Run(steps);
         Assert.Equal("1.txt", File.ReadAllText(At("2.txt")));
         Assert.Equal("3.txt", File.ReadAllText(At("1.txt")));
-        RenamePlan.Run(steps.Select(s => (s.To, s.From)).ToList());
+        Run(steps.Select(s => (s.To, s.From)).ToList());
         Assert.All(new[] { "1.txt", "2.txt", "3.txt" }, n => Assert.Equal(n, File.ReadAllText(At(n))));
         Assert.Equal(3, Directory.GetFiles(_dir).Length);
     }
@@ -78,7 +80,7 @@ public sealed class FinderLogicTests : IDisposable
     [Fact]
     public void Only_the_capitals_can_change()
     {
-        RenamePlan.Run(new[] { (Make("photo.JPG"), At("Photo.jpg")) });
+        Run(new[] { (Make("photo.JPG"), At("Photo.jpg")) });
         Assert.Equal("Photo.jpg", Path.GetFileName(Directory.GetFiles(_dir).Single()));
     }
 
@@ -88,7 +90,7 @@ public sealed class FinderLogicTests : IDisposable
     {
         Make("taken.txt", "precious");
         var steps = new List<(string, string)> { (Make("a.txt"), At(swapping ? "b.txt" : "c.txt")), (Make("b.txt"), At("taken.txt")) };
-        Assert.ThrowsAny<IOException>(() => RenamePlan.Run(steps));
+        Assert.ThrowsAny<IOException>(() => Run(steps));
         Assert.Equal(new[] { "a.txt", "b.txt", "taken.txt" }, Directory.GetFiles(_dir).Select(Path.GetFileName).Order());
         Assert.Equal("precious", File.ReadAllText(At("taken.txt")));
         Assert.Equal("a.txt", File.ReadAllText(At("a.txt")));

@@ -171,10 +171,12 @@ internal sealed partial class FinderWindow
         bool had = keep.Count > 0, follow = false;
         if (_selectAfter != null && Same(Path.GetDirectoryName(_selectAfter), c.Path)) { c.Select = _selectAfter; _selectAfter = null; follow = true; _col = at; }
         if (c.Select != null) keep = new(StringComparer.OrdinalIgnoreCase) { c.Select.TrimEnd('\\'), c.Select };
+        bool many = _selectMany != null && list.Any(i => _selectMany.Contains(i.Path));
+        if (many) { keep = _selectMany; _selectMany = null; follow = true; _col = at; }
         bool focused = c.List.IsKeyboardFocusWithin;
         Quietly(() =>
         {
-            if (!c.Items.Refill(list) && c.Select == null) return;
+            if (!c.Items.Refill(list) && c.Select == null && !many) return;
             c.List.Select(c.Items.Where(i => keep.Contains(i.Path)));
         });
         c.Loaded = true;

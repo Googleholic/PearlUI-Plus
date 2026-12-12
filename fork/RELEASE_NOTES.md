@@ -9,6 +9,7 @@ Googleholic's version of [PearUI by Guru Swarupa](https://github.com/guruswarupa
 - **A Dock on every display**, with badges, folders and minimised windows.
 - **Screenshots you can mark up**, and copying text straight off the screen.
 - **A Server widget** for your own Linux server.
+- **A Claude Duet widget:** the chat, one click away on your desktop.
 - **Hide apps from All Apps**, and a quicker, flash-free return when a monitor wakes.
 
 **To install:** download `PearUI-Setup` below and run it. It is not code-signed, so Windows may warn you: choose *More info → Run anyway*. It installs over the original PearUI and keeps your settings.

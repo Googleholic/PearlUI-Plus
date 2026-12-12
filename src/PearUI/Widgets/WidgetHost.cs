@@ -109,6 +109,7 @@ public sealed class WidgetHost
             _timer = null;
         }
         CloseAll();
+        DuetWindow.Stop();
     }
 
     /// <summary>Recreates every window (glass and see-through windows are different window types, see OverlayWindow).</summary>
@@ -292,6 +293,8 @@ public sealed class WidgetHost
             try { w.Close(); } catch { }
         }
 
+        if (wanted.Values.All(p => p.Kind != "Duet")) DuetWindow.Stop();
+
         var now = DateTime.Now;
         foreach (var p in wanted.Values)
         {
@@ -325,6 +328,7 @@ public sealed class WidgetHost
         "Uptime" => new UptimeWidget(size),
         "Weather" => new WeatherWidget(size),
         "Server" => new ServerWidget(size),
+        "Duet" => new DuetWidget(size),
         _ => null,
     };
 

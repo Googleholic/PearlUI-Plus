@@ -6,7 +6,7 @@ namespace PearUI.Actions;
 /// <summary>Finds emoji and symbols by name. Windows has the names of all of them, so PearUI brings no list.</summary>
 internal static class Symbols
 {
-    public sealed record Symbol(string Text, string Name, bool Emoji, string[] Words);
+    public sealed record Symbol(string Text, string Name, bool Emoji, string[] Words, double Extra);
 
     [DllImport("icu.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int u_charName(int code, int choice, byte[] buffer, int length, ref int error);
     [DllImport("icu.dll", CallingConvention = CallingConvention.Cdecl)] private static extern sbyte u_hasBinaryProperty(int code, int which);
@@ -50,14 +50,14 @@ internal static class Symbols
                     string text = char.ConvertFromUtf32(c);
                     if (emoji && u_hasBinaryProperty(c, UCHAR_EMOJI_PRESENTATION) == 0) text += "\uFE0F";   // a heart, not the black outline of one
                     Also.TryGetValue(c, out string also);
-                    list.Add(new Symbol(text, char.ToUpperInvariant(name[0]) + name[1..], emoji, (name + " " + also).Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries)));
+                    list.Add(new Symbol(text, char.ToUpperInvariant(name[0]) + name[1..], emoji, (name + " " + also).Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries), (also != null ? 3 : 0) - name.Count(x => x == ' ') * 0.5));
                 }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }   // older Windows 10
         return list;
     }
 
-    /// <summary>The best ones first: whole words before beginnings of words, emoji before symbols, short names before long ones.</summary>
+    /// <summary>The best ones first: whole words before beginnings of words, plain symbols before emoji when both will do, then the common ones and short names.</summary>
     public static List<Symbol> Find(string typed, bool emojiOnly, int count)
     {
         var words = typed.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -75,7 +75,7 @@ internal static class Symbols
                 if (best == 0) { score = -1; break; }
                 score += best * 10;
             }
-            if (score > 0) found.Add((score + (s.Emoji ? 4 : 0) - s.Words.Length * 0.5, s));
+            if (score > 0) found.Add((score + (s.Emoji == emojiOnly ? 4 : 0) + s.Extra, s));
         }
         return found.OrderByDescending(f => f.Score).Take(count).Select(f => f.Symbol).ToList();
     }

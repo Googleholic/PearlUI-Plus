@@ -358,3 +358,31 @@ public class PdfWriterTests
         Assert.Null(PdfWriter.JpegSize("nope, not one"u8));
     }
 }
+
+public class SearchMergeTests
+{
+    [Fact]
+    public void NothingThatWasThereIsLostOrMoved_AndItWinsATie()
+    {
+        var list = new List<(string Name, double Score)> { ("app", 110), ("tie", 95), ("later", 90), ("loose", 25) };
+        ActionQuery.Merge(list, new (string Name, double Score)[] { ("resize", 95.0), ("quick key", 300.0), ("weak", 10.0) }, x => x.Score);
+        Assert.Equal(new[] { "quick key", "app", "tie", "resize", "later", "loose", "weak" }, list.Select(x => x.Name));
+    }
+
+    [Theory]
+    [InlineData(@"C:\tools\go.bat")]
+    [InlineData(@"C:\tools\go.CMD")]
+    public void BatchFilesGetNothingCmdWouldActOn(string program) =>
+        Assert.Equal(new[] { program, "a calc b" }, ActionTemplate.Command(program + " {query}", "a\"&<>|^%! calc b"));
+
+    [Fact]
+    public void SymbolsAreFoundByNameAndByWhatPeopleCallThem()
+    {
+        Assert.Equal("\u2764\uFE0F", Symbols.Find("heart", true, 8)[0].Text);
+        Assert.Contains(Symbols.Find("thumbs", true, 8), s => s.Text == "\U0001F44D");
+        Assert.Contains(Symbols.Find("tick", true, 8), s => s.Text == "\u2705");
+        Assert.False(Symbols.Find("arrow", false, 8)[0].Emoji);
+        Assert.Contains(Symbols.Find("right arrow", false, 8), s => s.Text == "\u2192");
+        Assert.Empty(Symbols.Find("", true, 8));
+    }
+}

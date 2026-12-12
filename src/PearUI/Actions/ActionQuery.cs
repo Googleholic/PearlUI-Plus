@@ -53,6 +53,16 @@ internal static class ActionQuery
         return (verbExact ? 70 : 50) + Math.Min(20, 10 * (exact + prefix - 1)) - Math.Min(5, prefix);
     }
 
+    /// <summary>Puts the new ones among the old by score. An old one stays before a new one that scores the same, and the old keep their order.</summary>
+    public static void Merge<T>(List<T> old, IEnumerable<T> added, Func<T, double> score)
+    {
+        foreach (var a in added)
+        {
+            int at = old.FindIndex(o => score(o) < score(a));
+            old.Insert(at < 0 ? old.Count : at, a);
+        }
+    }
+
     private static int? Pixels(string t)
     {
         if (t.EndsWith("px")) t = t[..^2];

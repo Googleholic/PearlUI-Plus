@@ -15,6 +15,7 @@ public partial class LauncherWindow
 
     private void LookInFront()
     {
+        SearchActions.Warm();
         FrontSelection mine = null;
         mine = _front = FrontSelection.Look(() => Dispatcher.BeginInvoke(() =>
         {

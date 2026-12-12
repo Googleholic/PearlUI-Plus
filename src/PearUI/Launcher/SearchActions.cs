@@ -16,6 +16,20 @@ internal static class SearchActions
     /// <summary>At most this many file, window and user actions, so that they never push the apps out of sight.</summary>
     private const int Most = 5;
 
+    private static bool _warm;
+
+    /// <summary>The first look at all this takes a tenth of a second (compiling, looking for ffmpeg): that happens while search opens, not under the first letter typed.</summary>
+    public static void Warm()
+    {
+        if (_warm) return;
+        _warm = true;
+        Task.Run(() =>
+        {
+            try { Units.Convert("1 km to m"); ActionQuery.Duration("1 min", out _, out _); foreach (var k in FileActions.All) { ActionQuery.Match(k.Words, "convert to", k.TakesValue, out _); _ = k.Offered; } _ = WindowActionList.Value; }
+            catch { }
+        });
+    }
+
     /// <summary>Adds them to the results that were there already, which stay in their order and are all kept.</summary>
     public static void AddTo(List<SearchResult> results, string query, FrontSelection front)
     {
@@ -32,11 +46,7 @@ internal static class SearchActions
         Windows(offered, query, front);
         Own(offered, query, front);
 
-        foreach (var r in direct.Concat(offered.OrderByDescending(r => r.Score).Take(Most)))
-        {
-            int at = results.FindIndex(x => x.Score < r.Score);
-            results.Insert(at < 0 ? results.Count : at, r);
-        }
+        ActionQuery.Merge(results, direct.Concat(offered.OrderByDescending(r => r.Score).Take(Most)), r => r.Score);
     }
 
     /// <summary>A row that says what to type next, and starts it.</summary>
@@ -238,6 +248,7 @@ internal static class SearchActions
             double score = byKey ? 300 : typed != null ? 115 : SearchProviders.Score(a.Name, query) - 5;
             if (score < 55) continue;
             bool asks = ActionTemplate.NeedsQuery(a);
+            if (byKey && asks && typed.Length == 0) score = 60;   // "g" can still become any word: nothing to run yet, so the apps come first
             if (typed is { Length: > 0 } && !asks && a.Kind != UserActionKind.Email) continue;   // nowhere for the rest to go, so it was meant for something else
 
             SearchResult Row(string subtitle, Action run, string fill = null, Question confirm = null, string icon = null) => new()

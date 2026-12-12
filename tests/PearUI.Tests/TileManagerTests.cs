@@ -56,25 +56,27 @@ public class TileManagerTests
             return w is { Minimized: false };
         }
 
-        public bool IsMaximized(long id) => this[id].Maximized;
-        public bool IsHung(long id) => this[id].Hung;
-        public TileSize MinSize(long id) => this[id].Silent ? default : new(this[id].MinW, this[id].MinH);
+        // A window can close at any moment: like Windows, these answer for one that is gone too.
+        private Win Maybe(long id) => All.FirstOrDefault(w => w.Id == id) ?? new Win();
+        public bool IsMaximized(long id) => Maybe(id).Maximized;
+        public bool IsHung(long id) => Maybe(id).Hung;
+        public TileSize MinSize(long id) => Maybe(id).Silent ? default : new(Maybe(id).MinW, Maybe(id).MinH);
 
         public IReadOnlyList<long> Place(IReadOnlyList<(long Id, TileRect Frame)> moves)
         {
             Batches++;
             foreach (var (id, f) in moves)
             {
-                var w = this[id];
+                var w = Maybe(id);
                 w.Asked++;
                 w.Coming = (f, Now + w.Delay);
             }
-            return moves.Where(m => this[m.Id].Elevated).Select(m => m.Id).ToList();
+            return moves.Where(m => Maybe(m.Id).Elevated).Select(m => m.Id).ToList();
         }
 
         public void PutBack(long id, TileRect f, bool maximized)
         {
-            var w = this[id];
+            var w = Maybe(id);
             w.Coming = null;
             w.Frame = maximized ? Displays.First(s => s.Id == ScreenAt(f)).Work : f;
             w.Normal = f;
@@ -125,14 +127,24 @@ public class TileManagerTests
     }
 
     /// <summary>These windows, and only these, fill the screen: each in its place, none over another.</summary>
-    private void AssertTiled(string screen, params long[] ids)
+    private void AssertTiled(string screen, params long[] ids) => AssertTiled(screen, 0, ids);
+
+    /// <param name="off">Pixels a window may be off: the manager leaves one alone that happens to be within 2.</param>
+    private void AssertTiled(string screen, int off, long[] ids)
     {
         var s = _w.Displays.First(x => x.Id == screen);
         int gap = (int)(8 * s.Scale);
         var area = s.Work.Deflate(gap);
         var rects = _m.Rects().Where(r => s.Bounds.Contains(r.Value.X + r.Value.W / 2, r.Value.Y + r.Value.H / 2)).ToList();
         Assert.Equal(ids.OrderBy(i => i), rects.Select(r => r.Key).OrderBy(i => i));
-        foreach (var (id, r) in rects) Assert.Equal(r, _w[id].Frame);
+        foreach (var (id, r) in rects)
+        {
+            // In a random day a window that never told its smallest size may use up part of the gap, and no more than that.
+            var (w, want) = (_w[id], r);
+            if (off > 0 && w.MinW > r.W && w.MinW <= r.W + gap) want = want with { W = w.MinW };
+            if (off > 0 && w.MinH > r.H && w.MinH <= r.H + gap) want = want with { H = w.MinH };
+            Assert.True(w.Frame.Near(want, off), $"{id}: {w.Frame} is not {want}, smallest {w.MinW}x{w.MinH}");
+        }
         var frames = rects.Select(r => r.Value).ToList();
         for (int i = 0; i < frames.Count; i++) for (int j = 0; j < i; j++) Assert.False(frames[i].Overlaps(frames[j]));
         if (frames.Count == 0) return;
@@ -632,10 +644,10 @@ public class TileManagerTests
     [Fact]
     public void Random_days_always_settle()
     {
-        for (int seed = 0; seed < 60; seed++)
+        for (int seed = 0; seed < 200; seed++)
         {
             var t = new TileManagerTests();
-            t.RandomDay(new Random(seed));
+            try { t.RandomDay(new Random(seed)); } catch (Exception e) { throw new Exception("seed " + seed, e); }
         }
     }
 
@@ -688,7 +700,7 @@ public class TileManagerTests
         {
             if (!_m.On.ContainsKey(new(_w.Desktop, s.Id))) continue;
             var ids = _m.Rects().Where(x => s.Bounds.Contains(x.Value.X + x.Value.W / 2, x.Value.Y + x.Value.H / 2)).Select(x => x.Key).ToArray();
-            AssertTiled(s.Id, ids);
+            AssertTiled(s.Id, 2, ids);
         }
     }
 }

@@ -16,6 +16,9 @@ public sealed class AppAudioSession
         set { var g = Guid.Empty; foreach (var v in Volumes) try { v.SetMasterVolume(Math.Clamp(value, 0f, 1f), ref g); if (value > 0) v.SetMute(false, ref g); } catch { } }
     }
 
+    /// <summary>Changes the volume and leaves it muted if it is.</summary>
+    public void SetVolumeQuietly(float value) { var g = Guid.Empty; foreach (var v in Volumes) try { v.SetMasterVolume(Math.Clamp(value, 0f, 1f), ref g); } catch { } }
+
     public bool Muted
     {
         get { try { Volumes[0].GetMute(out bool m); return m; } catch { return false; } }

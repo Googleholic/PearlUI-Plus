@@ -235,18 +235,8 @@
             </Border>
 
             <!-- ============ Sound ============ -->
-            <Border Style="{StaticResource Card}" Padding="11,9" Margin="0,0,0,8">
-                <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <shell:PillSlider x:Name="VolumeSlider" Glyph="&#xE995;" UserChanged="Volume_Changed" VerticalAlignment="Center"/>
-                        <Button Grid.Column="1" Style="{StaticResource RoundButton}" Margin="8,0,0,0" Width="30" Height="30"
-                                Click="Mute_Click" ToolTip="Mute">
-                            <shell:GlassIcon x:Name="MuteGlyph" Text="&#xE767;" Size="15"/>
-                        </Button>
-                </Grid>
+            <Border Style="{StaticResource Card}" Padding="11,10" Margin="0,0,0,8">
+                <shell:PillSlider x:Name="VolumeSlider" Glyph="&#xE995;"/>
             </Border>
 
             <!-- ============ Now playing ============ -->

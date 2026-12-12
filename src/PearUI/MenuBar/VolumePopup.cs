@@ -6,11 +6,11 @@ using PearUI.Shell;
 
 namespace PearUI.MenuBar;
 
-/// <summary>Sound popup: a volume slider and a mute button.</summary>
+/// <summary>Sound popup: a volume slider (its speaker is the mute switch), the outputs and the apps.</summary>
 public sealed class VolumePopup : BarPopup
 {
     private readonly PillSlider _slider = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _muteGlyph = new() { FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly SoundSlider _sound;
 
     private readonly StackPanel _apps = new();
     private readonly StackPanel _outputs = new();
@@ -20,32 +20,11 @@ public sealed class VolumePopup : BarPopup
         FallbackCornerRadius = 20;
         var title = new TextBlock { Text = "Sound", FontWeight = FontWeights.SemiBold, FontSize = 13, Margin = new Thickness(0, 0, 0, 10) };
 
-        _muteGlyph.SetResourceReference(TextBlock.FontFamilyProperty, "Font.Icons");
-        var mute = new Border
-        {
-            Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Margin = new Thickness(10, 0, 0, 0),
-            Cursor = Cursors.Hand, Child = _muteGlyph, ToolTip = "Mute",
-        };
-        mute.SetResourceReference(Border.BackgroundProperty, "Brush.Track");
-        mute.MouseLeftButtonUp += (_, _) => { AudioVolume.SetMute(!AudioVolume.GetMute()); Refresh(); };
-
-        _slider.UserChanged += (_, v) =>
-        {
-            AudioVolume.SetMute(false);
-            AudioVolume.SetVolume((float)(v / 100.0));
-            UpdateGlyphs(v, false);
-        };
-
-        var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.Children.Add(_slider);
-        Grid.SetColumn(mute, 1);
-        row.Children.Add(mute);
+        _sound = new SoundSlider(_slider, AudioVolume.GetVolume, AudioVolume.SetVolume, AudioVolume.GetMute, AudioVolume.SetMute);
 
         var root = new StackPanel { Margin = new Thickness(16, 14, 16, 16) };
         root.Children.Add(title);
-        root.Children.Add(row);
+        root.Children.Add(_slider);
         root.Children.Add(_outputs);
         root.Children.Add(_apps);
         Content = root;
@@ -118,8 +97,8 @@ public sealed class VolumePopup : BarPopup
             var icon = new Image { Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
             if (session.ExePath != null) ShellIcons.LoadInto(icon, session.ExePath, 48);
             var name = new TextBlock { Text = session.Name, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 4) };
-            var slider = new PillSlider { Value = session.Muted ? 0 : Math.Round(session.Volume * 100), Glyph = "" };
-            slider.UserChanged += (_, v) => session.Volume = (float)(v / 100.0);
+            var slider = new PillSlider();
+            _ = new SoundSlider(slider, () => session.Volume, (v, unmute) => { if (unmute) session.Volume = v; else session.SetVolumeQuietly(v); }, () => session.Muted, m => session.Muted = m);
 
             var col = new StackPanel();
             col.Children.Add(name);
@@ -134,18 +113,5 @@ public sealed class VolumePopup : BarPopup
         }
     }
 
-    private void Refresh()
-    {
-        float v = AudioVolume.GetVolume();
-        _slider.IsEnabled = v >= 0;
-        double pct = v < 0 ? 0 : Math.Round(v * 100);
-        _slider.Value = pct;
-        UpdateGlyphs(pct, AudioVolume.GetMute());
-    }
-
-    private void UpdateGlyphs(double pct, bool muted)
-    {
-        _slider.Glyph = muted || pct <= 0.5 ? "\uE74F" : pct < 34 ? "\uE992" : pct < 67 ? "\uE993" : "\uE995";
-        _muteGlyph.Text = muted ? "\uE74F" : "\uE767";
-    }
+    private void Refresh() => _sound.Refresh();
 }

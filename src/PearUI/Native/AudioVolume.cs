@@ -173,13 +173,13 @@ public static class AudioVolume
         return v;
     }
 
-    public static void SetVolume(float value)
+    public static void SetVolume(float value, bool unmute = true)
     {
         var ep = GetEndpoint();
         if (ep == null) return;
         var g = Guid.Empty;
         ep.SetMasterVolumeLevelScalar(Math.Clamp(value, 0f, 1f), ref g);
-        if (value > 0) ep.SetMute(false, ref g);
+        if (value > 0 && unmute) ep.SetMute(false, ref g);
     }
 
     public static bool GetMute()

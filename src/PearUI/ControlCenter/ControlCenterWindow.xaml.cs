@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using PearUI.Core;
 using PearUI.MenuBar;
 using PearUI.Native;
+using PearUI.Shell;
 using PearUI.Themes;
 using Windows.Devices.Radios;
 using Forms = System.Windows.Forms;
@@ -149,15 +150,12 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
         finally { _syncing = false; }
     }
 
+    private SoundSlider _sound;
+
     private void SyncVolume()
     {
-        if (VolumeSlider.IsMouseCaptured) return;
-        float v = AudioVolume.GetVolume();
-        bool mute = AudioVolume.GetMute();
-        VolumeSlider.IsEnabled = v >= 0;
-        if (v >= 0) VolumeSlider.Value = Math.Round(v * 100);
-        MuteGlyph.Text = mute ? "\uE74F" : "\uE767";
-        VolumeSlider.Glyph = VolumeIcon(Math.Max(v, 0) * 100, mute);
+        _sound ??= new SoundSlider(VolumeSlider, AudioVolume.GetVolume, AudioVolume.SetVolume, AudioVolume.GetMute, AudioVolume.SetMute);
+        _sound.Refresh();
     }
 
     private async Task SyncBrightnessAsync(bool first)
@@ -217,24 +215,6 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
         if (v == _lastBrightness) return;
         _lastBrightness = v;
         if (_screen != null) ScreenBrightness.Set(_screen, v);
-    }
-
-    private static string VolumeIcon(double v, bool mute) =>
-        mute || v < 1 ? "" : v < 34 ? "" : v < 67 ? "" : "";
-
-    private void Volume_Changed(object sender, double value)
-    {
-        AudioVolume.SetVolume((float)(value / 100.0));
-        MuteGlyph.Text = "";
-        VolumeSlider.Glyph = VolumeIcon(value, false);
-    }
-
-    private void Mute_Click(object sender, RoutedEventArgs e)
-    {
-        bool mute = !AudioVolume.GetMute();
-        AudioVolume.SetMute(mute);
-        MuteGlyph.Text = mute ? "" : "";
-        VolumeSlider.Glyph = VolumeIcon(VolumeSlider.Value, mute);
     }
 
     // ---------- media ----------

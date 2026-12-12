@@ -145,6 +145,7 @@ public partial class App : Application
         Guard("language", Loc.Init);
         Guard("theme", ThemeManager.Initialize);
         Guard("efficiency mode", Efficiency.Start);   // before anything reads its polling intervals
+        Guard("virtual desktops", DesktopState.Start);
         Guard("window tracker", () => WindowTracker.Instance.Start());
         Guard("app list", () =>
         {

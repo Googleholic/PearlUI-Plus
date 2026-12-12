@@ -23,7 +23,7 @@ internal static class Symbols
     {
         [0x1F602] = "laugh laughing lol haha funny", [0x1F923] = "laugh laughing lol rofl", [0x1F600] = "happy smile", [0x1F642] = "smile happy", [0x1F60A] = "smile happy blush",
         [0x1F44D] = "like yes ok good approve", [0x1F44E] = "dislike no bad", [0x1F44C] = "okay perfect", [0x1F62D] = "cry sad", [0x1F622] = "cry sad", [0x1F61E] = "sad", [0x1F614] = "sad",
-        [0x2764] = "love red", [0x1F60D] = "love heart", [0x1F970] = "love hearts", [0x1F618] = "kiss love", [0x1F621] = "angry mad", [0x1F914] = "think hmm", [0x1F937] = "dunno", [0x1F926] = "facepalm",
+        [0x2764] = "love", [0x1F60D] = "love heart", [0x1F970] = "love hearts", [0x1F618] = "kiss love", [0x1F621] = "angry mad", [0x1F914] = "think hmm", [0x1F937] = "dunno", [0x1F926] = "facepalm",
         [0x1F64F] = "pray please thanks thank", [0x1F44F] = "clap bravo applause", [0x1F389] = "celebrate congratulations", [0x1F973] = "party", [0x2705] = "tick done yes", [0x2714] = "tick done yes",
         [0x2713] = "tick", [0x274C] = "no wrong x", [0x1F525] = "hot lit", [0x1F4AF] = "100", [0x1F680] = "launch", [0x1F697] = "car", [0x1F69A] = "truck", [0x1F6FB] = "ute", [0x2615] = "coffee tea",
         [0x1F37B] = "cheers", [0x1F377] = "red wine", [0x1F528] = "tool", [0x1F6E0] = "tools", [0x1F477] = "builder tradie", [0x1F4DE] = "phone call", [0x1F4F1] = "cell", [0x1F4E7] = "email",
@@ -46,6 +46,7 @@ internal static class Symbols
                     int error = 0, n = u_charName(c, 0, buffer, buffer.Length, ref error);
                     if (error > 0 || n <= 0) continue;
                     string name = Encoding.ASCII.GetString(buffer, 0, n).ToLowerInvariant();
+                    if (c == 0x2764) name = "red heart";   // "heavy black heart", from before it had a colour
                     bool emoji = c > 0xFF && u_hasBinaryProperty(c, UCHAR_EMOJI) != 0;
                     string text = char.ConvertFromUtf32(c);
                     if (emoji && u_hasBinaryProperty(c, UCHAR_EMOJI_PRESENTATION) == 0) text += "\uFE0F";   // a heart, not the black outline of one

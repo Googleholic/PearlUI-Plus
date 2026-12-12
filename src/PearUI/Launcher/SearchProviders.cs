@@ -22,6 +22,10 @@ public sealed class SearchResult : INotifyPropertyChanged
     public string RevealPath { get; init; }
     public double Score { get; init; }
     public string IconSource { get; init; }
+    /// <summary>The glyph is a character people copy, not one of the icon font, which only has empty boxes for those.</summary>
+    internal bool PlainGlyph { get; init; }
+    public FontFamily GlyphFont => PlainGlyph ? PlainFont : Application.Current?.TryFindResource("Font.Icons") as FontFamily;
+    private static readonly FontFamily PlainFont = new("Segoe UI, Segoe UI Symbol, Cambria Math");
     /// <summary>Asked first, inside the search window.</summary>
     internal SearchActions.Question Confirm { get; init; }
     /// <summary>Puts this in the search field instead of closing search: there is more to type.</summary>

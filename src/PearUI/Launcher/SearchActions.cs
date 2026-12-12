@@ -80,7 +80,7 @@ internal static class SearchActions
         foreach (var f in Symbols.Find(what, emojiOnly, 8))
         {
             var picture = f.Emoji ? ColorEmoji.Get(f.Text) : null;
-            to.Add(new SearchResult { Title = f.Name, Subtitle = Loc.T("Enter to copy"), Category = Loc.T(f.Emoji ? "Emoji" : "Symbol"), Icon = picture, Glyph = picture == null ? f.Text : null, Score = score -= 0.1, Execute = () => Copy(f.Text) });
+            to.Add(new SearchResult { Title = f.Name, Subtitle = Loc.T("Enter to copy"), Category = Loc.T(f.Emoji ? "Emoji" : "Symbol"), Icon = picture, Glyph = picture == null ? f.Text : null, PlainGlyph = true, Score = score -= 0.1, Execute = () => Copy(f.Text) });
         }
     }
 

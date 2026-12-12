@@ -13,7 +13,7 @@ namespace PearUI.AllApps;
 public sealed partial class AllAppsWindow
 {
     private bool _showHidden;   // the screen shows only the hidden apps
-    private readonly TextBlock _hiddenLabel = new() { FontSize = 12.5, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _hiddenIcon = new() { FontSize = 14, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private Border _hiddenButton;
 
     internal static bool IsHidden(string aumid) => SettingsStore.Current.HiddenApps?.Contains(aumid, StringComparer.OrdinalIgnoreCase) == true;
@@ -32,10 +32,11 @@ public sealed partial class AllAppsWindow
 
     private UIElement BuildHiddenButton()
     {
-        Ink(_hiddenLabel);
+        _hiddenIcon.SetResourceReference(TextBlock.FontFamilyProperty, "Font.Icons");
+        Ink(_hiddenIcon, 0.8);
         _hiddenButton = new Border
         {
-            Child = _hiddenLabel, Height = 28, CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 0, 14, 0), Margin = new Thickness(0, 0, 24, 0),
+            Child = _hiddenIcon, Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 0, 24, 0),
             Background = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF)), Cursor = Cursors.Hand,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed,
         };
@@ -56,7 +57,10 @@ public sealed partial class AllAppsWindow
     private void UpdateHiddenButton(bool searching)
     {
         int count = HiddenApps().Count;
-        _hiddenLabel.Text = _showHidden ? "Back to All Apps" : $"Hidden Apps ({count})";
+        string label = _showHidden ? "Back to All Apps" : $"Hidden Apps ({count})";
+        _hiddenIcon.Text = _showHidden ? "\uE72B" /* back arrow */ : "\uE7B3" /* eye */;
+        _hiddenButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(_hiddenIcon, label);
         _hiddenButton.Visibility = !searching && (count > 0 || _showHidden) ? Visibility.Visible : Visibility.Collapsed;
     }
 

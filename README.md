@@ -84,7 +84,7 @@ Tap the **Windows key** for every installed app on one full-screen page, over a 
 
 **Folders:** drag one app onto another to make a folder, drop more apps on it, and drag them back out. Duplicate shortcuts for the same program are merged, so VLC shows up once.
 
-**Hiding:** right-click an app and choose *Hide from All Apps*. It stays installed and search still finds it. The *Hidden Apps* button at the bottom right shows what you hid; right-click one there to put it back, or use Settings → Desktop & Stage.
+**Hiding:** right-click an app and choose *Hide from All Apps*. It stays installed and search still finds it. The eye icon at the bottom right shows what you hid; right-click one there to put it back, or use Settings → Desktop & Stage.
 
 ### Control Center
 

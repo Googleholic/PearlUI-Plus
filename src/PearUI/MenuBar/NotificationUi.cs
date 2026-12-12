@@ -315,6 +315,23 @@ internal static class NotificationBanners
         Layout(newest: b);
     }
 
+    /// <summary>A banner of PearUI's own (a timer that is over). It shows whatever the notification settings are: the user asked for it.</summary>
+    internal static void ShowOwn(string title, string body)
+    {
+        if (GameDetector.IsGameInFront()) return;
+        var n = new NotificationItem { AppName = "PearUI", IconSource = Environment.ProcessPath, Title = title, Body = body ?? "", Arrived = DateTime.Now };
+        var b = new Banner(n, Remove, Swipe) { Until = DateTime.Now.AddSeconds(30) };
+        Open.Insert(0, b);
+        b.Opacity = 0;
+        b.Show();
+        b.UpdateLayout();
+        Layout(newest: b);
+        if (_started) return;   // otherwise nothing is watching the clock
+        var end = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        end.Tick += (_, _) => { end.Stop(); Remove(b, false); };
+        end.Start();
+    }
+
     /// <summary>Dragging a banner to the right: it follows the pointer and fades; let go past a short distance and it flies off, otherwise it springs back.</summary>
     private static void Swipe(Banner b, double dx, bool final)
     {

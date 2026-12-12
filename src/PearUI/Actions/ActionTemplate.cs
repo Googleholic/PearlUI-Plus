@@ -40,7 +40,10 @@ internal static class ActionTemplate
     {
         var parts = SplitCommand(template);
         if (parts.Count == 0 || parts[0].Contains(Query, StringComparison.OrdinalIgnoreCase)) return null;   // what is typed must not choose the program
-        return parts.Select(p => Put(p, OneLine(query))).ToList();
+        string typed = OneLine(query);
+        // Windows hands a batch file its arguments through cmd, which acts on these even inside quotes.
+        if (Regex.IsMatch(parts[0], @"\.(bat|cmd)$", RegexOptions.IgnoreCase)) typed = Regex.Replace(typed, "[\"%&|<>^!]", "");
+        return parts.Select(p => Put(p, typed)).ToList();
     }
 
     /// <summary>Splits on spaces outside double quotes. A backslash is an ordinary character, as in Windows paths.</summary>

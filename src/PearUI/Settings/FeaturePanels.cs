@@ -8,5 +8,6 @@ internal static class FeaturePanels
     /// <summary>Page = the page's Tag in SettingsWindow.xaml ("Desktop", "MenuBar", "Launcher"...).</summary>
     public static readonly (string Page, Func<FrameworkElement> Create)[] All =
     {
+        ("Launcher", Launcher.SearchSettings.Panel),
     };
 }

@@ -22,6 +22,10 @@ public sealed class SearchResult : INotifyPropertyChanged
     public string RevealPath { get; init; }
     public double Score { get; init; }
     public string IconSource { get; init; }
+    /// <summary>Asked first, inside the search window.</summary>
+    internal SearchActions.Question Confirm { get; init; }
+    /// <summary>Puts this in the search field instead of closing search: there is more to type.</summary>
+    internal string Fill { get; init; }
 
     public ImageSource Icon
     {
@@ -73,7 +77,7 @@ public static class SearchProviders
         ("Restart", "", "reboot", Launch.Restart),
         ("Shut Down", "", "power off shutdown", Launch.ShutDown),
         ("Log Out", "", "sign out logout", Launch.LogOut),
-        ("Empty Recycle Bin", "", "trash empty", () => Win32.SHEmptyRecycleBin(IntPtr.Zero, null, 0)),
+        ("Empty Recycle Bin", "", "trash empty", () => Task.Run(() => Win32.SHEmptyRecycleBin(IntPtr.Zero, null, 0x7 /* search has asked */))),
         ("Activity Monitor", "", "task manager force quit processes cpu memory", () => PearUI.ActivityMonitor.ActivityMonitorWindow.ShowWindow()),
         ("Finder", "", "files folders browse explorer", () => PearUI.Finder.FinderWindow.ShowOrActivate()),
         ("Toggle Dark Mode", "", "appearance theme light", () => SystemStatus.SetSystemDark(!SystemStatus.IsSystemDark())),
@@ -102,7 +106,7 @@ public static class SearchProviders
         return qi == q.Length && q.Length >= 3 ? 25 : 0;
     }
 
-    public static List<SearchResult> Instant(string query)
+    internal static List<SearchResult> Instant(string query, FrontSelection front = null)
     {
         var results = new List<SearchResult>();
         query = query.Trim();
@@ -139,7 +143,8 @@ public static class SearchProviders
         foreach (var c in Commands)
         {
             double s = Score(c.Name, query, c.Keywords);
-            if (s > 0) results.Add(new SearchResult { Title = c.Name, Category = "Command", Glyph = c.Glyph, Score = s, Execute = c.Run });
+            if (s > 0) results.Add(new SearchResult { Title = c.Name, Category = "Command", Glyph = c.Glyph, Score = s, Execute = c.Run,
+                Confirm = c.Name == "Empty Recycle Bin" ? new(Loc.T("Empty the Recycle Bin?"), Loc.T("Everything in it is deleted for good."), Loc.T("Empty")) : null });
         }
 
         // Settings pages
@@ -155,6 +160,7 @@ public static class SearchProviders
         }
 
         var top = results.OrderByDescending(r => r.Score).Take(12).ToList();
+        SearchActions.AddTo(top, query, front);
 
         // Web search fallback is always last.
         string q = query;

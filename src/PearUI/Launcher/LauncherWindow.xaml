@@ -67,6 +67,7 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
+            <StackPanel x:Name="Asking" Visibility="Collapsed" Margin="24,20,24,22"/>
             <Border x:Name="Footer" Padding="16,6,16,8" Visibility="Collapsed">
                 <TextBlock FontSize="11" Foreground="{DynamicResource Brush.SecondaryText}"
                            Text="↑↓ to navigate   ↵ to open   Ctrl+↵ show in File Explorer   Esc to close"/>

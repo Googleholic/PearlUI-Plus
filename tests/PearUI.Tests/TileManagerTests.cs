@@ -56,6 +56,7 @@ public class TileManagerTests
             return w is { Minimized: false };
         }
 
+        public bool WrongDesktop;       // a window of another desktop was maximised: that would take the user there
         // A window can close at any moment: like Windows, these answer for one that is gone too.
         private Win Maybe(long id) => All.FirstOrDefault(w => w.Id == id) ?? new Win();
         public bool IsMaximized(long id) => Maybe(id).Maximized;
@@ -78,6 +79,7 @@ public class TileManagerTests
         {
             var w = Maybe(id);
             w.Coming = null;
+            WrongDesktop |= maximized && !w.Minimized && w.Desktop != Desktop;
             w.Frame = maximized ? Displays.First(s => s.Id == ScreenAt(f)).Work : f;
             w.Normal = f;
             w.Maximized = maximized;
@@ -523,6 +525,185 @@ public class TileManagerTests
         AssertTiled("wide", 1, 2, 3, 21);
     }
 
+    // ---------- windows that go to another desktop ----------
+
+    private void MoveTo(long id, Guid desktop)
+    {
+        _w[id].Desktop = desktop;
+        _m.Soon();
+        Run();
+    }
+
+    private void GoTo(Guid desktop)
+    {
+        _w.Desktop = desktop;
+        _m.Soon();
+        Run();
+    }
+
+    /// <summary>Windows 1 and 2 as tiles on the first desktop. Returns where the second was.</summary>
+    private TileRect Two_tiles(bool tiledThere = false, bool maximized = false)
+    {
+        var two = Open(2, with: w => { w.Normal = w.Frame; w.Maximized = maximized; }).Frame;
+        Open(1);
+        _m.Set(Wide1, true);
+        if (tiledThere) _m.Load(new[] { (Wide2, TileStyle.Main) });
+        Run();
+        Assert.NotEqual(two, _w[2].Frame);
+        Assert.False(_w[2].Maximized);
+        return two;
+    }
+
+    [Fact]
+    public void Where_tiling_is_off_it_gets_its_old_size_back()
+    {
+        var two = Two_tiles();
+        MoveTo(2, Two);
+        Assert.Equal(two, _w[2].Frame);
+        AssertTiled("wide", 1);
+        Assert.DoesNotContain(_m.Origins(), o => o.Id == 2);
+    }
+
+    [Fact]
+    public void Also_when_it_left_a_desktop_that_is_not_in_front()
+    {
+        var two = Two_tiles();
+        GoTo(Two);
+        MoveTo(2, Two);
+        Assert.Equal(two, _w[2].Frame);
+    }
+
+    [Fact]
+    public void A_minimised_one_stays_minimised_and_comes_up_in_its_old_size()
+    {
+        var two = Two_tiles();
+        _w[2].Minimized = true;
+        _m.Soon();
+        Run();
+        MoveTo(2, Two);
+        Assert.Equal(two, _w[2].Frame);
+        Assert.True(_w[2].Minimized);
+    }
+
+    [Fact]
+    public void Where_tiling_is_on_it_becomes_a_tile_and_still_knows_its_old_size()
+    {
+        var two = Two_tiles(tiledThere: true);
+        MoveTo(2, Two);
+        Assert.NotEqual(two, _w[2].Frame);
+        GoTo(Two);
+        AssertTiled("wide", 2);
+        _m.Set(Wide2, false);
+        Run();
+        Assert.Equal(two, _w[2].Frame);
+    }
+
+    [Fact]
+    public void It_went_on_before_it_became_a_tile_there()
+    {
+        var two = Two_tiles(tiledThere: true);
+        MoveTo(2, Two);
+        MoveTo(2, Guid.NewGuid());
+        Assert.Equal(two, _w[2].Frame);
+    }
+
+    [Fact]
+    public void Tiling_went_off_there_before_it_became_a_tile()
+    {
+        var two = Two_tiles(tiledThere: true);
+        MoveTo(2, Two);
+        _m.Set(Wide2, false);
+        Run();
+        Assert.Equal(two, _w[2].Frame);
+    }
+
+    [Fact]
+    public void It_is_maximised_again_only_once_its_desktop_is_in_front()
+    {
+        var two = Two_tiles(maximized: true);
+        MoveTo(2, Two);
+        Assert.Equal(two, _w[2].Frame);
+        Assert.False(_w[2].Maximized);
+        GoTo(Two);
+        Assert.True(_w[2].Maximized);
+        Assert.Equal(two, _w[2].Normal);
+        Assert.False(_w.WrongDesktop);
+    }
+
+    [Fact]
+    public void Back_before_that_it_still_knows_it_was_maximised()
+    {
+        Two_tiles(maximized: true);
+        MoveTo(2, Two);
+        MoveTo(2, One);
+        AssertTiled("wide", 1, 2);
+        _m.Set(Wide1, false);
+        Run();
+        Assert.True(_w[2].Maximized);
+    }
+
+    [Fact]
+    public void Nothing_is_put_back_while_Windows_does_not_say_where_it_is()
+    {
+        Two_tiles();
+        var tile = _w[2].Frame;
+        _m.LoadOrigin(2, new(10, 20, 300, 400), false, _w.Displays[0]);
+        MoveTo(2, Guid.Empty);
+        Assert.Equal(tile, _w[2].Frame);
+        Assert.Contains(_m.Origins(), o => o.Id == 2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_closed_desktop_gives_its_windows_back(bool tiledHere)
+    {
+        var before = new[] { Open(1).Frame, Open(2).Frame };
+        _m.Set(Wide1, true);
+        if (tiledHere) _m.Load(new[] { (Wide2, TileStyle.Main) });
+        Run();
+        foreach (var w in _w.All) w.Desktop = Two;
+        _w.Desktop = Two;
+        _m.Closed(new[] { Wide1 });
+        Run();
+        Assert.Equal(tiledHere, _m.AnyOn);
+        if (tiledHere)
+        {
+            AssertTiled("wide", 1, 2);
+            _m.Set(Wide2, false);
+            Run();
+        }
+        Assert.Equal(before, new[] { _w[1].Frame, _w[2].Frame });
+        Assert.Empty(_m.Origins());
+        Assert.Equal(0, _m.Due);
+    }
+
+    [Fact]
+    public void After_a_crash_the_old_places_are_still_known()
+    {
+        var before = new[] { Open(1).Frame, Open(2).Frame, Open(3).Frame };
+        int version = _m.OriginsVersion;
+        _m.Set(Wide1, true);
+        Run();
+        Assert.NotEqual(version, _m.OriginsVersion);      // what gets the file written
+        version = _m.OriginsVersion;
+        _m.Grow(1, 1);
+        Run();
+        Assert.Equal(version, _m.OriginsVersion);
+
+        _w[3].Desktop = Two;                              // while PearUI was not there
+        var m = new TileManager(_w);
+        foreach (var o in _m.Origins()) m.LoadOrigin(o.Id, o.Frame, o.Maximized, o.Screen);
+        m.Load(new[] { (Wide1, TileStyle.Main) });
+        void Go() { for (long end = _w.Now + 3000; _w.Now < end; _w.Now += 10) { _w.Step(); if (m.Due > 0 && _w.Now >= m.Due) m.Tick(); } }
+        Go();
+        Assert.Equal(new long[] { 1, 2 }, m.Tiled.OrderBy(i => i));
+        Assert.Equal(before[2], _w[3].Frame);
+        m.Set(Wide1, false);
+        Go();
+        Assert.Equal(before, new[] { _w[1].Frame, _w[2].Frame, _w[3].Frame });
+    }
+
     [Fact]
     public void Nothing_moves_while_a_game_is_in_front()
     {
@@ -661,7 +842,7 @@ public class TileManagerTests
         {
             var any = _w.All.Count > 0 ? _w.All[r.Next(_w.All.Count)] : null;
             bool visible = any is { Minimized: false } && any.Desktop == _w.Desktop;
-            switch (r.Next(14))
+            switch (r.Next(16))
             {
                 case 0: case 1: case 2:
                     Open(next++, new(r.Next(6800), r.Next(900), 500 + r.Next(900), 400 + r.Next(500)), w =>
@@ -689,6 +870,13 @@ public class TileManagerTests
                     _w.Displays = _w.Displays.Count == 2 ? new() { screens[r.Next(2)] } : screens.ToList();
                     _m.DisplaysChanged();
                     break;
+                case 14: if (any != null) any.Desktop = any.Desktop == One ? Two : One; break;
+                case 15:
+                    if (r.Next(3) > 0 || !_m.On.ContainsKey(Wide2)) break;
+                    foreach (var w in _w.All) if (w.Desktop == Two) w.Desktop = One;
+                    _w.Desktop = One;
+                    _m.Closed(new[] { Wide2 });
+                    break;
                 case 13: if (visible) { any.Frame = any.Frame with { W = any.Frame.W + 90, X = any.Frame.X + 70 }; _m.Moved(any.Id, r.Next(2) == 0); } break;
             }
             _m.Soon();
@@ -696,6 +884,7 @@ public class TileManagerTests
         }
         Run(60_000);
         Assert.Equal(0, _m.Due);
+        Assert.False(_w.WrongDesktop);
         foreach (var s in _w.Displays)
         {
             if (!_m.On.ContainsKey(new(_w.Desktop, s.Id))) continue;

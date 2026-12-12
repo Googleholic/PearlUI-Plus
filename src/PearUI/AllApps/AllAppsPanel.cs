@@ -37,6 +37,13 @@ public sealed partial class AllAppsWindow
         text.Opacity = opacity;
     }
 
+    private static bool IsCut(TextBlock text)
+    {
+        var whole = new TextBlock { Text = text.Text, FontSize = text.FontSize, FontFamily = text.FontFamily, FontWeight = text.FontWeight };
+        whole.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return whole.DesiredSize.Width > text.ActualWidth + 0.5;
+    }
+
     private void Hover(Border tile)
     {
         if (IsLiquid) tile.SetResourceReference(Border.BackgroundProperty, "Brush.Hover");

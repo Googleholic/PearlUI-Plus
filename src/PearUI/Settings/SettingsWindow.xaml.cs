@@ -35,6 +35,8 @@ public partial class SettingsWindow : Shell.OverlayWindow
     public SettingsWindow() : base(Shell.SurfaceKind.Popup, noActivate: false)
     {
         InitializeComponent();
+        foreach (var (page, create) in FeaturePanels.All)
+            if (FindName("Page" + page) is System.Windows.Controls.StackPanel host) host.Children.Add(create());
         if (Loc.Current == "he")
             SettingsPages.FlowDirection = FlowDirection.RightToLeft;
         // On a small or high-DPI screen the fixed 1060x680 is taller than the work area, and CenterScreen
@@ -155,6 +157,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         MacIconsKeyBox.Password = S.MacIconsApiKey ?? "";
 
         DockEnabled.IsChecked = S.DockEnabled;
+        DockAllDisplays.IsChecked = S.DockAllDisplays;
         DockIconSize.Value = S.DockIconSize;
         DockCornerRadius.Value = S.DockCornerRadius < 0 ? 14 : Math.Min(S.DockCornerRadius, DockCornerRadius.Maximum);
         DockMagnification.IsChecked = S.DockMagnification;
@@ -284,6 +287,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         Bool(MacIconsEnabledBox, v => { S.MacIconsEnabled = v; RefreshMacIcons(); });
         MacIconsKeyBox.PasswordChanged += (_, _) => { if (_loading) return; S.MacIconsApiKey = MacIconsKeyBox.Password.Trim(); Changed(); };
         Bool(DockEnabled, v => S.DockEnabled = v);
+        Bool(DockAllDisplays, v => S.DockAllDisplays = v);
         Bool(DockMagnification, v => S.DockMagnification = v);
         Bool(DockAutoHide, v => S.DockAutoHide = v);
         Bool(DockShowRunningApps, v => S.DockShowRunningApps = v);

@@ -308,7 +308,7 @@ internal static unsafe class LiquidLens
             var picture = Visual.FromAbi(v);
             Marshal.Release(v);
 
-            Drop();
+            Retire();
             _desktopHolder.Children.InsertAtTop(picture);
             _desktopHolder.Size = new Vector2(screen.Width, screen.Height);
             ShowWallpaper(area);
@@ -337,18 +337,46 @@ internal static unsafe class LiquidLens
             _wallpaperHolder.Children.InsertAtTop(_wallpaper);
         }
 
+        private readonly List<Action> _old = new();
+
+        /// <summary>
+        /// A new picture is empty until DWM has drawn it, which showed as a flicker each time glass opened over other glass (a tooltip on
+        /// All Apps). So the old one stays underneath until then.
+        /// </summary>
+        private void Retire()
+        {
+            if (_picture == null) { Drop(); return; }
+            var (picture, visual, thumbnail, wallpaper, wallpaperVisual, wallpaperThumbnail) = (_picture, _visual, _thumbnail, _wallpaper, _wallpaperVisual, _wallpaperThumbnail);
+            _picture = _wallpaper = null;
+            _visual = _thumbnail = _wallpaperVisual = _wallpaperThumbnail = IntPtr.Zero;
+            void Release() => Free(picture, visual, thumbnail, wallpaper, wallpaperVisual, wallpaperThumbnail);
+            _old.Add(Release);
+            var later = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            later.Tick += (_, _) =>
+            {
+                later.Stop();
+                if (_old.Remove(Release)) Release();
+            };
+            later.Start();
+        }
+
         private void Drop()
         {
-            if (_wallpaper != null) _wallpaperHolder.Children.Remove(_wallpaper);
-            if (_wallpaperThumbnail != IntPtr.Zero) DwmUnregisterThumbnail(_wallpaperThumbnail);
-            if (_wallpaperVisual != IntPtr.Zero) Marshal.Release(_wallpaperVisual);
-            _wallpaper = null;
-            _wallpaperThumbnail = _wallpaperVisual = IntPtr.Zero;
-            if (_picture != null) _desktopHolder.Children.Remove(_picture);   // DWM owns it: it must not be disposed
-            if (_thumbnail != IntPtr.Zero) DwmUnregisterThumbnail(_thumbnail);
-            if (_visual != IntPtr.Zero) Marshal.Release(_visual);
-            _picture = null;
-            _thumbnail = _visual = IntPtr.Zero;
+            foreach (var release in _old) release();
+            _old.Clear();
+            Free(_picture, _visual, _thumbnail, _wallpaper, _wallpaperVisual, _wallpaperThumbnail);
+            _picture = _wallpaper = null;
+            _visual = _thumbnail = _wallpaperVisual = _wallpaperThumbnail = IntPtr.Zero;
+        }
+
+        private void Free(Visual picture, IntPtr visual, IntPtr thumbnail, Visual wallpaper, IntPtr wallpaperVisual, IntPtr wallpaperThumbnail)
+        {
+            if (wallpaper != null) _wallpaperHolder.Children.Remove(wallpaper);
+            if (wallpaperThumbnail != IntPtr.Zero) DwmUnregisterThumbnail(wallpaperThumbnail);
+            if (wallpaperVisual != IntPtr.Zero) Marshal.Release(wallpaperVisual);
+            if (picture != null) _desktopHolder.Children.Remove(picture);   // DWM owns it: it must not be disposed
+            if (thumbnail != IntPtr.Zero) DwmUnregisterThumbnail(thumbnail);
+            if (visual != IntPtr.Zero) Marshal.Release(visual);
         }
 
         public void Dispose()

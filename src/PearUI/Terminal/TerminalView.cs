@@ -75,6 +75,8 @@ internal sealed class TerminalView : FrameworkElement
 
     /// <summary>Folder the shell starts in (the user's home folder when empty). Set before the view is shown.</summary>
     public string StartDirectory;
+    /// <summary>Typed into the shell as soon as it runs. Set before the view is shown.</summary>
+    public string FirstLine;
 
     public TerminalView(ShellDef shell)
     {
@@ -191,6 +193,7 @@ internal sealed class TerminalView : FrameworkElement
             _pty = new PseudoConsole(cmd, home, _buf.Cols, _buf.Rows, env);
             _pty.Output += d => { _incoming.Enqueue(d); QueueFlush(); };
             _pty.Exited += () => Dispatcher.BeginInvoke(() => { _exited = true; Exited?.Invoke(); });
+            if (!string.IsNullOrEmpty(FirstLine)) _pty.Write(FirstLine + "\r");   // the shell reads it once its prompt is there
         }
         catch (Exception ex)
         {

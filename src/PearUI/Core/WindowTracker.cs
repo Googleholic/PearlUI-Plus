@@ -205,6 +205,23 @@ public sealed class WindowTracker : IDisposable
         }
     }
 
+    /// <summary>Hidden by Windows itself, not by its app, and it knows which desktop the window belongs to.</summary>
+    public static bool OnAnotherDesktop(IntPtr hwnd) =>
+        Win32.DwmGetWindowAttribute(hwnd, Win32.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked == 2 /*DWM_CLOAKED_SHELL*/ && DesktopState.Of(hwnd) != Guid.Empty;
+
+    /// <summary>The app windows of every virtual desktop, each with its app. <see cref="Apps"/> only has the desktop in front.</summary>
+    public List<(RunningApp App, AppWindow Window)> WindowsOnAllDesktops()
+    {
+        var list = new List<(RunningApp, AppWindow)>();
+        Win32.EnumWindows((hwnd, _) =>
+        {
+            if (IsAppWindow(hwnd, out uint pid, anyDesktop: true) && Describe(hwnd, pid) is { } app)
+                list.Add((app, new AppWindow { Hwnd = hwnd, Pid = pid, Title = Win32.GetTitle(hwnd), Minimized = Win32.IsIconic(hwnd) }));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
     /// <summary>A real, full-fledged app window (not a popup, menu, tooltip, splash or tiny tool window).</summary>
     public bool IsStageWindow(IntPtr hwnd)
     {
@@ -223,7 +240,7 @@ public sealed class WindowTracker : IDisposable
         return (style & (WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) != 0; // a window that cannot be minimized or maximized is a dialog
     }
 
-    private bool IsAppWindow(IntPtr hwnd, out uint pid)
+    private bool IsAppWindow(IntPtr hwnd, out uint pid, bool anyDesktop = false)
     {
         pid = 0;
         if (!Win32.IsWindowVisible(hwnd)) return false;
@@ -232,7 +249,7 @@ public sealed class WindowTracker : IDisposable
         if ((ex & Win32.WS_EX_TOOLWINDOW) != 0 && (ex & Win32.WS_EX_APPWINDOW) == 0) return false;
         if ((ex & Win32.WS_EX_NOACTIVATE) != 0) return false;
         if (Win32.GetWindowTextLength(hwnd) == 0) return false;
-        if (Win32.IsCloaked(hwnd)) return false;
+        if (Win32.IsCloaked(hwnd) && !(anyDesktop && OnAnotherDesktop(hwnd))) return false;
         if (IgnoredClasses.Contains(Win32.GetClass(hwnd))) return false;
         Win32.GetWindowThreadProcessId(hwnd, out pid);
         return pid != _ownPid || _ownApps.ContainsKey(hwnd);

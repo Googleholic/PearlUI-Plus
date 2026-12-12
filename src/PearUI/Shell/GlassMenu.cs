@@ -167,6 +167,7 @@ public sealed class GlassMenu : OverlayWindow
             double wDip = Math.Max(MinWidth, root.DesiredSize.Width), hDip = root.DesiredSize.Height;
             var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x, y)).WorkingArea;
             int w = (int)Math.Ceiling(wDip * s), h = (int)Math.Ceiling(hDip * s);
+            if (x + w > screen.Right && _parent != null) x = (int)Math.Round((_parent.Left + 4) * s) - w;   // no room: beside the menu on its other side, not over it
             if (x + w > screen.Right) x = screen.Right - w - 4;
             if (y + h > screen.Bottom) y = Math.Max(screen.Top, screen.Bottom - h - 4);
             if (x < screen.Left) x = screen.Left;

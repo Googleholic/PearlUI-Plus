@@ -178,6 +178,7 @@ public partial class MenuBarWindow
                 return title switch
                 {
                     "File" => Menu(
+                        F("New Tab", "newtab", "Ctrl+T"),
                         F("New Folder", "newfolder", "Ctrl+Shift+N"),
                         F("Open", "open", "Enter"),
                         F("Quick Look", "quicklook", "Space"),
@@ -185,8 +186,10 @@ public partial class MenuBarWindow
                         null,
                         F("Get Info", "info"),
                         null,
-                        F("Close Window", "close", "Ctrl+W")),
+                        F("Close Tab", "close", "Ctrl+W")),
                     "Edit" => Menu(
+                        F("Undo Rename", "undo", "Ctrl+Z"),
+                        null,
                         F("Copy", "copy", "Ctrl+C"),
                         F("Paste", "paste", "Ctrl+V"),
                         F("Copy as Path", "copypath"),
@@ -200,6 +203,8 @@ public partial class MenuBarWindow
                     "View" => Menu(
                         F("as Icons", "icons", "Ctrl+1"),
                         F("as List", "list", "Ctrl+2"),
+                        F("as Columns", "columns", "Ctrl+3"),
+                        F("Show Preview", "preview", "Ctrl+Shift+P"),
                         null,
                         F("Sort by Name", "sort:Name"),
                         F("Sort by Date Modified", "sort:Modified"),

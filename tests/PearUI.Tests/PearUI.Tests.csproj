@@ -34,6 +34,38 @@
     <Compile Include="..\..\src\PearUI\Core\ChangeGate.cs" Link="Linked\ChangeGate.cs" />
     <Compile Include="..\..\src\PearUI\Core\EfficiencyPolicy.cs" Link="Linked\EfficiencyPolicy.cs" />
     <Compile Include="..\..\src\PearUI\Core\InputSourceLabel.cs" Link="Linked\InputSourceLabel.cs" />
+    <Compile Include="..\..\src\PearUI\Workspaces\DesktopList.cs" Link="Linked\DesktopList.cs" />
+    <Compile Include="..\..\src\PearUI\Workspaces\FocusMode.cs" Link="Linked\FocusMode.cs" />
+    <Compile Include="..\..\src\PearUI\Workspaces\WorkspaceLook.cs" Link="Linked\WorkspaceLook.cs" />
+    <Compile Include="..\..\src\PearUI\Workspaces\WorkspaceEngine.cs" Link="Linked\WorkspaceEngine.cs" />
+    <Compile Include="..\..\src\PearUI\Dock\DockFit.cs" Link="Linked\DockFit.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\Activities\ActivityPick.cs" Link="Linked\ActivityPick.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\Activities\TimeLeft.cs" Link="Linked\TimeLeft.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\Activities\PartialDownload.cs" Link="Linked\PartialDownload.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\PearUI\Tiling\TileGeometry.cs" Link="Linked\Tiling\TileGeometry.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileTree.cs" Link="Linked\Tiling\TileTree.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileLayout.cs" Link="Linked\Tiling\TileLayout.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\ITileHost.cs" Link="Linked\Tiling\ITileHost.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileManager.cs" Link="Linked\Tiling\TileManager.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileOrigins.cs" Link="Linked\Tiling\TileOrigins.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileSpots.cs" Link="Linked\Tiling\TileSpots.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\FreeName.cs" Link="Linked\FreeName.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\ActionQuery.cs" Link="Linked\ActionQuery.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\Units.cs" Link="Linked\Units.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\FfmpegArgs.cs" Link="Linked\FfmpegArgs.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\PhotoLocation.cs" Link="Linked\PhotoLocation.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\PdfWriter.cs" Link="Linked\PdfWriter.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\UserAction.cs" Link="Linked\UserAction.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\ActionTemplate.cs" Link="Linked\ActionTemplate.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\PartLog.cs" Link="Linked\PartLog.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\Symbols.cs" Link="Linked\Symbols.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\TagBook.cs" Link="Linked\TagBook.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\RenamePlan.cs" Link="Linked\RenamePlan.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\RenameJournal.cs" Link="Linked\RenameJournal.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\CloudFiles.cs" Link="Linked\CloudFiles.cs" />
   </ItemGroup>
 
   <!-- The language tables are plain dictionaries (Loc.cs itself needs WPF and SettingsStore, so it stays out). -->

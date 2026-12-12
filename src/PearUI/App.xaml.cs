@@ -32,7 +32,6 @@ public partial class App : Application
     private Forms.NotifyIcon _tray;
 
     private readonly List<MenuBarWindow> _menuBars = new();
-    private DockWindow _dock;
     private LauncherWindow _launcher;
     private ControlCenterWindow _controlCenter;
     private SettingsWindow _settings;
@@ -145,6 +144,8 @@ public partial class App : Application
         Guard("language", Loc.Init);
         Guard("theme", ThemeManager.Initialize);
         Guard("efficiency mode", Efficiency.Start);   // before anything reads its polling intervals
+        Guard("virtual desktops", DesktopState.Start);
+        Guard("unfinished files", Actions.FileJob.RemoveLeftovers);
         Guard("window tracker", () => WindowTracker.Instance.Start());
         Guard("app list", () =>
         {
@@ -185,6 +186,7 @@ public partial class App : Application
         // Transparency effects toggled in Windows (or by battery saver): rebuild surfaces in the right mode.
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(CheckGlassMode);
         ApplySettings(true);
+        Guard("tiling", Tiling.Tiler.Start);
         Guard("stage manager", () => { if (SettingsStore.Current.StageManager) StageManager.StageManager.Instance.SetEnabled(true); });
 
         // First start: greet the user once the menu bar and Dock are up.
@@ -195,8 +197,11 @@ public partial class App : Application
             t.Start();
         }
 
+        Guard("interrupted renames", Finder.Renames.Repair);
+        Guard("workspaces", Workspaces.WorkspaceManager.Start);
         Guard("update checks", StartUpdateChecks);
         Guard("memory trimmer", MemoryTrimmer.Start);
+        Guard("live activities", MenuBar.ActivitySources.Start);
 
         // The High priority above is for sign-in only: once everything has loaded, go back to Normal, as Explorer runs.
         var settle = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(30) };
@@ -375,10 +380,10 @@ public partial class App : Application
         if (changed(x => x.MenuBarEnabled) || changed(x => x.MenuBarAllDisplays) || changed(x => x.MenuBarAutoHide)) Guard("menu bar", RebuildMenuBars);
 
         if (changed(x => x.DockEnabled) || changed(x => x.DockIconSize) || changed(x => x.DockMagnification)
-            || changed(x => x.DockMagnifiedSize) || changed(x => x.DockAutoHide) || changed(x => x.DockCornerRadius) || changed(x => x.DockMinimizedWindows))
+            || changed(x => x.DockMagnifiedSize) || changed(x => x.DockAutoHide) || changed(x => x.DockCornerRadius) || changed(x => x.DockMinimizedWindows) || changed(x => x.DockAllDisplays))
             Guard("dock", RebuildDock);
         else
-            Guard("dock items", () => _dock?.RebuildItems()); // pins / running-apps / All Apps item
+            Guard("dock items", DockWindow.RefreshAll); // pins / running-apps / All Apps item
 
         Guard("hotkeys", () =>
         {
@@ -464,11 +469,7 @@ public partial class App : Application
     private void RebuildDock()
     {
         if (DeferWhileGameInFront()) return;
-        _dock?.Close();
-        _dock = null;
-        if (!SettingsStore.Current.DockEnabled) return;
-        _dock = new DockWindow(Forms.Screen.PrimaryScreen);
-        _dock.ShowDock();
+        if (SettingsStore.Current.DockEnabled) DockWindow.OpenAll(); else DockWindow.CloseAll();
     }
 
     private void RegisterLauncherHotkey()
@@ -532,11 +533,11 @@ public partial class App : Application
     {
         center = default;
         iconWidthPx = 0;
-        return _dock != null && _dock.TryGetIconCenter(hwnd, out center, out iconWidthPx);
+        return DockWindow.For(hwnd) is { } dock && dock.TryGetIconCenter(hwnd, out center, out iconWidthPx);
     }
 
-    /// <summary>A Dock window to place other topmost windows just below, so they never cover the Dock. Zero when the Dock is hidden.</summary>
-    public IntPtr DockZAnchor() => _dock?.ZAnchor() ?? IntPtr.Zero;
+    /// <summary>The Dock of a window's monitor, to place other topmost windows just below so they never cover it. Zero when it is hidden.</summary>
+    public IntPtr DockZAnchor(IntPtr hwnd) => DockWindow.For(hwnd)?.ZAnchor() ?? IntPtr.Zero;
 
     public bool ControlCenterOpen => _controlCenter?.IsVisible == true;
 
@@ -634,12 +635,12 @@ public partial class App : Application
     }
 
     public bool IsPinned(RunningApp app) =>
-        app != null && SettingsStore.Current.PinnedApps.Any(p => WindowTracker.Matches(p, app));
+        app != null && Workspaces.DockPins.Current.Any(p => WindowTracker.Matches(p, app));
 
     public void PinApp(RunningApp app)
     {
         if (app == null) return;
-        var pins = SettingsStore.Current.PinnedApps;
+        var pins = Workspaces.DockPins.Current;
         var existing = pins.FirstOrDefault(p => WindowTracker.Matches(p, app));
         if (existing != null) pins.Remove(existing); // toggle
         else
@@ -657,7 +658,7 @@ public partial class App : Application
 
     public void Unpin(PinnedApp pin)
     {
-        SettingsStore.Current.PinnedApps.Remove(pin);
+        Workspaces.DockPins.Current.Remove(pin);
         SettingsStore.Save();
         _settings?.ReloadPins();
     }
@@ -742,6 +743,7 @@ public partial class App : Application
     private void Cleanup()
     {
         try { Core.ClipboardHistory.Instance.SaveNow(); } catch { }
+        try { Workspaces.WorkspaceManager.Stop(); } catch { }   // wallpapers and notifications are yours again
         try { Shell.ShelfWindow.Stop(); } catch { }        // saves shelf.json
         try { Widgets.WidgetHost.Instance.Stop(); } catch { }
         try { Shell.CursorFinder.Instance.Stop(); } catch { }
@@ -751,6 +753,7 @@ public partial class App : Application
         try { Shell.MacContextMenu.Instance.Stop(); } catch { }
         try { TaskbarController.Show(); } catch { }
         try { _hotCorners?.Dispose(); } catch { }
+        try { Tiling.Tiler.Stop(); } catch { }             // remembers where the tiled windows came from
         try { _windowFitter?.Dispose(); } catch { }
         try { _startBlocker?.Dispose(); } catch { } // Windows key opens Start again
         try { _hookInjector?.Dispose(); } catch { } // takes the in-app buttons out of every app
@@ -770,12 +773,14 @@ public partial class App : Application
         {
             foreach (var m in _menuBars) m.Close(); // unregisters the AppBars, releasing reserved screen space
             _menuBars.Clear();
-            _dock?.Close();
+            DockWindow.CloseAll();
             _trafficLights?.Close();
         }
         catch { }
         try { _hotkeys?.Dispose(); } catch { }
         try { WindowTracker.Instance.Dispose(); } catch { }
+        try { Finder.Renames.Stop(); } catch { }   // a moment for files that are being renamed
+        try { Actions.FileJob.StopAll(); } catch { }   // half-made files go, ffmpeg stops
         try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; } } catch { }
     }
 

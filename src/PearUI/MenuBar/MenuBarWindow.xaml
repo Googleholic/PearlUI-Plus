@@ -42,6 +42,7 @@
             <Button x:Name="InputButton" Style="{StaticResource BarButton}" Visibility="Collapsed" Click="Input_Click" ToolTip="Input method">
                 <TextBlock x:Name="InputText" FontSize="12.5" FontWeight="SemiBold" MinWidth="16" TextAlignment="Center" VerticalAlignment="Center"/>
             </Button>
+            <Button x:Name="ActivityButton" Style="{StaticResource BarButton}" Visibility="Collapsed" Click="Activity_Click"/>
             <Button x:Name="MediaButton" Style="{StaticResource BarButton}" Visibility="Collapsed" Click="Media_Click" MaxWidth="220">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="MediaGlyph" Style="{StaticResource Icon}" Text="&#xE768;" FontSize="11" Margin="0,0,6,0"/>

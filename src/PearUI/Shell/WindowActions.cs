@@ -78,13 +78,14 @@ internal static class WindowActions
         if (zoomed) Win32.ShowWindowAsync(h, Win32.SW_RESTORE);
 
         int x = b.Left + (int)((frame.Left - a.Left) * sx), y = b.Top + (int)((frame.Top - a.Top) * sy);
-        MoveTo(h, x, y, (int)((frame.Right - frame.Left) * sx), (int)((frame.Bottom - frame.Top) * sy));
+        MoveTo(h, x, y, (int)((frame.Right - frame.Left) * sx), (int)((frame.Bottom - frame.Top) * sy), keepTiled: true);   // it joins the layout there
         if (zoomed) Win32.ShowWindowAsync(h, 3 /*SW_MAXIMIZE*/);
     }
 
     /// <summary>Moves a window so its visible edges land on the given rectangle (Windows adds invisible borders around windows).</summary>
-    internal static void MoveTo(IntPtr h, int x, int y, int w, int ht)
+    internal static void MoveTo(IntPtr h, int x, int y, int w, int ht, bool keepTiled = false)
     {
+        if (!keepTiled) Tiling.Tiler.Release(h);   // placed by hand: automatic tiling lets go of it
         if (IsZoomed(h)) Win32.ShowWindowAsync(h, Win32.SW_RESTORE);
         System.Threading.Thread.Sleep(30);   // let the restore finish before measuring
         if (!Win32.GetWindowRect(h, out var rect)) return;

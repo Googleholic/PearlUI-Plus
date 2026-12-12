@@ -326,7 +326,7 @@ public static class SystemStatus
     /// Focus: turns Windows' notification banners off (and back on). Windows only reads the setting when its notification
     /// service starts, so the service is restarted for it to take effect at once (otherwise it would apply after the next sign-in).
     /// </summary>
-    public static void SetDoNotDisturb(bool on)
+    public static void SetDoNotDisturb(bool on, bool quitting = false)
     {
         try
         {
@@ -336,7 +336,19 @@ public static class SystemStatus
                 "WindowsNotifications", 0x0002 /*SMTO_ABORTIFHUNG*/, 200, out _);
         }
         catch { }
-        Task.Run(RestartNotificationService);
+        if (quitting) RestartNotificationServiceWithoutUs(); else Task.Run(RestartNotificationService);
+    }
+
+    /// <summary>The same from a process of its own: PearUI ending between the stop and the start would leave the service stopped.</summary>
+    private static void RestartNotificationServiceWithoutUs()
+    {
+        try
+        {
+            using var services = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services");
+            foreach (var name in services?.GetSubKeyNames().Where(n => n.StartsWith("WpnUserService_", StringComparison.OrdinalIgnoreCase)) ?? Enumerable.Empty<string>())
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c sc stop {name} & ping -n 4 127.0.0.1 >nul & sc start {name}") { CreateNoWindow = true, UseShellExecute = false })?.Dispose();
+        }
+        catch { }
     }
 
     private static readonly object NotifyGate = new();

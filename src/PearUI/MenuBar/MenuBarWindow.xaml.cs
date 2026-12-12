@@ -422,6 +422,7 @@ public partial class MenuBarWindow : OverlayWindow
     {
         try
         {
+            FitActivities();
             if (MediaButton.Visibility != Visibility.Visible || ActualWidth <= 0) return;
             MediaText.Visibility = Visibility.Visible;   // measure with the name in place
             var inf = new Size(double.PositiveInfinity, double.PositiveInfinity);

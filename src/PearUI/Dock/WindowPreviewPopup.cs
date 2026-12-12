@@ -24,6 +24,7 @@ internal sealed class WindowPreviewPopup : OverlayWindow
     }
 
     private readonly List<Card> _cards = new();
+    private readonly WrapPanel _row = new() { Margin = new Thickness(8) };   // a second row where a narrow monitor has no room
     public string AppKey { get; }
 
     public WindowPreviewPopup(RunningApp app, string fallbackName) : base(SurfaceKind.Popup, noActivate: true, liquid: true)
@@ -34,9 +35,8 @@ internal sealed class WindowPreviewPopup : OverlayWindow
         SizeToContent = SizeToContent.WidthAndHeight;
         ShowActivated = false;
 
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8) };
-        foreach (var w in app.Windows.Take(8)) row.Children.Add(MakeCard(w, fallbackName));
-        Content = row;
+        foreach (var w in app.Windows.Take(8)) _row.Children.Add(MakeCard(w, fallbackName));
+        Content = _row;
         Closed += (_, _) => ReleaseThumbs();
     }
 
@@ -89,6 +89,7 @@ internal sealed class WindowPreviewPopup : OverlayWindow
         var helper = new System.Windows.Interop.WindowInteropHelper(this);
         helper.EnsureHandle();
         Win32.SetWindowPos(helper.Handle, Win32.HWND_TOPMOST, centerXPx, bottomPx - 1, 1, 1, Win32.SWP_NOACTIVATE); // land on the right monitor (DPI)
+        _row.MaxWidth = screen.Bounds.Width / Win32.GetScaleForScreen(screen) - 40;
         Show();
         UpdateLayout();
 

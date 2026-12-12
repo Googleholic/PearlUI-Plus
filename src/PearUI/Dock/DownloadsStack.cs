@@ -78,6 +78,7 @@ public sealed class DownloadsStack : OverlayWindow
         // Create the window, measure it and put it in its final place while it is still hidden, then show it:
         // showing first makes it appear at some default spot and jump to the Dock.
         var handle = new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle(); // runs OnSourceInitialized (glass, corners)
+        Win32.SetWindowPos(handle, Win32.HWND_TOPMOST, centerX, bottomY - 1, 1, 1, Win32.SWP_NOACTIVATE);   // land on the right monitor (DPI)
         double s = Win32.GetScaleForWindow(handle);
         var content = (FrameworkElement)Content;
         content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

@@ -478,6 +478,8 @@
                         <StackPanel>
                             <CheckBox x:Name="DockEnabled" Content="Show the Dock"/>
                             <Separator/>
+                            <CheckBox x:Name="DockAllDisplays" Content="Show on all displays"/>
+                            <Separator/>
                             <Grid Style="{StaticResource Row}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>

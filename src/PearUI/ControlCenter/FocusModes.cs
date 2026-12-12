@@ -36,7 +36,6 @@ internal static class FocusModes
         }
         WorkspaceLook.Upgrade(S.FocusModes);
         SettingsStore.Save(raiseEvent: false);
-        Shortcuts.Reload();      // Win+Alt+1 and 2 exist now
     }
 
     public static void ShowMenu(int x, int y)

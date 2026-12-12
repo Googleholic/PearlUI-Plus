@@ -15,6 +15,7 @@ public class WorkspaceTests
         public string ActiveFocus { get; set; }
         public bool QuietBeforeFocus { get; set; }
         public Dictionary<string, string> WallpapersBeforeWorkspaces { get; set; } = new();
+        public List<Guid> DesktopsBeforeWorkspaces { get; set; } = new();
     }
 
     private sealed class FakeWindows : IDesktops, IWorkspaceHost
@@ -25,6 +26,11 @@ public class WorkspaceTests
         public Dictionary<IntPtr, Guid> Windows = new();
         public Dictionary<Guid, string> Walls = new();
         public string OneWall = "one.jpg";
+        public string NewWall = "leaves.jpg";                             // what Windows gives a new desktop
+        public string[] Screens = { "left" };
+        public Dictionary<Guid, string[]> Split = new();                  // desktops whose monitors have different pictures
+        public Guid Drawn;                                                // the desktop the monitors still show just after a switch
+        private readonly List<Action> _later = new();
         public bool CanCreate = true, CanSwitch = true, Answers = true;
         public bool WallpaperPerDesktop { get; set; } = true;
         public bool QuietNow;
@@ -33,18 +39,31 @@ public class WorkspaceTests
 
         public Guid Add(string wall = "leaves.jpg") { var id = Guid.NewGuid(); Desktops.Add(id); Walls[id] = wall; return id; }
         /// <summary>The user's own switch, with Task View or Win+Ctrl+arrows.</summary>
-        public void Show(Guid id) { Front = id; Engine.DesktopChanged(); }
+        public void Show(Guid id) { if (Drawn == Guid.Empty) Drawn = Front; Front = id; Engine.DesktopChanged(); }
+        /// <summary>A moment later.</summary>
+        public void Settle() { Drawn = Front; var run = _later.ToList(); _later.Clear(); run.ForEach(a => a()); }
+        public string[] Seen(Guid id) => Split.GetValueOrDefault(id) ?? Screens.Select(_ => Walls[id]).ToArray();
 
         public Guid Current => Front;
         public IReadOnlyList<Guid> All => Desktops;
         public Guid Of(IntPtr w) => Windows.GetValueOrDefault(w);
-        public Guid Create(string name) => CanCreate ? Add() : Guid.Empty;
+        public Guid Create(string name) => CanCreate ? Add(NewWall) : Guid.Empty;
         public void CreateAndGo() => Show(Add());
         public bool Go(Guid id, IntPtr bring) { if (!CanSwitch || !Desktops.Contains(id)) return false; Show(id); return true; }
         public bool MoveWindow(IntPtr w, Guid id) { Windows[w] = id; return true; }
         public void Rename(Guid id, string from, string to) => Renamed.Add(from + ">" + to);
         public string GetWallpaper(Guid id) => !Answers ? null : id == Guid.Empty ? OneWall : Walls[id];
-        public bool SetWallpaper(Guid id, string file) { if (!Answers) return false; WallChanges++; if (id == Guid.Empty) OneWall = file; else Walls[id] = file; return true; }
+        public bool SetWallpaper(Guid id, string file) { if (!Answers) return false; WallChanges++; if (id == Guid.Empty) OneWall = file; else { Walls[id] = file; Split.Remove(id); } return true; }
+        public IReadOnlyList<(string Monitor, string File)> Monitors() => !Answers ? null
+            : Screens.Select((s, i) => (s, WallpaperPerDesktop ? Seen(Drawn == Guid.Empty ? Front : Drawn)[i] : OneWall)).ToList();
+        public bool SetMonitors(IReadOnlyList<(string Monitor, string File)> pictures)
+        {
+            if (!Answers) return false;
+            Split[Front] = pictures.Select(p => p.File).ToArray();
+            Walls[Front] = pictures[0].File;
+            return true;
+        }
+        public void Later(Action run) => _later.Add(run);
 
         public bool Quiet { get => QuietNow; set { QuietNow = value; QuietChanges++; } }
         public bool FileExists(string path) => path != "gone.jpg";
@@ -339,6 +358,211 @@ public class WorkspaceTests
         _editing.Wallpaper = "gone.jpg";
         _e.Edited(_editing, "Editing");
         Assert.Equal("leaves.jpg", _w.Walls[_editing.DesktopId]);
+    }
+
+    private FocusMode On(Guid desktop, string name, string wallpaper)
+    {
+        var m = new FocusMode { Name = name, DesktopId = desktop, Wallpaper = wallpaper, Silence = false };
+        _s.FocusModes.Add(m);
+        return m;
+    }
+
+    private string Note(FocusMode m) => _s.WallpapersBeforeWorkspaces.GetValueOrDefault(m.DesktopId.ToString());
+
+    [Theory]
+    [InlineData("")]               // Windows has no picture on record for the new desktop
+    [InlineData("film.jpg")]       // or gives it that of the desktop it was made from
+    public void From_A_to_a_new_B_never_notes_the_picture_of_A(string newWall)
+    {
+        _client.Wallpaper = "client.jpg";
+        _e.Start();
+        var from = _w.Front;
+        _e.Go(_editing);
+        _w.Settle();
+        _w.NewWall = newWall;
+        _e.Go(_client);
+        _w.Settle();
+        Assert.Equal("leaves.jpg", Note(_client));
+        Assert.Equal("client.jpg", _w.Walls[_client.DesktopId]);
+
+        _w.Show(from);                                  // none
+        _w.Settle();
+        Assert.Equal("leaves.jpg", _w.Walls[from]);
+        _e.SetEnabled(false);
+        Assert.Equal("leaves.jpg", _w.Walls[_editing.DesktopId]);
+        Assert.Equal("leaves.jpg", _w.Walls[_client.DesktopId]);
+        Assert.Empty(_s.WallpapersBeforeWorkspaces);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_restart_between_A_and_B_changes_nothing_about_that(bool crash)
+    {
+        _client.Wallpaper = "client.jpg";
+        _e.Start();
+        var from = _w.Front;
+        _e.Go(_editing);
+        _w.Settle();
+        if (!crash) _e.Stop();
+        var e = NewEngine();
+        e.Start();
+        _w.NewWall = "film.jpg";
+        e.Go(_client);
+        _w.Settle();
+        Assert.Equal("leaves.jpg", Note(_editing));
+        Assert.Equal("leaves.jpg", Note(_client));
+        _w.Show(from);
+        e.Stop();
+        Assert.All(_w.Walls.Values, f => Assert.Equal("leaves.jpg", f));
+    }
+
+    [Fact]
+    public void A_desktop_made_by_hand_from_a_workspace_is_not_fooled_either()
+    {
+        _e.Start();
+        _e.Go(_editing);
+        _w.Settle();
+        var b = _w.Add("film.jpg");                     // made in Task View: it looks like the one in front
+        _w.Show(b);
+        _w.Settle();
+        var m = On(b, "B", "b.jpg");
+        _e.Edited(m, null);
+        Assert.Equal("leaves.jpg", Note(m));
+        _editing.Wallpaper = "other.jpg";               // also when the workspace has another picture by now
+        _e.Edited(_editing, "Editing");
+        var c = _w.Add("film.jpg");
+        m = On(c, "C", "c.jpg");
+        _e.Edited(m, null);
+        Assert.Equal("leaves.jpg", Note(m));
+    }
+
+    [Fact]
+    public void A_desktop_that_always_had_the_picture_a_workspace_uses_gets_it_back()
+    {
+        _w.Walls[_w.Front] = "city.jpg";
+        _e.Start();
+        var a = On(_w.Front, "A", "leaves.jpg");        // the user's own picture on the other desktops
+        _e.Edited(a, null);
+        var b = On(_w.Desktops[4], "B", "b.jpg");
+        _e.Edited(b, null);
+        Assert.Equal("city.jpg", Note(a));
+        Assert.Equal("leaves.jpg", Note(b));
+    }
+
+    [Fact]
+    public void Different_pictures_on_two_monitors_come_back_on_each()
+    {
+        _w.Screens = new[] { "left", "right" };
+        Guid d = _w.Desktops[4], from = _w.Front;
+        _w.Split[d] = new[] { "leaves.jpg", "city.jpg" };
+        _e.Start();
+        var m = On(d, "B", "b.jpg");
+        _e.Edited(m, null);
+        Assert.Equal(0, _w.WallChanges);                // only one of the two can be read from here: not touched
+        _w.Show(d);
+        Assert.Equal(0, _w.WallChanges);                // the monitors still show the desktop we came from
+        Assert.Null(Note(m));
+        _w.Settle();
+        Assert.Equal("left|leaves.jpg\nright|city.jpg", Note(m));
+        Assert.Equal(new[] { "b.jpg", "b.jpg" }, _w.Seen(d));
+
+        _e.Stop();
+        Assert.Equal(new[] { "leaves.jpg", "city.jpg" }, _w.Seen(d));
+        Assert.Empty(_s.WallpapersBeforeWorkspaces);
+
+        var e = NewEngine();                            // and from another desktop, in two steps
+        e.Start();
+        Assert.Equal(new[] { "b.jpg", "b.jpg" }, _w.Seen(d));
+        _w.Show(from);
+        _w.Settle();
+        e.Stop();
+        Assert.Equal(new[] { "leaves.jpg", "leaves.jpg" }, _w.Seen(d));
+        Assert.NotNull(Note(m));                        // not finished, not forgotten
+        m.Wallpaper = null;
+        NewEngine().Start();
+        _w.Show(d);
+        Assert.NotNull(Note(m));
+        _w.Settle();
+        Assert.Equal(new[] { "leaves.jpg", "city.jpg" }, _w.Seen(d));
+        Assert.Empty(_s.WallpapersBeforeWorkspaces);
+    }
+
+    [Fact]
+    public void A_picture_chosen_while_a_monitor_waits_for_its_own_stays()
+    {
+        _w.Screens = new[] { "left", "right" };
+        Guid d = _w.Front;
+        _w.Split[d] = new[] { "leaves.jpg", "city.jpg" };
+        _e.Start();
+        var m = On(d, "A", "a.jpg");
+        _e.Edited(m, null);
+        _w.Show(_w.Desktops[0]);
+        _w.Settle();
+        m.Wallpaper = null;
+        _e.Edited(m, "A");
+        _w.SetWallpaper(d, "mine.jpg");
+        _w.Show(d);
+        _w.Settle();
+        Assert.Equal(new[] { "mine.jpg", "mine.jpg" }, _w.Seen(d));
+        Assert.Empty(_s.WallpapersBeforeWorkspaces);
+    }
+
+    [Fact]
+    public void From_A_to_B_with_two_monitors_each_desktop_keeps_its_own_pair()
+    {
+        _w.Screens = new[] { "left", "right" };
+        Guid d1 = _w.Desktops[0], d2 = _w.Desktops[1];
+        _w.Split[d1] = new[] { "1l.jpg", "1r.jpg" };
+        _w.Split[d2] = new[] { "leaves.jpg", "2r.jpg" };
+        _e.Start();
+        var a = On(d1, "A", "a.jpg");
+        var b = On(d2, "B", "b.jpg");
+        _e.Go(a);
+        _w.Settle();
+        _e.Go(b);
+        _e.Sync();                                       // too early: the monitors still show A
+        Assert.Null(Note(b));
+        _w.Settle();
+        Assert.Equal("left|1l.jpg\nright|1r.jpg", Note(a));
+        Assert.Equal("left|leaves.jpg\nright|2r.jpg", Note(b));
+    }
+
+    [Fact]
+    public void Without_a_picture_per_desktop_A_to_B_keeps_the_one_from_before()
+    {
+        _w.CanCreate = false;
+        _w.WallpaperPerDesktop = false;
+        _client.Wallpaper = "client.jpg";
+        _e.Start();
+        var from = _w.Front;
+        _e.Go(_editing);
+        _e.Go(_client);
+        Assert.Equal("client.jpg", _w.OneWall);
+        Assert.Equal("one.jpg", _s.WallpapersBeforeWorkspaces[""]);
+        _w.Show(from);
+        Assert.Equal("one.jpg", _w.OneWall);
+    }
+
+    [Fact]
+    public void The_rest_of_PearUI_hears_when_workspaces_come_into_use_and_stop()
+    {
+        _e.Start();
+        Assert.False(_e.InUse);
+        int told = _w.Changes;
+        _w.CanSwitch = false;                           // the desktop is made, but Windows would not go there
+        _e.Go(_editing);
+        Assert.True(_e.InUse);
+        Assert.True(_w.Changes > told);
+        told = _w.Changes;
+        _e.SetEnabled(false);
+        Assert.False(_e.InUse);
+        Assert.True(_w.Changes > told);
+        _e.SetEnabled(true);
+        told = _w.Changes;
+        _e.Remove(_editing);
+        Assert.False(_e.InUse);
+        Assert.True(_w.Changes > told);
     }
 
     // ---------------------------------------------------------------- windows, and changes to the workspaces

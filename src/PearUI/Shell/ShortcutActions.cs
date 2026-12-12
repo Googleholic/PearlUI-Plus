@@ -19,7 +19,7 @@ public sealed class ShortcutAction
 
 public static class ShortcutActions
 {
-    private const string GroupPearUI = "PearUI", GroupWindows = "Windows", GroupSystem = "System", GroupLaunch = "Launch";
+    private const string GroupPearUI = "PearUI", GroupWindows = "Windows", GroupSystem = "System", GroupLaunch = "Launch", GroupTiling = "Tiling";
 
     private static ShortcutAction A(string id, string group, string title, Action run, ArgKind arg = ArgKind.None) =>
         new() { Id = id, Group = group, Title = title, Arg = arg, Run = _ => run() };
@@ -66,6 +66,22 @@ public static class ShortcutActions
         A("win-close", GroupWindows, "Close window", WindowActions.Close),
         A("win-display", GroupWindows, "Move window to the next display", WindowActions.NextDisplay),
         A("desktop", GroupWindows, "Show the desktop", () => Key(Win32.VK_LWIN, (byte)'D')),
+
+        // Automatic tiling
+        A("tiling", GroupTiling, "Turn tiling on or off (this desktop and display)", Tiling.Tiler.Toggle),
+        A("tiling-layout", GroupTiling, "Next tiling layout", Tiling.Tiler.NextStyle),
+        A("tile-left", GroupTiling, "Go to the window on the left", () => Tiling.Tiler.Focus(Tiling.TileSide.Left)),
+        A("tile-right", GroupTiling, "Go to the window on the right", () => Tiling.Tiler.Focus(Tiling.TileSide.Right)),
+        A("tile-up", GroupTiling, "Go to the window above", () => Tiling.Tiler.Focus(Tiling.TileSide.Up)),
+        A("tile-down", GroupTiling, "Go to the window below", () => Tiling.Tiler.Focus(Tiling.TileSide.Down)),
+        A("tile-swap-left", GroupTiling, "Swap with the window on the left", () => Tiling.Tiler.Swap(Tiling.TileSide.Left)),
+        A("tile-swap-right", GroupTiling, "Swap with the window on the right", () => Tiling.Tiler.Swap(Tiling.TileSide.Right)),
+        A("tile-swap-up", GroupTiling, "Swap with the window above", () => Tiling.Tiler.Swap(Tiling.TileSide.Up)),
+        A("tile-swap-down", GroupTiling, "Swap with the window below", () => Tiling.Tiler.Swap(Tiling.TileSide.Down)),
+        A("tile-main", GroupTiling, "Make this the main window", Tiling.Tiler.MakeMain),
+        A("tile-grow", GroupTiling, "Make the tile larger", () => Tiling.Tiler.Grow(1)),
+        A("tile-shrink", GroupTiling, "Make the tile smaller", () => Tiling.Tiler.Grow(-1)),
+        A("tile-float", GroupTiling, "Float this window, or tile it again", Tiling.Tiler.ToggleFloat),
 
         // System
         A("lock", GroupSystem, "Lock the screen", Core.Launch.Lock),
@@ -131,7 +147,7 @@ public static class ShortcutActions
         }
 
         // Changing or moving to a desktop is obvious on screen (Windows shows nothing for it either): no popup.
-        bool silent = action.Id == "copytext" /* the popup would be in the picture */ || action.Id.StartsWith("desktop-") || action.Id.StartsWith("movedesktop-") || action.Id.Contains("workspace");
+        bool silent = action.Id == "copytext" /* the popup would be in the picture */ || action.Id.StartsWith("desktop-") || action.Id.StartsWith("movedesktop-") || action.Id.Contains("workspace") || action.Id.StartsWith("tile-");
         if (!silent) ShortcutToast.Show(b.Keys, action.Arg == ArgKind.None || string.IsNullOrWhiteSpace(b.Arg) ? action.Title : action.Title + ": " + b.Arg);
         try { action.Run(b.Arg ?? ""); } catch { }
     }

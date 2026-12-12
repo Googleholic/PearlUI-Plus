@@ -185,6 +185,7 @@ public partial class App : Application
         // Transparency effects toggled in Windows (or by battery saver): rebuild surfaces in the right mode.
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(CheckGlassMode);
         ApplySettings(true);
+        Guard("tiling", Tiling.Tiler.Start);
         Guard("stage manager", () => { if (SettingsStore.Current.StageManager) StageManager.StageManager.Instance.SetEnabled(true); });
 
         // First start: greet the user once the menu bar and Dock are up.
@@ -750,6 +751,7 @@ public partial class App : Application
         try { Shell.MacContextMenu.Instance.Stop(); } catch { }
         try { TaskbarController.Show(); } catch { }
         try { _hotCorners?.Dispose(); } catch { }
+        try { Tiling.Tiler.Stop(); } catch { }             // remembers where the tiled windows came from
         try { _windowFitter?.Dispose(); } catch { }
         try { _startBlocker?.Dispose(); } catch { } // Windows key opens Start again
         try { _hookInjector?.Dispose(); } catch { } // takes the in-app buttons out of every app

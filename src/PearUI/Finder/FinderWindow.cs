@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Globalization;
@@ -20,23 +19,8 @@ using PearUI.Themes;
 namespace PearUI.Finder;
 
 /// <summary>One file, folder or drive in the Finder window.</summary>
-internal sealed class FinderItem : INotifyPropertyChanged
+internal sealed partial class FinderItem : INotifyPropertyChanged
 {
-    // Thumbnails are made on a few STA threads (the shell's thumbnail handlers want one), in the order the items were drawn: what is on screen first.
-    private static readonly System.Collections.Concurrent.BlockingCollection<Action> ThumbQueue = new();
-    private static int _thumbWorkers;
-
-    private static void EnsureThumbWorkers()
-    {
-        if (Interlocked.Exchange(ref _thumbWorkers, 1) == 1) return;
-        for (int i = 0; i < 3; i++)
-        {
-            var t = new Thread(() => { foreach (var job in ThumbQueue.GetConsumingEnumerable()) try { job(); } catch { } }) { IsBackground = true, Name = "PearUI.Finder.Thumbs" + i };
-            t.SetApartmentState(ApartmentState.STA);
-            t.Start();
-        }
-    }
-
     public string Name { get; init; } = "";
     public string Path { get; init; } = "";
     public bool IsDir { get; init; }
@@ -65,36 +49,6 @@ internal sealed class FinderItem : INotifyPropertyChanged
     public Visibility FolderVisibility => IsDir && !IsDrive ? Visibility.Visible : Visibility.Collapsed;
     public Visibility DriveVisibility => IsDrive ? Visibility.Visible : Visibility.Collapsed;
 
-    private ImageSource _icon;
-    private bool _requested;
-
-    /// <summary>The icon is asked for when the item is first drawn, so only what is on screen is loaded.</summary>
-    public ImageSource Icon
-    {
-        get
-        {
-            if (!_requested && !IsDir && !IsDrive) { _requested = true; LoadIcon(); }
-            return _icon;
-        }
-    }
-
-    private void LoadIcon()
-    {
-        EnsureThumbWorkers();
-        string path = Path;
-        var ui = System.Windows.Application.Current.Dispatcher;
-        ThumbQueue.Add(() =>
-        {
-            ImageSource img = null;
-            // A picture of what is inside (photos, videos, PDFs, documents…) when Windows can make one, otherwise the file's icon.
-            try { img = ShellIcons.GetPreview(path, 192); } catch { }
-            if (img == null) try { img = ShellIcons.Get(path, 64); } catch { }
-            if (img == null) return;
-            if (img.CanFreeze && !img.IsFrozen) img.Freeze();
-            ui.BeginInvoke(() => { _icon = img; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Icon))); });
-        });
-    }
-
     public event PropertyChangedEventHandler PropertyChanged;
 }
 
@@ -121,7 +75,7 @@ internal sealed partial class FinderWindow : Window
         }
         Win32.ActivateWindow(_instance.Handle);
         _instance.Activate();
-        _instance._list.Focus();
+        _instance.FocusFiles();
     }
 
     /// <summary>Opens a folder in Finder, or in File Explorer when Settings → General says Win+E is File Explorer's.</summary>
@@ -147,17 +101,21 @@ internal sealed partial class FinderWindow : Window
             case "open": f.OpenSelected(); break;
             case "info": f.GetInfo(); break;
             case "compress": f.CompressSelected(); break;
-            case "close": f.Close(); break;
+            case "newtab": f.OpenTab(f.NewTabPath, true); break;
+            case "close": f.CloseTab(f._tab); break;
+            case "undo": f.Undo(); break;
             case "copy": f.CopySelected(); break;
             case "copypath": f.CopyAsPath(); break;
             case "paste": f.Paste(); break;
-            case "selectall": f._list.Focus(); f._list.SelectAll(); break;
+            case "selectall": f.FilesList.Focus(); f.FilesList.SelectAll(); break;
             case "rename": f.RenameSelected(); break;
             case "trash": if (f.InTrash) f.DeleteNowSelected(); else f.TrashSelected(); break;
             case "find": f._search.Focus(); f._search.SelectAll(); break;
             case "quicklook": f.QuickLookSelected(); break;
-            case "icons": f.SetViewMode(true); break;
-            case "list": f.SetViewMode(false); break;
+            case "icons": f.ChooseView(View.Icons); break;
+            case "list": f.ChooseView(View.List); break;
+            case "columns": f.ChooseView(View.Columns); break;
+            case "preview": f.TogglePreview(); break;
             case "hidden": f._showHidden = !f._showHidden; f.Reload(); break;
             case "refresh": f.Reload(); break;
             case "back": f.GoBack(); break;
@@ -219,7 +177,7 @@ internal sealed partial class FinderWindow : Window
                 ShowActivated = true;
                 Win32.ActivateWindow(h);
                 Activate();
-                _list.Focus();
+                FocusFiles();
             });
         };
         wait.Start();
@@ -237,9 +195,9 @@ internal sealed partial class FinderWindow : Window
     /// <summary>The "folder" that lists the Recycle Bin (Finder's own view of it, in place of the one Windows shows).</summary>
     internal const string TrashPath = "::trash";
 
-    private readonly ObservableCollection<FinderItem> _items = new();
+    private readonly BulkItems _items = new();
     private ListCollectionView _view;
-    private readonly ListBox _list = new();
+    private readonly FinderList _list = new();
     private readonly TextBox _search = new();
     private readonly StackPanel _sidebar = new();
     private readonly StackPanel _pathBar = new() { Orientation = Orientation.Horizontal };
@@ -267,7 +225,7 @@ internal sealed partial class FinderWindow : Window
     private readonly bool _rightToLeft = Loc.Current == "he";
 
     private bool InTrash => _path == TrashPath;
-    private bool IsVirtual => _path == ThisPc || _path == TrashPath;   // not a real folder: no new folders, no paste, no watching
+    private bool IsVirtual => IsSpecial(_path);   // not a real folder: no new folders, no paste, no watching
 
     private static bool Dark => ThemeManager.IsDark;
     private IntPtr Handle => new WindowInteropHelper(this).Handle;
@@ -342,7 +300,7 @@ internal sealed partial class FinderWindow : Window
         // found again after switching to another app.
         string explorer = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         SourceInitialized += (_, _) => { ApplyLook(); _registered = Handle; WindowTracker.Instance.RegisterOwnWindow(_registered, explorer); };
-        Loaded += (_, _) => _list.Focus();
+        Loaded += (_, _) => FocusFiles();
         PreviewKeyDown += OnKey;
         Activated += (_, _) => WindowTracker.Instance.NotifyOwnActivated(Handle);   // the menu bar follows: "Finder" and its menus
         // The first Activated comes before the window has registered itself (see SourceInitialized): say it again once it is drawn.
@@ -373,6 +331,7 @@ internal sealed partial class FinderWindow : Window
             SettingsStore.Changed -= OnLookChanged;
             _reloadTimer.Stop();
             StopWatching();
+            CloseColumns(0);
             _instance = null;
         };
         ThemeManager.ThemeChanged += OnLookChanged;
@@ -483,6 +442,8 @@ internal sealed partial class FinderWindow : Window
         }
         catch { }
         Row("Recycle Bin", TrashPath, "");
+        AddSidebarTags();
+        WireSidebar();
         UpdateSidebarSelection();
     }
 
@@ -512,6 +473,7 @@ internal sealed partial class FinderWindow : Window
             {
                 if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
                 await FileOps.RecycleAsync(files);
+                AfterTrash(files);
                 Reload();
             };
         }
@@ -547,12 +509,10 @@ internal sealed partial class FinderWindow : Window
         main.Children.Add(top);
 
         BuildHeader();
-        Grid.SetRow(_header, 1);
-        main.Children.Add(_header);
-
         ConfigureList();
-        Grid.SetRow(_list, 2);
-        main.Children.Add(_list);
+        var body = BuildBody();
+        Grid.SetRow(body, 2);
+        main.Children.Add(body);
 
         var bottom = new Grid { Margin = new Thickness(12, 0, 12, 0) };
         if (_rightToLeft) bottom.FlowDirection = FlowDirection.RightToLeft;
@@ -588,8 +548,8 @@ internal sealed partial class FinderWindow : Window
         _titleText.Margin = new Thickness(6, 0, 6, 0);
 
         var views = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-        _iconsBtn = ToolButton("", "as Icons (Ctrl+1)", () => SetViewMode(true));
-        _listBtn = ToolButton("", "as List (Ctrl+2)", () => SetViewMode(false));
+        _iconsBtn = ToolButton("", "as Icons (Ctrl+1)", () => ChooseView(View.Icons));
+        _listBtn = ToolButton("", "as List (Ctrl+2)", () => ChooseView(View.List));
         var sortBtn = ToolButton("", "Sort By", null);
         sortBtn.MouseLeftButtonUp += (_, _) => ShowMenu(sortBtn, BuildSortMenu());
         var emptyText = new TextBlock { Text = Loc.T("Empty"), FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
@@ -601,8 +561,8 @@ internal sealed partial class FinderWindow : Window
         _emptyBtn.MouseLeftButtonUp += (_, _) => EmptyBin();
         views.Children.Add(_emptyBtn);
         _capsules.Add(_emptyBtn);
-        views.Children.Add(Capsule(_iconsBtn, _listBtn));
-        views.Children.Add(Capsule(sortBtn));
+        views.Children.Add(Capsule(_iconsBtn, _listBtn, ColumnsButton()));
+        views.Children.Add(Capsule(sortBtn, PreviewButton()));
         Grid.SetColumn(views, 2);
 
         _search.Height = 30;
@@ -612,7 +572,7 @@ internal sealed partial class FinderWindow : Window
         _search.BorderThickness = new Thickness(0);
         _search.Background = Brushes.Transparent;
         _search.ToolTip = "Search (Ctrl+F)";
-        _search.TextChanged += (_, _) => { _view?.Refresh(); UpdateCount(); };
+        _search.TextChanged += (_, _) => { if (_columns) FilterColumn(); else _view?.Refresh(); UpdateCount(); };
         var placeholder = new TextBlock { Text = "Search", FontSize = 12, Opacity = 0.5, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = searchInset };
         _search.TextChanged += (_, _) => placeholder.Visibility = string.IsNullOrEmpty(_search.Text) ? Visibility.Visible : Visibility.Collapsed;
         var searchGrid = new Grid();
@@ -688,7 +648,7 @@ internal sealed partial class FinderWindow : Window
 
     private static string Slot(int size, int glyph) =>
         $"<Grid Width='{size + 8}' Height='{size + 8}' FlowDirection='LeftToRight'>" +
-        $"<Image Source='{{Binding Icon}}' Width='{size}' Height='{size}' Stretch='Uniform' Visibility='{{Binding FileIconVisibility}}' RenderOptions.BitmapScalingMode='HighQuality'/>" +
+        $"<Image Source='{{Binding {(size > 32 ? "Icon" : "SmallIcon")}}}' Width='{size}' Height='{size}' Stretch='Uniform' Visibility='{{Binding FileIconVisibility}}' RenderOptions.BitmapScalingMode='HighQuality'/>" +
         FolderArt(size) +
         $"<TextBlock Text='&#xEDA2;' FontFamily='{{DynamicResource Font.Icons}}' FontSize='{glyph}' Foreground='{{DynamicResource Brush.Accent}}' HorizontalAlignment='Center' VerticalAlignment='Center' Visibility='{{Binding DriveVisibility}}'/>" +
         "</Grid>";
@@ -698,7 +658,8 @@ internal sealed partial class FinderWindow : Window
         // Files and folders: the icon with its name under it.
         "<StackPanel Width='98' Visibility='{Binding NonDriveVisibility}'>" +
         Slot(56, 44).Replace("<Grid ", "<Grid HorizontalAlignment='Center' ") +
-        "<TextBlock Text='{Binding Name}' TextAlignment='Center' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' MaxHeight='34' FontSize='12' Margin='2,4,2,2'/>" +
+        "<DockPanel HorizontalAlignment='Center' Margin='2,4,2,2'><Image Source='{Binding TagDots}' Height='10' Margin='0,4,3,0' VerticalAlignment='Top'/>" +
+        "<TextBlock Text='{Binding Name}' TextAlignment='Center' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' MaxHeight='34' FontSize='12'/></DockPanel>" +
         "</StackPanel>" +
         // A drive (in This PC): a wide card, as in Windows, that is just its name, a bar of how full it is, and "x free of y".
         "<Border Width='236' Padding='14,10,14,12' CornerRadius='9' Background='#14808080' Visibility='{Binding DriveVisibility}'><StackPanel>" +
@@ -712,9 +673,10 @@ internal sealed partial class FinderWindow : Window
     private static DataTemplate RowTemplate() => (DataTemplate)XamlReader.Parse(
         $"<DataTemplate {Xmlns}><Grid Height='28' Background='Transparent'>" +
         "<Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='168'/><ColumnDefinition Width='84'/><ColumnDefinition Width='150'/></Grid.ColumnDefinitions>" +
-        "<Grid Margin='4,0,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
+        "<Grid Margin='4,0,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
         Slot(18, 16) +
-        "<TextBlock Grid.Column='1' Text='{Binding Name}' Margin='6,0,8,0' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/></Grid>" +
+        "<TextBlock Grid.Column='1' Text='{Binding Name}' Margin='6,0,8,0' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>" +
+        "<Image Grid.Column='2' Source='{Binding TagDots}' Height='10' Margin='0,0,12,0' VerticalAlignment='Center'/></Grid>" +
         "<TextBlock Grid.Column='1' Text='{Binding DateText}' Opacity='0.65' FontSize='12' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>" +
         "<TextBlock Grid.Column='2' Text='{Binding SizeText}' Opacity='0.65' FontSize='12' VerticalAlignment='Center' HorizontalAlignment='Right' Margin='0,0,14,0'/>" +
         "<TextBlock Grid.Column='3' Text='{Binding Kind}' Opacity='0.65' FontSize='12' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>" +
@@ -766,13 +728,10 @@ internal sealed partial class FinderWindow : Window
                 ? ((e.KeyStates & DragDropKeyStates.ShiftKey) != 0 ? DragDropEffects.Move : DragDropEffects.Copy) : DragDropEffects.None;
             e.Handled = true;
         };
-        _list.Drop += async (_, e) =>
+        _list.Drop += (_, e) =>
         {
             if (IsVirtual || e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
-            string target = _path;
-            if (files.All(f => string.Equals(Path.GetDirectoryName(f), target.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return;   // dropped back where it came from
-            if ((e.KeyStates & DragDropKeyStates.ShiftKey) != 0) await FileOps.MoveAsync(files, target); else await FileOps.CopyAsync(files, target);
-            Reload();
+            DropInto(e, _path);
         };
     }
 
@@ -781,11 +740,9 @@ internal sealed partial class FinderWindow : Window
         _icons = icons;
         _list.FlowDirection = _rightToLeft && icons ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         _list.ItemTemplate = icons ? IconTemplate() : RowTemplate();
-        _list.ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(icons ? typeof(WrapPanel) : typeof(VirtualizingStackPanel)));
+        _list.ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(icons ? typeof(TilePanel) : typeof(VirtualizingStackPanel)));
         _header.Visibility = icons ? Visibility.Collapsed : Visibility.Visible;
-        if (_iconsBtn != null) _iconsBtn.Background = icons ? InkBrush(0.16) : Brushes.Transparent;
-        if (_listBtn != null) _listBtn.Background = icons ? Brushes.Transparent : InkBrush(0.16);
-        if (_iconsBtn != null) { _iconsBtn.Tag = "nodrag"; }
+        PaintViewButtons();
     }
 
     private static DependencyObject Ancestor<T>(object o) where T : DependencyObject
@@ -797,13 +754,13 @@ internal sealed partial class FinderWindow : Window
     private static ListBoxItem ContainerFrom(object source) => Ancestor<ListBoxItem>(source) as ListBoxItem;
     private static FinderItem ItemFrom(object source) => ContainerFrom(source)?.DataContext as FinderItem;
 
-    private IEnumerable<FinderItem> Selected => _list.SelectedItems.Cast<FinderItem>().ToList();
+    private IEnumerable<FinderItem> Selected => FilesList.SelectedItems.Cast<FinderItem>().ToList();
 
     // ---------------------------------------------------------------- showing a folder
     private void NavigateTo(string path, bool remember = true)
     {
         if (path == null) return;
-        if (path != ThisPc && path != TrashPath && !Directory.Exists(path))
+        if (!IsSpecial(path) && !Directory.Exists(path))
         {
             // A file: open it; anything else that is not there: say so quietly and stay.
             if (File.Exists(path)) Launch.Open(path);
@@ -817,13 +774,25 @@ internal sealed partial class FinderWindow : Window
         }
         _path = path;
         _search.Text = "";
-        Watch(path);
-        Reload();
-        string name = path == ThisPc ? "This PC" : path == TrashPath ? "Recycle Bin" : (Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } n ? n : path.TrimEnd('\\'));
-        _titleText.Text = Loc.T(name);
+        ShowView(ViewFor(path));   // the view this folder was last seen in
+        if (!_columns)
+        {
+            Watch(path);
+            Reload();
+        }
+        ShowPlace();
+    }
+
+    /// <summary>The window's title and everything else that says where it is.</summary>
+    private void ShowPlace()
+    {
+        string name = PlaceName(_path);
+        _titleText.Text = name;
         Title = name;
+        if (_tabs.Count > 1) BuildTabs();
         UpdateSidebarSelection();
         BuildPathBar();
+        (_pathBar.Parent as ScrollViewer)?.ScrollToRightEnd();   // a long path: its end is what matters
         UpdateNavButtons();
         if (_emptyBtn != null) _emptyBtn.Visibility = InTrash ? Visibility.Visible : Visibility.Collapsed;
         UpdateHeader();
@@ -833,6 +802,7 @@ internal sealed partial class FinderWindow : Window
     private void GoForward() { if (_at < _history.Count - 1) { _at++; NavigateTo(_history[_at], false); } }
     private void GoUp()
     {
+        if (_columns && ColumnLeft()) return;
         if (IsVirtual) return;
         var parent = Directory.GetParent(_path.TrimEnd('\\'));
         NavigateTo(parent?.FullName ?? ThisPc);
@@ -847,6 +817,7 @@ internal sealed partial class FinderWindow : Window
     /// <summary>Reads the folder on a worker thread and shows it; the selection is kept for the items that are still there.</summary>
     private async void Reload()
     {
+        if (_columns) { foreach (var c in _cols.ToList()) ReadColumn(c); return; }
         int id = ++_loadId;
         string path = _path;
         bool hidden = _showHidden;
@@ -856,26 +827,25 @@ internal sealed partial class FinderWindow : Window
         catch { list = new List<FinderItem>(); }
         if (id != _loadId || _instance != this) return;   // another folder was asked for meanwhile
 
-        _items.Clear();
-        foreach (var it in list) _items.Add(it);
-        // A very big folder is only practical as rows: the icon view draws every item.
-        if (_icons && list.Count > 2500) SetViewMode(false);
+        bool changed = false;
+        Quietly(() => changed = _items.Refill(list));
+        if (_shownPath != path) { _shownPath = path; ScrollOf(_list)?.ScrollToTop(); }   // another folder starts at its beginning
         if (_selectAfter != null)
         {
             var made = _items.FirstOrDefault(i => string.Equals(i.Path, _selectAfter, StringComparison.OrdinalIgnoreCase));
             _selectAfter = null;
-            if (made != null) { _list.SelectedItems.Clear(); _list.SelectedItems.Add(made); _list.ScrollIntoView(made); }
+            if (made != null) { _list.SelectedItems.Clear(); _list.SelectedItems.Add(made); _list.ScrollIntoView(made); if (IsActive && !_search.IsKeyboardFocused) FocusFiles(); }
         }
-        else if (keep.Count > 0)
-            foreach (var it in _items) if (keep.Contains(it.Path)) _list.SelectedItems.Add(it);
+        else if (keep.Count > 0 && changed) _list.Select(_items.Where(it => keep.Contains(it.Path)));
+        UpdatePreview();
         UpdateCount();
     }
 
     private static List<FinderItem> Read(string dir, bool hidden)
     {
         var result = new List<FinderItem>();
-        var culture = CultureInfo.CurrentCulture;
         if (dir == TrashPath) return ReadTrash();
+        if (FinderTags.TagOf(dir) is var tag and >= 0) return ReadTagged(tag);
         if (dir == ThisPc)
         {
             foreach (var d in DriveInfo.GetDrives())
@@ -903,20 +873,25 @@ internal sealed partial class FinderWindow : Window
                 var a = fi.Attributes;
                 // Like Finder, files whose name starts with a dot are hidden too (the Hidden attribute alone misses them on Windows).
                 if (!hidden && ((a & (FileAttributes.Hidden | FileAttributes.System)) != 0 || fi.Name.StartsWith('.'))) continue;
-                bool isDir = (a & FileAttributes.Directory) != 0;
-                long size = isDir ? 0 : ((FileInfo)fi).Length;
-                string ext = isDir ? "" : fi.Extension;
-                result.Add(new FinderItem
-                {
-                    Name = fi.Name, Path = fi.FullName, IsDir = isDir, Size = size, Modified = fi.LastWriteTime,
-                    Kind = isDir ? Loc.T("Folder") : (string.IsNullOrEmpty(ext) ? Loc.T("Document") : Loc.F("{0} File", ext.TrimStart('.').ToUpperInvariant())),
-                    DateText = fi.LastWriteTime.ToString("g", culture),
-                    SizeText = isDir ? "--" : Bytes(size),
-                });
+                result.Add(ItemOf(fi));
             }
             catch { }
         }
         return result;
+    }
+
+    private static FinderItem ItemOf(FileSystemInfo fi)
+    {
+        bool isDir = (fi.Attributes & FileAttributes.Directory) != 0;
+        long size = isDir ? 0 : ((FileInfo)fi).Length;
+        string ext = isDir ? "" : fi.Extension;
+        return new FinderItem
+        {
+            Name = fi.Name, Path = fi.FullName, IsDir = isDir, Size = size, Modified = fi.LastWriteTime,
+            Kind = isDir ? Loc.T("Folder") : (string.IsNullOrEmpty(ext) ? Loc.T("Document") : Loc.F("{0} File", ext.TrimStart('.').ToUpperInvariant())),
+            DateText = fi.LastWriteTime.ToString("g", CultureInfo.CurrentCulture),
+            SizeText = isDir ? "--" : Bytes(size),
+        };
     }
 
     /// <summary>
@@ -978,7 +953,7 @@ internal sealed partial class FinderWindow : Window
         return u == 0 ? $"{b} bytes" : (v >= 100 ? $"{v:0}" : $"{v:0.#}") + " " + units[u];   // no break between the number and its unit
     }
 
-    private static string Bytes(long b)
+    internal static string Bytes(long b)
     {
         string[] units = { "bytes", "KB", "MB", "GB", "TB" };
         double v = b; int u = 0;
@@ -994,7 +969,7 @@ internal sealed partial class FinderWindow : Window
 
     private void UpdateCount()
     {
-        int shown = _view?.Count ?? 0;
+        int shown = ShownView?.Count ?? 0;
         _countText.Text = shown == 1 ? Loc.T("1 item") : Loc.F("{0} items", shown);
     }
 
@@ -1020,13 +995,17 @@ internal sealed partial class FinderWindow : Window
         }
     }
 
-    private void ApplySort() { if (_view != null) _view.CustomSort = new ItemComparer { Key = _sortKey, Asc = _sortAsc }; }
+    private void ApplySort()
+    {
+        foreach (var view in _cols.Select(c => c.View).Prepend(_view))
+            if (view != null) view.CustomSort = new ItemComparer { Key = _sortKey, Asc = _sortAsc };
+    }
 
     // ---------------------------------------------------------------- watching the folder
     private void Watch(string path)
     {
         StopWatching();
-        if (path == ThisPc || path == TrashPath) return;
+        if (IsSpecial(path)) return;
         try
         {
             _watcher = new FileSystemWatcher(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size };
@@ -1066,6 +1045,7 @@ internal sealed partial class FinderWindow : Window
         }
         if (_path == ThisPc) { Crumb("This PC", ThisPc, ""); return; }
         if (_path == TrashPath) { Crumb("Recycle Bin", TrashPath, ""); return; }
+        if (FinderTags.TagOf(_path) >= 0) { Crumb(PlaceName(_path), _path, "\uE8EC"); return; }
 
         string root = Path.GetPathRoot(_path) ?? "";
         string rootLabel = root.TrimEnd('\\');
@@ -1111,6 +1091,7 @@ internal sealed partial class FinderWindow : Window
         var paths = Selected.Where(i => !i.IsDrive).Select(i => i.Path).ToList();
         if (paths.Count == 0) return;
         await FileOps.RecycleAsync(paths);
+        AfterTrash(paths);
         Reload();
     }
 
@@ -1177,6 +1158,7 @@ internal sealed partial class FinderWindow : Window
         string scratch = Path.Combine(parent, ".extracting-" + Guid.NewGuid().ToString("N")[..8]);
         _countText.Text = Loc.F("Extracting “{0}”…", Path.GetFileName(archive));
         string error = null, result = null;
+        var activity = Activities.Start(Loc.F("Extracting “{0}”", Path.GetFileName(archive)), "\uE7B8");
         try
         {
             result = await Task.Run(() =>
@@ -1211,6 +1193,7 @@ internal sealed partial class FinderWindow : Window
         }
         catch (Exception ex) { error = ex.Message; }
         try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); } catch { }
+        if (error != null) activity.Fail(error); else activity.Done();
         if (error != null) MessageBox.Show(this, error, "Finder");
         else if (result != null && string.Equals(Path.GetDirectoryName(result), _path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) _selectAfter = result;
         Reload();
@@ -1221,9 +1204,11 @@ internal sealed partial class FinderWindow : Window
     {
         var items = Selected.Where(i => !i.IsDrive).ToList();
         if (items.Count == 0 || IsVirtual) return;
-        string zip = UniquePath(_path, items.Count == 1 ? items[0].Name : "Archive", ".zip");
+        string zip = UniquePath(SelectionFolder, items.Count == 1 ? items[0].Name : "Archive", ".zip");
         _countText.Text = Loc.F("Compressing “{0}”…", Path.GetFileName(zip));
         string error = null;
+        var activity = Activities.Start(Loc.F("Compressing “{0}”", Path.GetFileName(zip)), "\uE7B8");
+        int packed = 0;
         try
         {
             await Task.Run(() =>
@@ -1232,12 +1217,14 @@ internal sealed partial class FinderWindow : Window
                 using var archive = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Create);
                 foreach (var it in items)
                 {
+                    activity.Report(items.Count > 1 ? (double)packed++ / items.Count : null);
                     if (it.IsDir) AddFolder(archive, it.Path, it.Name);
                     else System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(archive, it.Path, it.Name, System.IO.Compression.CompressionLevel.Optimal);
                 }
             });
         }
         catch (Exception ex) { error = ex.Message; try { File.Delete(zip); } catch { } }
+        if (error != null) activity.Fail(error); else activity.Done();
         if (error != null) MessageBox.Show(this, error, "Finder"); else _selectAfter = zip;
         Reload();
     }
@@ -1262,6 +1249,7 @@ internal sealed partial class FinderWindow : Window
         var items = Selected.Where(i => i.MetaPath != null && !string.IsNullOrEmpty(i.OriginalPath)).ToList();
         if (items.Count == 0) return;
         string error = null;
+        var back = new List<(string From, string To)>();
         await Task.Run(() =>
         {
             foreach (var it in items)
@@ -1274,11 +1262,13 @@ internal sealed partial class FinderWindow : Window
                     if (File.Exists(target) || Directory.Exists(target))
                         target = it.IsDir ? UniquePath(folder, Path.GetFileName(target)) : UniquePath(folder, Path.GetFileNameWithoutExtension(target), Path.GetExtension(target));
                     if (it.IsDir) Directory.Move(it.Path, target); else File.Move(it.Path, target);
+                    back.Add((it.OriginalPath, target));
                     File.Delete(it.MetaPath);
                 }
                 catch (Exception ex) { error = ex.Message; }
             }
         });
+        AfterPutBack(back);
         if (error != null) MessageBox.Show(this, error, "Finder");
         Reload();
     }
@@ -1314,13 +1304,15 @@ internal sealed partial class FinderWindow : Window
         if (MessageBox.Show(this, Loc.T("Delete everything in the Recycle Bin permanently? This can't be undone."), "Finder", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         // No Windows confirmation and no progress box: the question has been asked.
         await Task.Run(() => Win32.SHEmptyRecycleBin(IntPtr.Zero, null, 0x7));
+        if (FinderTags.Book.EmptyBin()) FinderTags.Save();
         Reload();
     }
 
     private void RenameSelected()
     {
-        var it = Selected.FirstOrDefault();
-        if (it != null && !it.IsDrive) Rename(it.Path);
+        var sel = Selected.ToList();
+        if (sel.Count > 1) BatchRename();
+        else if (sel.Count == 1 && !sel[0].IsDrive && !InTrash) Rename(sel[0].Path);
     }
 
     private void Rename(string path)
@@ -1333,6 +1325,7 @@ internal sealed partial class FinderWindow : Window
         {
             string target = Path.Combine(Path.GetDirectoryName(path.TrimEnd('\\')) ?? "", name);
             if (dir) Directory.Move(path, target); else File.Move(path, target);
+            Renamed(new() { (path.TrimEnd('\\'), target) });
             _selectAfter = target;
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Finder"); }
@@ -1448,10 +1441,11 @@ internal sealed partial class FinderWindow : Window
             menu.Items.Add(Item("Paste", Paste, "Ctrl+V", real && SafeHasFiles()));
             menu.Items.Add(new Separator());
             var view = new MenuItem { Header = "View" };
-            view.Items.Add(new MenuItem { Header = "as Icons", IsChecked = _icons, InputGestureText = "Ctrl+1" });
-            view.Items.Add(new MenuItem { Header = "as List", IsChecked = !_icons, InputGestureText = "Ctrl+2" });
-            ((MenuItem)view.Items[0]).Click += (_, _) => SetViewMode(true);
-            ((MenuItem)view.Items[1]).Click += (_, _) => SetViewMode(false);
+            view.Items.Add(Choice("as Icons", () => ChooseView(View.Icons), "Ctrl+1", CurrentView == View.Icons));
+            view.Items.Add(Choice("as List", () => ChooseView(View.List), "Ctrl+2", CurrentView == View.List));
+            view.Items.Add(Choice("as Columns", () => ChooseView(View.Columns), "Ctrl+3", _columns));
+            view.Items.Add(new Separator());
+            view.Items.Add(Choice("Show Preview", TogglePreview, "Ctrl+Shift+P", _columns ? SettingsStore.Current.FinderColumnPreview : SettingsStore.Current.FinderPreview));
             view.Items.Add(new Separator());
             var hid = new MenuItem { Header = "Show Hidden Files", IsChecked = _showHidden, InputGestureText = "Ctrl+Shift+." };
             hid.Click += (_, _) => { _showHidden = !_showHidden; Reload(); };
@@ -1464,7 +1458,7 @@ internal sealed partial class FinderWindow : Window
             menu.Items.Add(Item("Refresh", Reload, "F5"));
             if (real) menu.Items.Add(Item("Get Info", GetInfo));
         }
-        return menu;
+        return MoreMenu(menu, sel);
     }
 
     private static bool SafeHasFiles() { try { return Clipboard.ContainsFileDropList(); } catch { return false; } }
@@ -1516,23 +1510,24 @@ internal sealed partial class FinderWindow : Window
         bool ctrl = (mods & ModifierKeys.Control) != 0, shift = (mods & ModifierKeys.Shift) != 0, alt = (mods & ModifierKeys.Alt) != 0;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
 
+        if (MoreKeys(key, ctrl, shift, alt)) { e.Handled = true; return; }
         if (ctrl && key == Key.F) { _search.Focus(); _search.SelectAll(); e.Handled = true; return; }
         if (_search.IsKeyboardFocused)
         {
-            if (key == Key.Escape) { _search.Text = ""; _list.Focus(); e.Handled = true; }
-            else if (key is Key.Down or Key.Enter) { _list.Focus(); if (_list.SelectedItem == null && _view.Count > 0) _list.SelectedIndex = 0; e.Handled = true; }
+            if (key == Key.Escape) { _search.Text = ""; FocusFiles(); e.Handled = true; }
+            else if (key is Key.Down or Key.Enter) { if (FilesList.SelectedItem == null && FilesList.Items.Count > 0) FilesList.SelectedIndex = 0; FocusFiles(); e.Handled = true; }
             return;
         }
 
         if (alt && key == Key.Left) { GoBack(); e.Handled = true; }
         else if (alt && key == Key.Right) { GoForward(); e.Handled = true; }
         else if ((alt && key == Key.Up) || key == Key.Back || (ctrl && key == Key.Up)) { GoUp(); e.Handled = true; }
-        else if (ctrl && key == Key.D1) { SetViewMode(true); e.Handled = true; }
-        else if (ctrl && key == Key.D2) { SetViewMode(false); e.Handled = true; }
+        else if (ctrl && key == Key.D1) { ChooseView(View.Icons); e.Handled = true; }
+        else if (ctrl && key == Key.D2) { ChooseView(View.List); e.Handled = true; }
         else if (ctrl && shift && key == Key.OemPeriod) { _showHidden = !_showHidden; Reload(); e.Handled = true; }
         else if (ctrl && shift && key == Key.N) { NewFolder(); e.Handled = true; }
         else if (ctrl && key == Key.W) { Close(); e.Handled = true; }
-        else if (ctrl && key == Key.A) { _list.SelectAll(); e.Handled = true; }
+        else if (ctrl && key == Key.A) { FilesList.SelectAll(); e.Handled = true; }
         else if (ctrl && key == Key.C) { CopySelected(); e.Handled = true; }
         else if (ctrl && key == Key.V) { Paste(); e.Handled = true; }
         else if (key == Key.Enter) { OpenSelected(); e.Handled = true; }
@@ -1540,11 +1535,11 @@ internal sealed partial class FinderWindow : Window
         else if (key == Key.F2) { RenameSelected(); e.Handled = true; }
         else if (key == Key.F5) { Reload(); e.Handled = true; }
         else if (key == Key.Delete) { if (InTrash) DeleteNowSelected(); else TrashSelected(); e.Handled = true; }
-        else if (key == Key.Escape) { if (_list.SelectedItems.Count > 0) _list.SelectedItems.Clear(); else Hide(); e.Handled = true; }
+        else if (key == Key.Escape) { if (FilesList.SelectedItems.Count > 0) FilesList.UnselectAll(); else Hide(); e.Handled = true; }
     }
 
     // ---------------------------------------------------------------- the look
-    private void OnLookChanged() => Dispatcher.BeginInvoke(() => { ApplyLook(); BuildSidebarRows(); BuildPathBar(); });
+    private void OnLookChanged() => Dispatcher.BeginInvoke(() => { ApplyLook(); BuildSidebarRows(); BuildPathBar(); BuildTabs(); });
 
     private void ApplyLook()
     {
@@ -1588,7 +1583,7 @@ internal sealed partial class FinderWindow : Window
         Foreground = TextBrush;
         _search.Foreground = TextBrush;
         _search.CaretBrush = TextBrush;
-        if (_iconsBtn != null) { _iconsBtn.Background = _icons ? InkBrush(0.16) : Brushes.Transparent; _listBtn.Background = _icons ? Brushes.Transparent : InkBrush(0.16); }
+        PaintViewButtons();
         PaintGlass();
     }
 }

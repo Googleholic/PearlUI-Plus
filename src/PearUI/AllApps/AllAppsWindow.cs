@@ -680,10 +680,10 @@ public sealed partial class AllAppsWindow : OverlayWindow
         Add("Open", () => LaunchApp(app));
         string adminExe = Launch.AdminExe(app.ExePath, app.Aumid);
         if (adminExe != null) Add("Run as Administrator", () => { CloseGrid(animated: true); Launch.RunAsAdmin(adminExe); });
-        bool pinned = SettingsStore.Current.PinnedApps.Any(p => p.Target.Equals(app.Target, StringComparison.OrdinalIgnoreCase));
+        bool pinned = Workspaces.DockPins.Current.Any(p => p.Target.Equals(app.Target, StringComparison.OrdinalIgnoreCase));
         Add(pinned ? "Remove from Dock" : "Keep in Dock", () =>
         {
-            var pins = SettingsStore.Current.PinnedApps;
+            var pins = Workspaces.DockPins.Current;
             var existing = pins.FirstOrDefault(p => p.Target.Equals(app.Target, StringComparison.OrdinalIgnoreCase));
             if (existing != null) pins.Remove(existing);
             else pins.Add(new PinnedApp { Name = app.Name, Target = app.Target, ExePath = app.ExePath });

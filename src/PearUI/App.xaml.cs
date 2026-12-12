@@ -144,6 +144,7 @@ public partial class App : Application
         Guard("language", Loc.Init);
         Guard("theme", ThemeManager.Initialize);
         Guard("efficiency mode", Efficiency.Start);   // before anything reads its polling intervals
+        Guard("virtual desktops", DesktopState.Start);
         Guard("window tracker", () => WindowTracker.Instance.Start());
         Guard("app list", () =>
         {
@@ -194,6 +195,7 @@ public partial class App : Application
             t.Start();
         }
 
+        Guard("workspaces", Workspaces.WorkspaceManager.Start);
         Guard("update checks", StartUpdateChecks);
         Guard("memory trimmer", MemoryTrimmer.Start);
 
@@ -629,12 +631,12 @@ public partial class App : Application
     }
 
     public bool IsPinned(RunningApp app) =>
-        app != null && SettingsStore.Current.PinnedApps.Any(p => WindowTracker.Matches(p, app));
+        app != null && Workspaces.DockPins.Current.Any(p => WindowTracker.Matches(p, app));
 
     public void PinApp(RunningApp app)
     {
         if (app == null) return;
-        var pins = SettingsStore.Current.PinnedApps;
+        var pins = Workspaces.DockPins.Current;
         var existing = pins.FirstOrDefault(p => WindowTracker.Matches(p, app));
         if (existing != null) pins.Remove(existing); // toggle
         else
@@ -652,7 +654,7 @@ public partial class App : Application
 
     public void Unpin(PinnedApp pin)
     {
-        SettingsStore.Current.PinnedApps.Remove(pin);
+        Workspaces.DockPins.Current.Remove(pin);
         SettingsStore.Save();
         _settings?.ReloadPins();
     }
@@ -737,6 +739,7 @@ public partial class App : Application
     private void Cleanup()
     {
         try { Core.ClipboardHistory.Instance.SaveNow(); } catch { }
+        try { Workspaces.WorkspaceManager.Stop(); } catch { }   // wallpapers and notifications are yours again
         try { Shell.ShelfWindow.Stop(); } catch { }        // saves shelf.json
         try { Widgets.WidgetHost.Instance.Stop(); } catch { }
         try { Shell.CursorFinder.Instance.Stop(); } catch { }

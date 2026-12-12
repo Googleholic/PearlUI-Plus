@@ -6,19 +6,10 @@ using PearUI.Core;
 using PearUI.Launcher;
 using PearUI.Native;
 using PearUI.Shell;
+using PearUI.Workspaces;
 using Side = System.Windows.Controls.Dock;
 
 namespace PearUI.ControlCenter;
-
-/// <summary>A way of working: what to silence and which apps to have open.</summary>
-public class FocusMode
-{
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Name { get; set; } = "";
-    public bool Silence { get; set; } = true;
-    /// <summary>Apps to open, as in the Dock (<see cref="AppEntry.Target"/>).</summary>
-    public List<string> Apps { get; set; } = new();
-}
 
 /// <summary>The Focus tile's menu: Do Not Disturb, and the modes the user made.</summary>
 internal static class FocusModes
@@ -26,20 +17,13 @@ internal static class FocusModes
     private static AppSettings S => SettingsStore.Current;
 
     /// <summary>The mode that is on. One that silences ends when notifications are turned back on, wherever that was done.</summary>
-    public static FocusMode Active
-    {
-        get
-        {
-            var m = S.FocusModes?.FirstOrDefault(x => x.Id == S.ActiveFocus);
-            return m != null && (!m.Silence || SystemStatus.GetDoNotDisturb()) ? m : null;
-        }
-    }
+    public static FocusMode Active => WorkspaceManager.Engine.Active;
 
     public static bool IsOn => Active != null || SystemStatus.GetDoNotDisturb();
     public static string Label => Active?.Name ?? (SystemStatus.GetDoNotDisturb() ? Loc.T("Do Not Disturb") : Loc.T("Off"));
 
     /// <summary>Two to start with; once, so deleting them is for good.</summary>
-    private static void Seed()
+    internal static void Seed()
     {
         if (S.FocusModesSeeded || AppCatalog.Instance.Apps.Count == 0) return;
         S.FocusModesSeeded = true;
@@ -50,122 +34,119 @@ internal static class FocusModes
             S.FocusModes.Add(new FocusMode { Name = "Editing", Apps = editor == null ? new() : new() { editor.Target } });
             S.FocusModes.Add(new FocusMode { Name = "Client Work", Silence = false });
         }
+        WorkspaceLook.Upgrade(S.FocusModes);
         SettingsStore.Save(raiseEvent: false);
+        Shortcuts.Reload();      // Win+Alt+1 and 2 exist now
     }
 
     public static void ShowMenu(int x, int y)
     {
         Seed();
         var active = Active;
+        var here = WorkspaceManager.Here ?? active;
         bool quiet = SystemStatus.GetDoNotDisturb();
         var list = new List<GlassMenu.Entry>
         {
-            new("Do Not Disturb", Icons: "", Checked: quiet && active == null, Action: () =>
-            {
-                if (active != null) { Off(); SystemStatus.SetDoNotDisturb(true); }
-                else SystemStatus.SetDoNotDisturb(!quiet);
-            }),
+            new("Do Not Disturb", Icons: "", Checked: quiet && active == null, Action: () => WorkspaceManager.SetQuiet(active != null || !quiet)),
             null,
         };
         foreach (var mode in S.FocusModes ?? new())
-            list.Add(new(mode.Name, Checked: mode == active, Gesture: Describe(mode), Action: () => { if (mode == active) Off(); else On(mode); }));
+            list.Add(new(mode.Name, Checked: mode == here, Icons: mode.Glyph, Action: () => WorkspaceManager.Toggle(mode)));
         if (S.FocusModes?.Count > 0)
         {
             list.Add(null);
-            list.Add(new("Edit Focus", Sub: () => S.FocusModes.Select(m => new GlassMenu.Entry(m.Name, Action: () => FocusEditor.Edit(m))).ToList()));
+            list.Add(new("Edit", Sub: () => S.FocusModes.Select(m => new GlassMenu.Entry(m.Name, Action: () => FocusEditor.Edit(m))).ToList()));
         }
-        list.Add(new("New Focus…", Action: () => FocusEditor.Edit(null)));
+        list.Add(new("New Workspace…", Action: () => FocusEditor.Edit(null)));
         new GlassMenu(list).ShowAt(x, y);
-    }
-
-    private static string Describe(FocusMode m)
-    {
-        if (m.Apps.Count == 0) return m.Silence ? null : "Set Up…";
-        return m.Apps.Count == 1 ? AppCatalog.Instance.Apps.FirstOrDefault(a => a.Target == m.Apps[0])?.Name ?? "1 app" : m.Apps.Count + " apps";
-    }
-
-    public static void On(FocusMode mode)
-    {
-        if (!mode.Silence && mode.Apps.Count == 0) { FocusEditor.Edit(mode); return; }   // it would do nothing yet
-        bool quiet = SystemStatus.GetDoNotDisturb();
-        if (Active == null) S.QuietBeforeFocus = quiet;
-        if (mode.Silence && !quiet) SystemStatus.SetDoNotDisturb(true);
-        else if (!mode.Silence && quiet && !S.QuietBeforeFocus) SystemStatus.SetDoNotDisturb(false);   // from a mode that silenced
-        S.ActiveFocus = mode.Id;
-        SettingsStore.Save(raiseEvent: false);
-
-        foreach (string target in mode.Apps)
-        {
-            var app = AppCatalog.Instance.Apps.FirstOrDefault(a => a.Target == target);
-            var pin = new PinnedApp { Name = app?.Name ?? "", Target = target, ExePath = app?.ExePath };
-            if (!WindowTracker.Instance.Apps.Any(r => WindowTracker.Matches(pin, r))) Launch.Open(target);
-        }
-        ShortcutToast.Show(Loc.T("Focus"), mode.Name);
-    }
-
-    /// <summary>Ends the mode. The apps stay open; notifications go back to what they were.</summary>
-    public static void Off()
-    {
-        var mode = Active;
-        S.ActiveFocus = null;
-        SettingsStore.Save(raiseEvent: false);
-        if (mode is { Silence: true } && !S.QuietBeforeFocus) SystemStatus.SetDoNotDisturb(false);
     }
 }
 
-/// <summary>A small glass window to make or change a focus mode.</summary>
+/// <summary>A small glass window to make or change a focus mode, which is also a workspace.</summary>
 internal sealed class FocusEditor : OverlayWindow
 {
     private static FocusEditor _open;
 
     private readonly FocusMode _mode;
     private readonly bool _new;
-    private readonly List<string> _apps;
+    private readonly List<string> _apps, _always;
     private readonly TextBox _name, _find;
-    private readonly CheckBox _silence;
-    private readonly StackPanel _chosen = new(), _found = new();
+    private readonly CheckBox _silence, _pins;
+    private readonly StackPanel _chosen = new(), _found = new(), _desktopOnly = new();
+    private readonly ComboBox _desktop;
+    private readonly ContentControl _plate = new() { Focusable = false, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 10, 0) };
+    private readonly Border _picture = new() { Width = 64, Height = 28, CornerRadius = new CornerRadius(7), Cursor = Cursors.Hand }, _clearPicture;
+    private string _glyph, _color, _wallpaper;
 
     /// <param name="mode">null: a new one.</param>
-    public static void Edit(FocusMode mode)
+    /// <param name="desktop">For a new one: the desktop that becomes it, and its name.</param>
+    public static void Edit(FocusMode mode, Guid desktop = default, string name = null)
     {
         _open?.Close();
-        var w = _open = new FocusEditor(mode);
+        var w = _open = new FocusEditor(mode, desktop, name);
         var b = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
         w.WindowStartupLocation = WindowStartupLocation.Manual;
         w.Show();
         w.UpdateLayout();
         double s = w.DpiScale;
-        Win32.SetWindowPos(w.Handle, Win32.HWND_TOPMOST, b.Left + (b.Width - (int)(w.ActualWidth * s)) / 2, b.Top + (int)(b.Height * 0.2), 0, 0, Win32.SWP_NOSIZE);
+        Win32.SetWindowPos(w.Handle, Win32.HWND_TOPMOST, b.Left + (b.Width - (int)(w.ActualWidth * s)) / 2, b.Top + (int)(b.Height * 0.15), 0, 0, Win32.SWP_NOSIZE);
         w.Activate();
         Win32.ActivateWindow(w.Handle);
         (w._new ? w._name : w._find).Focus();
     }
 
-    private FocusEditor(FocusMode mode) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
+    private FocusEditor(FocusMode mode, Guid desktop, string name) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
     {
         _new = mode == null;
-        _mode = mode ?? new FocusMode();
+        _mode = mode ?? new FocusMode { Name = name ?? "", DesktopId = desktop, Silence = false };
         _apps = _mode.Apps.ToList();
-        Title = "PearUI Focus";
-        Width = 380;
+        _always = _mode.Always.ToList();
+        var look = WorkspaceLook.For(_mode.Name, WorkspaceManager.All.Count);
+        _glyph = _mode.Glyph ?? look.Glyph;
+        _color = _mode.Color ?? look.Color;
+        _wallpaper = _mode.Wallpaper;
+        bool workspaces = SettingsStore.Current.WorkspacesEnabled;
+        Title = "PearUI Workspace";
+        Width = 400;
         SizeToContent = SizeToContent.Height;
         FallbackCornerRadius = 22;
 
         var panel = new StackPanel { Margin = new Thickness(20, 18, 20, 18) };
-        panel.Children.Add(new TextBlock { Text = Loc.T(_new ? "New Focus" : "Edit Focus"), FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12) });
-        _name = Field(panel, "Name", _mode.Name);
 
-        _silence = new CheckBox { IsChecked = _mode.Silence };
-        if (Application.Current.TryFindResource("Switch") is Style sw) _silence.Style = sw;
-        var silenceLine = new DockPanel { Margin = new Thickness(2, 14, 2, 14) };
-        DockPanel.SetDock(_silence, Side.Right);
-        silenceLine.Children.Add(_silence);
-        silenceLine.Children.Add(new TextBlock { Text = Loc.T("Silence notifications"), VerticalAlignment = VerticalAlignment.Center });
-        panel.Children.Add(silenceLine);
+        // The icon, which opens the choice of icons, and the name.
+        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        DockPanel.SetDock(_plate, Side.Left);
+        top.Children.Add(_plate);
+        var nameHost = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        _name = Field(nameHost, "Name", _mode.Name);
+        top.Children.Add(nameHost);
+        panel.Children.Add(top);
+        var looks = LookPicker();
+        looks.Visibility = Visibility.Collapsed;
+        panel.Children.Add(looks);
+        _plate.ToolTip = Loc.T("Icon and colour");
+        _plate.MouseLeftButtonUp += (_, _) => looks.Visibility = looks.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+        ShowLook();
 
-        panel.Children.Add(new TextBlock { Text = Loc.T("Open these apps"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Opacity = 0.6, Margin = new Thickness(2, 0, 0, 6) });
-        panel.Children.Add(new ScrollViewer { Content = _chosen, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        _find = Field(panel, "Add an app", "");
+        _desktop = DesktopBox();
+        if (workspaces) panel.Children.Add(Setting("Desktop", _desktop));
+
+        _picture.MouseLeftButtonUp += (_, _) => ChoosePicture();
+        _clearPicture = WorkspaceUi.Mark("", Loc.T("The desktop's own wallpaper"), () => { _wallpaper = null; ShowPicture(); });
+        var picture = new StackPanel { Orientation = Orientation.Horizontal };
+        picture.Children.Add(_clearPicture);
+        picture.Children.Add(_picture);
+        _desktopOnly.Children.Add(Setting("Wallpaper", picture));
+        _pins = Switch(_mode.OwnPins);
+        _desktopOnly.Children.Add(Setting("Its own apps in the Dock", _pins));
+        if (workspaces) panel.Children.Add(_desktopOnly);
+        ShowPicture();
+
+        _silence = Switch(_mode.Silence);
+        panel.Children.Add(Setting("Silence notifications", _silence));
+
+        panel.Children.Add(new ScrollViewer { Content = _chosen, MaxHeight = 240, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 8, 0, 2) });
+        _find = Field(panel, "Add an app to open", "");
         panel.Children.Add(_found);
         _find.TextChanged += (_, _) => ShowFound();
 
@@ -180,14 +161,16 @@ internal sealed class FocusEditor : OverlayWindow
         }
         B("Save", "AccentButton", Side.Right, Save);
         B("Cancel", "FlatButton", Side.Right, Close);
-        if (!_new) B("Delete", "FlatButton", Side.Left, Delete);
+        if (!_new) B("Delete", "FlatButton", Side.Left, Delete).ToolTip = Loc.T("Its desktop and windows stay");
         B("Add Open Apps", "FlatButton", Side.Left, AddOpenApps).ToolTip = Loc.T("Adds every app that has a window open now");
         panel.Children.Add(buttons);
         Content = panel;
-        ShowChosen();
+        _desktop.SelectionChanged += (_, _) => ShowDesktopOnly();
+        ShowDesktopOnly();
 
         PreviewKeyDown += (_, e) =>
         {
+            if (_desktop.IsDropDownOpen) return;
             if (e.Key == Key.Escape) { e.Handled = true; Close(); }
             else if (e.Key == Key.Enter)
             {
@@ -197,6 +180,96 @@ internal sealed class FocusEditor : OverlayWindow
             }
         };
         Closed += (_, _) => { if (_open == this) _open = null; };
+    }
+
+    // ---------------------------------------------------------------- the settings above the apps
+    private static FrameworkElement Setting(string text, FrameworkElement control)
+    {
+        control.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(control, Side.Right);
+        var line = new DockPanel { Height = 38, Margin = new Thickness(2, 0, 2, 0) };
+        line.Children.Add(control);
+        line.Children.Add(new TextBlock { Text = Loc.T(text), VerticalAlignment = VerticalAlignment.Center });
+        return line;
+    }
+
+    private static CheckBox Switch(bool on)
+    {
+        var box = new CheckBox { IsChecked = on };
+        if (Application.Current.TryFindResource("Switch") is Style style) box.Style = style;
+        return box;
+    }
+
+    /// <summary>Own = false: no desktop of its own, only a focus mode.</summary>
+    private sealed record DesktopChoice(string Name, Guid Id, bool Own) { public override string ToString() => Name; }
+
+    private ComboBox DesktopBox()
+    {
+        var choices = new List<DesktopChoice>();
+        bool has = DesktopState.All.Contains(_mode.DesktopId);
+        if (!has) choices.Add(new(Loc.T("A new one"), Guid.Empty, true));
+        foreach (Guid id in DesktopState.All)
+            if (WorkspaceManager.Engine.OwnerOf(id) is var owner && (owner == null || owner == _mode)) choices.Add(new(WindowsDesktops.NameOf(id), id, true));
+        choices.Add(new(Loc.T("Whichever I am on"), Guid.Empty, false));
+        return new ComboBox
+        {
+            Style = (Style)Application.Current.FindResource("MacCombo"), MinWidth = 170, ItemsSource = choices,
+            SelectedItem = !_mode.OwnDesktop ? choices[^1] : choices.First(c => has ? c.Id == _mode.DesktopId : c.Own),
+        };
+    }
+
+    private bool OwnDesktop => _desktop.SelectedItem is DesktopChoice { Own: true };
+
+    private void ShowDesktopOnly()
+    {
+        _desktopOnly.Visibility = OwnDesktop ? Visibility.Visible : Visibility.Collapsed;
+        ShowChosen();
+    }
+
+    private void ShowLook() => _plate.Content = WorkspaceUi.Plate(_glyph, _color, 38);
+
+    private FrameworkElement LookPicker()
+    {
+        var all = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var glyphs = new System.Windows.Controls.Primitives.UniformGrid { Columns = 8 };
+        foreach (string g in WorkspaceLook.Glyphs)
+        {
+            var cell = new Border { Child = new GlassIcon { Text = g, Size = 19 }, Width = 36, Height = 36, CornerRadius = new CornerRadius(10), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            cell.MouseEnter += (_, _) => cell.SetResourceReference(Border.BackgroundProperty, "Brush.Hover");
+            cell.MouseLeave += (_, _) => cell.Background = Brushes.Transparent;
+            cell.MouseLeftButtonUp += (_, _) => { _glyph = g; ShowLook(); };
+            glyphs.Children.Add(cell);
+        }
+        var colors = new System.Windows.Controls.Primitives.UniformGrid { Columns = WorkspaceLook.Colors.Length, Margin = new Thickness(0, 6, 0, 0) };
+        foreach (string c in WorkspaceLook.Colors)
+        {
+            var dot = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = WorkspaceUi.Paint(c), Cursor = Cursors.Hand };
+            dot.MouseLeftButtonUp += (_, _) => { _color = c; ShowLook(); };
+            colors.Children.Add(dot);
+        }
+        all.Children.Add(glyphs);
+        all.Children.Add(colors);
+        return all;
+    }
+
+    private void ChoosePicture()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = Loc.T("Choose a wallpaper"), Filter = Loc.T("Pictures") + "|*.jpg;*.jpeg;*.png;*.bmp", CheckFileExists = true };
+        if (dlg.ShowDialog(this) != true) return;
+        _wallpaper = dlg.FileName;
+        ShowPicture();
+    }
+
+    private async void ShowPicture()
+    {
+        string file = _wallpaper;
+        _clearPicture.Visibility = file == null ? Visibility.Collapsed : Visibility.Visible;
+        _picture.ToolTip = file;
+        _picture.Child = file != null ? null : new TextBlock { Text = Loc.T("Choose…"), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        _picture.SetResourceReference(Border.BackgroundProperty, "Brush.Field");
+        if (file == null) return;
+        var image = await Task.Run(() => DesktopWallpaper.LoadFile(file, 160));     // a 4K picture takes a moment to read
+        if (image != null && file == _wallpaper) _picture.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
     }
 
     private static TextBox Field(Panel panel, string hint, string text)
@@ -217,33 +290,47 @@ internal sealed class FocusEditor : OverlayWindow
         return box;
     }
 
-    /// <summary>A row with an app's icon and name, and a symbol at the end. A click anywhere on it does the one thing it is for.</summary>
-    private static Border AppRow(string target, string glyph, Action click)
+    // ---------------------------------------------------------------- the apps
+    /// <summary>A row with an app's icon and name, and what can be done with it at the end.</summary>
+    private static Border AppRow(string target, Action click, params UIElement[] marks)
     {
         var app = AppCatalog.Instance.Apps.FirstOrDefault(a => a.Target == target);
         var icon = new Image { Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0) };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         ShellIcons.LoadInto(icon, app?.IconSource ?? target, 64);
-        var mark = new TextBlock { Text = glyph, FontSize = 11, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center };
-        mark.SetResourceReference(TextBlock.FontFamilyProperty, "Font.Icons");
-        DockPanel.SetDock(mark, Side.Right);
+        var end = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var m in marks) end.Children.Add(m);
+        DockPanel.SetDock(end, Side.Right);
         DockPanel.SetDock(icon, Side.Left);
         var line = new DockPanel();
-        line.Children.Add(mark);
+        line.Children.Add(end);
         line.Children.Add(icon);
         line.Children.Add(new TextBlock { Text = app?.Name ?? target, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-        var row = new Border { Child = line, Padding = new Thickness(8, 5, 10, 5), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        var row = new Border { Child = line, Padding = new Thickness(8, 3, 4, 3), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent };
         row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "Brush.Hover");
         row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
-        row.MouseLeftButtonUp += (_, _) => click();
+        if (click != null)
+        {
+            row.Cursor = Cursors.Hand;
+            row.MouseLeftButtonUp += (_, _) => click();
+        }
         return row;
     }
 
     private void ShowChosen()
     {
         _chosen.Children.Clear();
-        foreach (string target in _apps)
-            _chosen.Children.Add(AppRow(target, "", () => { _apps.Remove(target); ShowChosen(); }));
+        bool own = OwnDesktop && SettingsStore.Current.WorkspacesEnabled;
+        foreach (string target in (own ? _apps.Union(_always) : _apps).ToList())
+        {
+            bool opens = _apps.Contains(target), stays = _always.Contains(target);
+            void Flip(List<string> list) { if (!list.Remove(target)) list.Add(target); ShowChosen(); }
+            var remove = WorkspaceUi.Mark("", Loc.T("Remove"), () => { _apps.Remove(target); if (own) _always.Remove(target); ShowChosen(); });
+            _chosen.Children.Add(!own ? AppRow(target, null, remove) : AppRow(target, null,
+                WorkspaceUi.Mark("", Loc.T(opens ? "Opens with the workspace" : "Open with the workspace"), () => Flip(_apps), opens ? 1 : 0.3),
+                WorkspaceUi.Mark(stays ? "" : "", Loc.T(stays ? "Its new windows always open here" : "Always open its windows here"), () => Flip(_always), stays ? 1 : 0.3),
+                remove));
+        }
     }
 
     private IEnumerable<AppEntry> Matches()
@@ -256,7 +343,7 @@ internal sealed class FocusEditor : OverlayWindow
     private void ShowFound()
     {
         _found.Children.Clear();
-        foreach (var app in Matches()) _found.Children.Add(AppRow(app.Target, "", () => Add(app.Target)));
+        foreach (var app in Matches()) _found.Children.Add(AppRow(app.Target, () => Add(app.Target), WorkspaceUi.Mark("", null, () => Add(app.Target))));
     }
 
     private void Add(string target)
@@ -270,31 +357,40 @@ internal sealed class FocusEditor : OverlayWindow
     private void AddOpenApps()
     {
         foreach (var run in WindowTracker.Instance.Apps)
-        {
-            var app = (run.Aumid == null ? null : AppCatalog.Instance.FindByAumid(run.Aumid)) ?? (run.ExePath == null ? null : AppCatalog.Instance.FindByExe(run.ExePath));
-            if (app != null && !_apps.Contains(app.Target)) _apps.Add(app.Target);
-        }
+            if (WorkspaceManager.TargetOf(run) is { } target && !_apps.Contains(target)) _apps.Add(target);
         ShowChosen();
     }
 
     private void Save()
     {
-        string name = _name.Text.Trim();
+        string name = _name.Text.Trim(), old = _new ? null : _mode.Name;
         if (name.Length == 0) { _name.Focus(); return; }
+        // An app always opens in one workspace: the last one that asks for it.
+        foreach (var other in WorkspaceManager.All) if (other != _mode) other.Always.RemoveAll(_always.Contains);
         _mode.Name = name;
         _mode.Silence = _silence.IsChecked == true;
         _mode.Apps = _apps;
-        var all = SettingsStore.Current.FocusModes ??= new();
-        if (!all.Contains(_mode)) all.Add(_mode);
-        SettingsStore.Save(raiseEvent: false);
+        _mode.Always = _always;
+        _mode.Glyph = _glyph;
+        _mode.Color = _color;
+        _mode.Wallpaper = _wallpaper;
+        if (SettingsStore.Current.WorkspacesEnabled && _desktop.SelectedItem is DesktopChoice desktop)
+        {
+            _mode.OwnDesktop = desktop.Own;
+            if (desktop.Own) _mode.DesktopId = desktop.Id;
+            _mode.OwnPins = _pins.IsChecked == true;
+            // Starts as a copy of the Dock, to take things out of and add to.
+            if (_mode.OwnPins && _mode.Pins.Count == 0)
+                _mode.Pins = (SettingsStore.Current.PinnedApps ?? new()).Select(p => new PinnedApp { Name = p.Name, Target = p.Target, ExePath = p.ExePath }).ToList();
+        }
+        if (!WorkspaceManager.All.Contains(_mode)) WorkspaceManager.All.Add(_mode);
         Close();
+        WorkspaceManager.Engine.Edited(_mode, old);
     }
 
     private void Delete()
     {
-        if (FocusModes.Active == _mode) FocusModes.Off();
-        SettingsStore.Current.FocusModes?.Remove(_mode);
-        SettingsStore.Save(raiseEvent: false);
         Close();
+        WorkspaceManager.Engine.Remove(_mode);
     }
 }

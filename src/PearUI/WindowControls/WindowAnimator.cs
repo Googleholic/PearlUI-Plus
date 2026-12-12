@@ -108,8 +108,10 @@ public static class WindowAnimator
         {
             using var stream = new System.IO.MemoryStream(Jpeg);
             var picture = new FormatConvertedBitmap(BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad), PixelFormats.Pbgra32, null, 0);
-            picture.Freeze();
-            return picture;
+            // Converted now, not while the first frame of the animation is waiting for it.
+            var ready = new CachedBitmap(picture, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            ready.Freeze();
+            return ready;
         }
     }
     private static readonly Dictionary<IntPtr, Snap> Snaps = new();
@@ -564,7 +566,9 @@ public static class WindowAnimator
             };
             _viewport.Children.Add(new ModelVisual3D { Content = group });
             _canvas.Children.Add(_viewport);
-            Layout(0);
+            // This is the first frame on the screen. Opening starts inside the Dock icon: at 0 the window would flash where it ends up.
+            // (Not quite at 1, which is invisible: the picture then only reaches the graphics card at the second frame, and that one stalls.)
+            Layout(_restore ? 0.99 : 0);
         }
 
         private void OnFrame(object sender, EventArgs e)

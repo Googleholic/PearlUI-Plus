@@ -24,10 +24,23 @@ internal static class NotificationCards
         return t.ToString("d MMM");
     }
 
-    /// <summary>Opens the app a notification came from.</summary>
-    public static void OpenApp(NotificationItem n)
+    /// <summary>Opens what a notification is about (the message, the file); when its app has no way to be told, the app itself.</summary>
+    public static async void Open(NotificationItem n)
     {
         if (string.IsNullOrEmpty(n.Aumid)) return;
+        // Snipping Tool gives no such way to anyone but Windows. Its notification means "click to mark up the picture", so do that here.
+        if (n.Aumid.StartsWith("Microsoft.ScreenSketch_", StringComparison.OrdinalIgnoreCase) && Screenshots.ShotStore.TakenAt(n.Arrived) is { } picture)
+        {
+            Screenshots.ShotEditor.Open(picture);
+            return;
+        }
+        Win32.AllowSetForegroundWindow(-1 /* whichever program the app answers with */);
+        if (!await ToastClick.TryAsync(n)) OpenApp(n);
+    }
+
+    /// <summary>Opens the app a notification came from.</summary>
+    private static void OpenApp(NotificationItem n)
+    {
 
         // A chat app running in the tray keeps its main window hidden. Starting it again would open a second copy and
         // a login screen that says "already logged in", so wake the window it already has first.
@@ -303,7 +316,7 @@ internal static class NotificationBanners
         Recent[signature] = now;
         var b = new Banner(n, (banner, clicked) =>
         {
-            if (clicked) { NotificationCards.OpenApp(n); NotificationService.Instance.Dismiss(n.Id); }
+            if (clicked) { NotificationCards.Open(n); NotificationService.Instance.Dismiss(n.Id, clicked: true); }
             Remove(banner, clicked);
         }, Swipe);
         Open.Insert(0, b);

@@ -367,7 +367,7 @@ public sealed class NotificationsPopup : BarPopup
         {
             var item = n;
             _list.Children.Add(NotificationCards.Build(item,
-                () => { NotificationCards.OpenApp(item); NotificationService.Instance.Dismiss(item.Id); CloseMenu(); },
+                () => { NotificationCards.Open(item); NotificationService.Instance.Dismiss(item.Id, clicked: true); CloseMenu(); },
                 () => NotificationService.Instance.Dismiss(item.Id)));
         }
     }

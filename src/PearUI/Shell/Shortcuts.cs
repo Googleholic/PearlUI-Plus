@@ -70,6 +70,8 @@ public static class Shortcuts
             }
             if (SettingsStore.Current.WindowNumberShortcuts) Add(KeyMods.Alt, "Alt+", "slot-");
         }
+        // Win+Shift+S: PearUI's own screenshots (Settings → General), unless the user gave those keys another job
+        if (SettingsStore.Current.ScreenshotTool) map.TryAdd((KeyMods.Win | KeyMods.Shift, 'S'), new ShortcutBinding { Keys = "Win+Shift+S", Action = "screenshot" });
         _keys = map.Keys.Select(k => k.Item2).ToHashSet();
         _map = map;
     }

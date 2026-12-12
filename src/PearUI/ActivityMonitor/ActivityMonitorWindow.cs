@@ -54,26 +54,12 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
         if (_current != null)
         {
             if (_current.WindowState == WindowState.Minimized) _current.WindowState = WindowState.Normal;
-            _current.ToFront();
+            OwnAppWindow.BringForward(_current);
             return;
         }
         _current = new ActivityMonitorWindow();
         _current.Show();
-        _current.ToFront();
-    }
-
-    /// <summary>
-    /// In front of whatever is open. Activate() is not enough: Ctrl+Shift+Esc is taken before Windows sees it, so Windows does not let PearUI
-    /// come forward and the window opened behind the app in use.
-    /// </summary>
-    private void ToFront()
-    {
-        Win32.ActivateWindow(Handle);
-        if (Win32.GetForegroundWindow() == Handle) return;
-        // Windows still said no: at least put it on top of the other windows, without keeping it there.
-        const uint flags = Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE;
-        Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0, flags);
-        Win32.SetWindowPos(Handle, Win32.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+        OwnAppWindow.BringForward(_current);
     }
 
     // ---------------------------------------------------------------- the tabs

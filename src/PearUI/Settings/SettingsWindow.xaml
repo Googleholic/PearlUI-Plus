@@ -148,6 +148,9 @@
                             <CheckBox x:Name="ActivityMonitorBox" Content="Ctrl+Shift+Esc opens Activity Monitor instead of Task Manager"/>
                             <TextBlock Style="{StaticResource Hint}" Text="Activity Monitor is PearUI's own process viewer, styled after the Mac one: CPU, memory, energy, disk and network use, with a button to quit a process. Turn this off to get the Windows Task Manager back on that shortcut."/>
                             <Separator/>
+                            <CheckBox x:Name="ScreenshotBox" Content="Win+Shift+S takes a screenshot with PearUI instead of Snipping Tool"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Drag a box, click a window, or press Enter for the whole screen. The picture is copied and saved in your Screenshots folder, and a small preview lets you mark it up (arrows, boxes, text, numbered steps, blur, crop) or drag it into another app. Turn this off to get Snipping Tool back on that shortcut."/>
+                            <Separator/>
                             <CheckBox x:Name="FinderBox" Content="Win+E opens Finder instead of File Explorer"/>
                             <TextBlock Style="{StaticResource Hint}" Text="Finder is PearUI's own file browser, styled after the Mac one: a sidebar with your folders and drives, icon and list views, a path bar, search, and Quick Look on Space. Win+E opens it and hides it again when it is in front. Turn this off to get the Windows File Explorer back on Win+E."/>
                             <Separator/>

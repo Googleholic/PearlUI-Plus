@@ -121,6 +121,8 @@ public partial class AppSettings
     public bool MacAppSwitcher { get; set; } = true;
     /// <summary>Ctrl+Shift+Esc opens Activity Monitor (PearUI's own) instead of the Windows Task Manager.</summary>
     public bool ActivityMonitorForTaskManager { get; set; } = true;
+    /// <summary>Win+Shift+S takes a screenshot with PearUI's own tool instead of the Snipping Tool.</summary>
+    public bool ScreenshotTool { get; set; } = true;
     /// <summary>Win+E opens PearUI's Finder (and hides it again when it is in front) instead of the Windows File Explorer.</summary>
     public bool FinderOnWinE { get; set; } = true;
     /// <summary>A Finder-style right-click menu in File Explorer and on the desktop.</summary>

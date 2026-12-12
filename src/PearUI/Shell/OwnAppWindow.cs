@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Interop;
 using PearUI.Core;
+using PearUI.Native;
 
 namespace PearUI.Shell;
 
@@ -13,9 +14,9 @@ namespace PearUI.Shell;
 /// </summary>
 internal static class OwnAppWindow
 {
-    public static void Track(Window window, string name)
+    public static void Track(Window window, string name, bool resizable = false)
     {
-        window.ResizeMode = ResizeMode.CanMinimize;
+        window.ResizeMode = resizable ? ResizeMode.CanResize : ResizeMode.CanMinimize;
         IntPtr registered = IntPtr.Zero;
         string exe = Environment.ProcessPath;
         void Register()
@@ -29,5 +30,20 @@ internal static class OwnAppWindow
         // The first Activated comes before the window has registered itself: say it again once it is drawn.
         window.ContentRendered += (_, _) => { if (window.IsActive) WindowTracker.Instance.NotifyOwnActivated(registered); };
         window.Closed += (_, _) => WindowTracker.Instance.UnregisterOwnWindow(registered);
+    }
+
+    /// <summary>
+    /// In front of whatever is open. Activate() is not enough: a shortcut such as Ctrl+Shift+Esc is taken before Windows sees it, so Windows
+    /// does not let PearUI come forward and the window opened behind the app in use.
+    /// </summary>
+    public static void BringForward(Window window)
+    {
+        IntPtr h = new WindowInteropHelper(window).Handle;
+        Win32.ActivateWindow(h);
+        if (Win32.GetForegroundWindow() == h) return;
+        // Windows still said no: at least put it on top of the other windows, without keeping it there.
+        const uint flags = Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE;
+        Win32.SetWindowPos(h, Win32.HWND_TOPMOST, 0, 0, 0, 0, flags);
+        Win32.SetWindowPos(h, Win32.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
     }
 }

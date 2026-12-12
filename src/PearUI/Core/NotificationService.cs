@@ -18,6 +18,9 @@ internal sealed class NotificationItem
     public string Title;
     public string Body;
     public DateTime Arrived;
+    /// <summary>What the app wants back when the notification is clicked (which message it was, which file), and how: see <see cref="ToastClick"/>.</summary>
+    public string Launch;
+    public string ActivationType;
 }
 
 /// <summary>
@@ -65,10 +68,13 @@ internal sealed class NotificationService
         RestoreBanners();
     }
 
-    public void Dismiss(long id)
+    /// <param name="clicked">The app was just told about a click. It hears about the removal too, and some apps (browsers) forget a removed
+    /// notification at once, click included: give it a moment first.</param>
+    public async void Dismiss(long id, bool clicked = false)
     {
         _dismissed.Add(id);
         if (_items.RemoveAll(i => i.Id == id) > 0) Changed?.Invoke();
+        if (clicked) await Task.Delay(4000);
         _ = RemoveFromWindowsAsync(new[] { id });
     }
 
@@ -118,7 +124,7 @@ internal sealed class NotificationService
                 // falls out of the list (but stays in the database) must not count as a new notification next poll.
                 bool first = _seen.Add(n.Id);
                 if (_items.All(i => i.Id != n.Id)) { _items.Add(n); changed = true; }
-                if (first) fresh.Add(n);
+                if (first) { fresh.Add(n); ToastClick.Prepare(n.Aumid); }
             }
             _items.Sort((a, b) => b.Id.CompareTo(a.Id));
             if (_items.Count > 60) _items.RemoveRange(60, _items.Count - 60);
@@ -178,6 +184,7 @@ internal sealed class NotificationService
             {
                 Id = id, Aumid = aumid, AppName = name, IconSource = icon, Arrived = when,
                 Title = texts[0], Body = string.Join("\n", texts.Skip(1)),
+                Launch = (string)doc.Root.Attribute("launch"), ActivationType = (string)doc.Root.Attribute("activationType"),
             };
         }
         catch { return null; }

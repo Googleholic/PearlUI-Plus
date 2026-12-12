@@ -104,6 +104,10 @@ Select a file in File Explorer or on the desktop and press `Space` to look at it
   <img src="docs/screenshots/quick-look-folder.png" alt="Quick Look showing the inside of a folder" width="49%">
 </p>
 
+### Screenshots you can mark up
+
+Press **`Win` + `Shift` + `S`** and drag a box, click a window, or press `Enter` for the whole screen. The picture is copied and saved in your Screenshots folder, and a small preview sits in the corner for a few seconds: drag it into another app, or click it to add arrows, boxes, text, highlights and numbered steps, blur private details, or crop. *Done* saves over the original and copies the result. Snipping Tool has the shortcut back when PearUI isn't running, or when you turn this off in Settings → General.
+
 ### Copy text from the screen
 
 Press **`Win` + `Shift` + `X`** and drag a box over any text: in a picture, a video or an error message. The words are on the clipboard. Windows reads them on your PC; nothing is sent anywhere.

@@ -22,7 +22,7 @@ public class AppFolder
     public List<string> Apps { get; set; } = new();
 }
 
-public class AppSettings
+public partial class AppSettings
 {
     /// <summary>The welcome tour has been completed or skipped (it opens once, on the first start).</summary>
     public bool OnboardingDone { get; set; }

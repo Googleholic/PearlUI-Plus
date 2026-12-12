@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.Text.RegularExpressions;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -14,24 +15,26 @@ namespace PearUI.MenuBar;
 /// </summary>
 public sealed class BackgroundAppsPopup : BarPopup
 {
-    private const double TileW = 84, TileH = 88;
+    private const int Columns = 4;
+    private const double TileW = 88, TileH = 94, IconSize = 40;
+    private const double Side = 16;   // left and right of the tiles; the scroll bar fits inside the right one, so it never costs a column
 
     private readonly StackPanel _root = new();
-    private readonly WrapPanel _grid = new() { Margin = new Thickness(10, 2, 10, 6) };
-    private readonly WrapPanel _trayGrid = new() { Margin = new Thickness(10, 2, 10, 6) };
-    private readonly TextBlock _trayLabel = new() { Text = "Apps", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(16, 6, 16, 2), Visibility = Visibility.Collapsed };
-    private readonly TextBlock _otherLabel = new() { Text = "Background services", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(16, 6, 16, 2), Visibility = Visibility.Collapsed };
+    private readonly WrapPanel _grid = new() { Width = Columns * TileW, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(Side, 2, 0, 8) };
+    private readonly WrapPanel _trayGrid = new() { Width = Columns * TileW, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(Side, 2, 0, 8) };
+    private readonly TextBlock _trayLabel = new() { Text = "Apps", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(Side + 8, 6, Side, 2), Visibility = Visibility.Collapsed };
+    private readonly TextBlock _otherLabel = new() { Text = "Background services", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(Side + 8, 6, Side, 2), Visibility = Visibility.Collapsed };
     private readonly StackPanel _sections = new();
-    private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 380 };
+    private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 520 };
     private string _signature;
 
-    public BackgroundAppsPopup() : base(4 * TileW + 20 + 8)
+    public BackgroundAppsPopup() : base(Columns * TileW + 2 * Side)
     {
         FallbackCornerRadius = 20;
 
-        var title = new TextBlock { Text = "Background apps", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(16, 14, 16, 2) };
+        var title = new TextBlock { Text = "Background apps", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(Side + 8, 16, Side, 2) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
-        var hint = new TextBlock { Text = "Click to open. Right-click or ✕ to quit.", FontSize = 11.5, Margin = new Thickness(16, 0, 16, 6) };
+        var hint = new TextBlock { Text = "Click to open. Right-click or ✕ to quit.", FontSize = 11.5, Margin = new Thickness(Side + 8, 0, Side, 8) };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SecondaryText");
 
         _trayLabel.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SecondaryText");
@@ -125,20 +128,24 @@ public sealed class BackgroundAppsPopup : BarPopup
         BackgroundAppService.Instance.RefreshNow();   // the tile disappears when the next scan no longer finds it
     }
 
+    /// <summary>"PowerToys.FancyZones" has no place to break and is cut mid-word; "PowerToys FancyZones" goes on two lines.</summary>
+    internal static string Readable(string name) =>
+        Regex.Replace(Regex.Replace(name ?? "", @"\.(dll|exe)$", "", RegexOptions.IgnoreCase), @"(?<=\p{Ll})\.(?=\p{Lu})", " ");
+
     private UIElement MakeTile(BackgroundApp app)
     {
-        var icon = new Image { Width = 38, Height = 38, HorizontalAlignment = HorizontalAlignment.Center };
+        var icon = new Image { Width = IconSize, Height = IconSize, HorizontalAlignment = HorizontalAlignment.Center };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         ShellIcons.LoadInto(icon, app.Target != null ? AppCatalog.Instance.IconFor(app.Target) ?? app.IconSource : app.IconSource, 96);
 
         var name = new TextBlock
         {
-            Text = app.Name, FontSize = 11.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
-            TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 32, Margin = new Thickness(4, 6, 4, 0),
+            Text = Readable(app.Name), FontSize = 11.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis, Height = 32, Margin = new Thickness(5, 6, 5, 0),   // always room for two lines: the icons of a row stay level
         };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
 
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 9, 0, 0) };
         stack.Children.Add(icon);
         stack.Children.Add(name);
 
@@ -160,7 +167,7 @@ public sealed class BackgroundAppsPopup : BarPopup
 
         var tile = new Border
         {
-            Width = TileW, Height = TileH, CornerRadius = new CornerRadius(10), Background = Brushes.Transparent, Cursor = Cursors.Hand,
+            Width = TileW, Height = TileH, CornerRadius = new CornerRadius(14), Background = Brushes.Transparent, Cursor = Cursors.Hand,
             Child = content, ToolTip = app.ExePath != null ? app.Name + "\n" + app.ExePath : app.Name,
         };
         tile.MouseEnter += (_, _) => { tile.SetResourceReference(Border.BackgroundProperty, "Brush.Hover"); x.Visibility = Visibility.Visible; };

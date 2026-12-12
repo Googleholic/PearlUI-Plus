@@ -52,7 +52,7 @@ public static class WidgetLayout
     /// <summary>Space a default widget keeps from the widgets already there.</summary>
     public const double Gap = 16;
 
-    public static readonly string[] Kinds = { "Clock", "Calendar", "Battery", "Stats", "Date", "Storage", "Year", "Network", "SpeedTest", "Uptime", "Weather" };
+    public static readonly string[] Kinds = { "Clock", "Calendar", "Battery", "Stats", "Date", "Storage", "Year", "Network", "SpeedTest", "Uptime", "Weather", "Server" };
     public static readonly string[] Sizes = { "Small", "Medium" };
 
     public static bool IsKnownKind(string kind) => kind != null && Array.IndexOf(Kinds, kind) >= 0;

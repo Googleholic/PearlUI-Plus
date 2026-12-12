@@ -337,6 +337,27 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
+                                <TextBlock Text="Server widget: server" VerticalAlignment="Center"/>
+                                <TextBox x:Name="ServerHostBox" Grid.Column="1" Width="260" Padding="6,3" VerticalAlignment="Center"
+                                         Background="{DynamicResource Brush.GlassCard}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Separator}"/>
+                            </Grid>
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Server widget: page to open" VerticalAlignment="Center"/>
+                                <TextBox x:Name="ServerPageBox" Grid.Column="1" Width="260" Padding="6,3" VerticalAlignment="Center"
+                                         Background="{DynamicResource Brush.GlassCard}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Separator}"/>
+                            </Grid>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,6" TextWrapping="Wrap"
+                                       Text="Any Linux server you can reach with ssh and a key: a name from your ssh settings, user@address, or user@address:port. Connect to a new one once in Terminal first, so this PC knows it. The widget looks once a minute, only reads, and leaves nothing on the server."/>
+                            <Separator/>
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
                                 <TextBlock Text="Weather widget city" VerticalAlignment="Center"/>
                                 <TextBox x:Name="WeatherCityBox" Grid.Column="1" Width="200" Padding="6,3" VerticalAlignment="Center"
                                          Background="{DynamicResource Brush.GlassCard}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Separator}"/>

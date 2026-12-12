@@ -32,7 +32,7 @@ public sealed class WidgetHost
     private bool _running, _locked, _fullScreen;
     private string _signature = "";
     private bool _clock24;
-    private string _language;
+    private string _language, _server;
     private IntPtr _lastForeground;
 
     /// <summary>Raised after the widget list changed from a widget's own menu or one of the methods below (Settings can redraw its list).</summary>
@@ -52,7 +52,7 @@ public sealed class WidgetHost
         if (!_running) { Start(); return; }
         if (_language != Loc.Current) { Rebuild(); return; } // fixed labels ("Battery", "CPU") are built once per window
         Sync();
-        if (_clock24 != s.Clock24Hour) UpdateAll();
+        if (_clock24 != s.Clock24Hour || _server != s.ServerHost) UpdateAll();
         Schedule();
     }
 
@@ -324,6 +324,7 @@ public sealed class WidgetHost
         "SpeedTest" => new SpeedTestWidget(size),
         "Uptime" => new UptimeWidget(size),
         "Weather" => new WeatherWidget(size),
+        "Server" => new ServerWidget(size),
         _ => null,
     };
 
@@ -417,6 +418,7 @@ public sealed class WidgetHost
 
     private void UpdateAll()
     {
+        _server = SettingsStore.Current.ServerHost;
         var now = DateTime.Now;
         foreach (var w in _windows.ToList()) if (!w.IsClosed) UpdateOne(w, now);
         _clock24 = SettingsStore.Current.Clock24Hour;

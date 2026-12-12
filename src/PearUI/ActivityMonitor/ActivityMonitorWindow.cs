@@ -54,12 +54,26 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
         if (_current != null)
         {
             if (_current.WindowState == WindowState.Minimized) _current.WindowState = WindowState.Normal;
-            _current.Activate();
+            _current.ToFront();
             return;
         }
         _current = new ActivityMonitorWindow();
         _current.Show();
-        _current.Activate();
+        _current.ToFront();
+    }
+
+    /// <summary>
+    /// In front of whatever is open. Activate() is not enough: Ctrl+Shift+Esc is taken before Windows sees it, so Windows does not let PearUI
+    /// come forward and the window opened behind the app in use.
+    /// </summary>
+    private void ToFront()
+    {
+        Win32.ActivateWindow(Handle);
+        if (Win32.GetForegroundWindow() == Handle) return;
+        // Windows still said no: at least put it on top of the other windows, without keeping it there.
+        const uint flags = Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE;
+        Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0, flags);
+        Win32.SetWindowPos(Handle, Win32.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
     }
 
     // ---------------------------------------------------------------- the tabs
@@ -150,6 +164,8 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
     private DateTime _prevAt;
     private (long Idle, long Kernel, long User) _prevCpu;
     private NetTotals _prevNet;
+    private (long Read, long Written)? _prevDisk;
+    private Task _warmUp;   // the first reading of the disk and GPU counters, which can take seconds
     private bool _havePrev, _busy;
     private long _diskRead, _diskWritten;
     private double _cpuUser, _cpuSystem, _cpuIdle, _netInRate, _netOutRate, _diskReadRate, _diskWriteRate, _energySum;
@@ -227,7 +243,13 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
 
         SelectTab(Tabs[0]);
         _timer.Tick += (_, _) => Tick();
-        Loaded += (_, _) => { Tick(); _timer.Start(); };
+        Loaded += (_, _) =>
+        {
+            _warmUp = Task.Run(() => { SystemProcesses.Disk(); _gpu.Read(); });
+            _timer.Interval = TimeSpan.FromMilliseconds(400);   // the loads need two readings: get the second one soon
+            Tick();
+            _timer.Start();
+        };
     }
 
     private static bool IsInteractive(DependencyObject d)
@@ -512,7 +534,7 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
 
     // ---------------------------------------------------------------- sampling
     private sealed record Snapshot(List<ProcSample> Processes, (long Idle, long Kernel, long User) Cpu, MemoryInfo Memory, NetTotals Net,
-                                   Dictionary<int, (int Established, int Listening)> Tcp, GpuInfo Gpu, DateTime At);
+                                   Dictionary<int, (int Established, int Listening)> Tcp, (long Read, long Written)? Disk, GpuInfo Gpu, DateTime At);   // Disk and Gpu: null while their counters are still starting
 
     private async void Tick()
     {
@@ -520,8 +542,14 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
         _busy = true;
         try
         {
-            var snap = await Task.Run(() => new Snapshot(SystemProcesses.Read(), SystemProcesses.CpuTimes(), SystemProcesses.Memory(),
-                                                          SystemProcesses.Network(), SystemProcesses.TcpByProcess(), _gpu.Read(), DateTime.UtcNow));
+            var snap = await Task.Run(() =>
+            {
+                var at = DateTime.UtcNow;   // before the slow readings: the rates are per second between two of these
+                bool warm = _warmUp.IsCompleted;   // until then the list is shown without them, not kept waiting
+                return new Snapshot(SystemProcesses.Read(), SystemProcesses.CpuTimes(), SystemProcesses.Memory(), SystemProcesses.Network(),
+                                    SystemProcesses.TcpByProcess(), warm ? SystemProcesses.Disk() : null, warm ? _gpu.Read() : null, at);
+            });
+            if (_havePrev) _timer.Interval = TimeSpan.FromMilliseconds(1500);
             Apply(snap);
         }
         catch { }
@@ -532,7 +560,8 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
     {
         double dt = _havePrev ? Math.Max(0.2, (s.At - _prevAt).TotalSeconds) : 0;
         var seen = new HashSet<int>();
-        double energySum = 0, readRate = 0, writeRate = 0;
+        double energySum = 0;
+        var gpu = s.Gpu ?? new GpuInfo();
 
         foreach (var p in s.Processes)
         {
@@ -556,7 +585,6 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
             {
                 row.Cpu = Math.Max(0, (p.Cpu100ns - old.Cpu100ns) / (dt * 1e7) * 100);
                 double rr = Math.Max(0, p.ReadBytes - old.ReadBytes) / dt, wr = Math.Max(0, p.WriteBytes - old.WriteBytes) / dt;
-                readRate += rr; writeRate += wr;
                 row.Energy = row.Cpu + (rr + wr) / (1024 * 1024) * 1.5;
                 row.EnergyAvg = row.EnergyAvg * 0.9 + row.Energy * 0.1;
                 energySum += row.Energy;
@@ -565,15 +593,15 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
             {
                 row.Cpu = Math.Max(0, (p.Cpu100ns - idle0.Cpu100ns) / (dt * 1e7) * 100);
             }
-            if (s.Gpu.Busy.TryGetValue(p.Pid, out var busy)) { row.Gpu = busy.Percent; row.GpuEngine = busy.Engine; } else { row.Gpu = 0; row.GpuEngine = ""; }
-            if (s.Gpu.Memory.TryGetValue(p.Pid, out var gm)) { row.GpuMem = gm.Dedicated; row.GpuShared = gm.Shared; } else { row.GpuMem = 0; row.GpuShared = 0; }
+            if (gpu.Busy.TryGetValue(p.Pid, out var busy)) { row.Gpu = busy.Percent; row.GpuEngine = busy.Engine; } else { row.Gpu = 0; row.GpuEngine = ""; }
+            if (gpu.Memory.TryGetValue(p.Pid, out var gm)) { row.GpuMem = gm.Dedicated; row.GpuShared = gm.Shared; } else { row.GpuMem = 0; row.GpuShared = 0; }
             UpdateCells(row);
         }
         foreach (var pid in _rows.Keys.Where(k => !seen.Contains(k)).ToList()) { _items.Remove(_rows[pid]); _rows.Remove(pid); }
 
         // machine-wide numbers
         _mem = s.Memory; _net = s.Net;
-        _gpuTotal = s.Gpu.Total; _gpuDedicated = s.Gpu.DedicatedUsed; _gpuShared = s.Gpu.SharedUsed;
+        _gpuTotal = gpu.Total; _gpuDedicated = gpu.DedicatedUsed; _gpuShared = gpu.SharedUsed;
         if (_havePrev)
         {
             long dTotal = (s.Cpu.Kernel + s.Cpu.User) - (_prevCpu.Kernel + _prevCpu.User);
@@ -583,19 +611,21 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
                 _cpuIdle = 100.0 * dIdle / dTotal; _cpuUser = 100.0 * dUser / dTotal; _cpuSystem = Math.Max(0, 100.0 * (dKernel - dIdle) / dTotal);
             }
             _netInRate = Math.Max(0, s.Net.BytesIn - _prevNet.BytesIn) / dt; _netOutRate = Math.Max(0, s.Net.BytesOut - _prevNet.BytesOut) / dt;
-            _diskReadRate = readRate; _diskWriteRate = writeRate;
-            _diskRead += (long)(readRate * dt); _diskWritten += (long)(writeRate * dt);
+            bool disk = s.Disk != null && _prevDisk != null;
+            long diskRead = disk ? Math.Max(0, s.Disk.Value.Read - _prevDisk.Value.Read) : 0, diskWritten = disk ? Math.Max(0, s.Disk.Value.Written - _prevDisk.Value.Written) : 0;
+            _diskReadRate = diskRead / dt; _diskWriteRate = diskWritten / dt;
+            _diskRead += diskRead; _diskWritten += diskWritten;
             _energySum = energySum;
             // Every tab's graph, not only the one on show: it has its history when it is opened.
             _graph.Add("CPU", _cpuSystem, _cpuUser);
-            _graph.Add("GPU", _gpuTotal);
+            if (s.Gpu != null) _graph.Add("GPU", _gpuTotal);
             _graph.Add("Memory", 100.0 * (_mem.PhysicalTotal - _mem.PhysicalAvailable) / Math.Max(1, _mem.PhysicalTotal));
             _graph.Add("Energy", _energySum);
-            _graph.Add("Disk", _diskReadRate, _diskWriteRate);
+            if (disk) _graph.Add("Disk", _diskReadRate, _diskWriteRate);
             _graph.Add("Network", _netInRate, _netOutRate);
         }
         _prev = s.Processes.ToDictionary(p => p.Pid);
-        _prevAt = s.At; _prevCpu = s.Cpu; _prevNet = s.Net; _havePrev = true;
+        _prevAt = s.At; _prevCpu = s.Cpu; _prevNet = s.Net; _prevDisk = s.Disk; _havePrev = true;
 
         _view.Refresh();
         UpdateBottom();

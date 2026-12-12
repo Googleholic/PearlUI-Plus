@@ -8,22 +8,34 @@ internal sealed class GraphView : FrameworkElement
 {
     private const int Points = 90;
     private readonly List<(Color Color, List<double> Values)> _series = new();
+    private readonly Dictionary<string, List<double>[]> _history = new();   // every graph's values, so switching away and back loses nothing
     private double _fixedMax;
 
-    /// <summary>Sets the series (their colours) and the highest value the graph shows; 0 lets it follow the data.</summary>
-    public void Setup(double fixedMax, params Color[] colors)
+    /// <summary>Shows the graph called <paramref name="name"/>, with what it has recorded so far: its series (their colours) and the highest
+    /// value it shows; 0 lets it follow the data.</summary>
+    public void Show(string name, double fixedMax, params Color[] colors)
     {
         _fixedMax = fixedMax;
         _series.Clear();
-        foreach (var c in colors) _series.Add((c, new List<double>()));
+        var values = History(name, colors.Length);
+        for (int i = 0; i < colors.Length; i++) _series.Add((colors[i], values[i]));
         InvalidateVisual();
     }
 
-    public void Add(params double[] values)
+    private List<double>[] History(string name, int series)
     {
-        for (int i = 0; i < _series.Count && i < values.Length; i++)
+        if (!_history.TryGetValue(name, out var lists))
+            _history[name] = lists = Enumerable.Range(0, series).Select(_ => new List<double>()).ToArray();
+        return lists;
+    }
+
+    /// <summary>Records the next values of a graph, whether or not it is the one on show.</summary>
+    public void Add(string name, params double[] values)
+    {
+        var lists = History(name, values.Length);
+        for (int i = 0; i < lists.Length && i < values.Length; i++)
         {
-            var list = _series[i].Values;
+            var list = lists[i];
             list.Add(values[i]);
             if (list.Count > Points) list.RemoveAt(0);
         }

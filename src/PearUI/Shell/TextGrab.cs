@@ -45,7 +45,7 @@ internal sealed class TextGrab : Window
         foreach (var w in all) w.Close();
     }
 
-    private static System.Drawing.Bitmap Photograph(System.Drawing.Rectangle area)
+    internal static System.Drawing.Bitmap Photograph(System.Drawing.Rectangle area)
     {
         var bmp = new System.Drawing.Bitmap(area.Width, area.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
         using var g = System.Drawing.Graphics.FromImage(bmp);
@@ -141,7 +141,12 @@ internal sealed class TextGrab : Window
         if (px.Width < 6 || px.Height < 6) { _box.Visibility = Visibility.Collapsed; _hole.Rect = Rect.Empty; return; }   // a click: try again
         var piece = _shot.Clone(px, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
         Cancel();
+        await CopyTextAsync(piece);
+    }
 
+    /// <summary>Reads the words in a picture, puts them on the clipboard and says what happened. The picture is used up.</summary>
+    internal static async Task CopyTextAsync(System.Drawing.Bitmap piece)
+    {
         string text = null, problem = null;
         try { text = await Task.Run(() => ReadAsync(piece)); }
         catch (Exception ex) { problem = ex.Message; }

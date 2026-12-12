@@ -86,7 +86,7 @@ public static class ShortcutActions
         // System
         A("lock", GroupSystem, "Lock the screen", Core.Launch.Lock),
         A("sleep", GroupSystem, "Sleep", Core.Launch.Sleep),
-        A("screenshot", GroupSystem, "Take a screenshot (snip)", () => Key(Win32.VK_LWIN, 0x10 /*Shift*/, (byte)'S')),
+        A("screenshot", GroupSystem, "Take a screenshot (snip)", Screenshots.ShotCapture.Start),
         A("copytext", GroupSystem, "Copy text from the screen", TextGrab.Start),
         A("taskmanager", GroupSystem, "Open Task Manager", () => Core.Launch.Open("taskmgr.exe")),
         A("volume-up", GroupSystem, "Volume up", () => Key(0xAF)),
@@ -147,7 +147,7 @@ public static class ShortcutActions
         }
 
         // Changing or moving to a desktop is obvious on screen (Windows shows nothing for it either): no popup.
-        bool silent = action.Id == "copytext" /* the popup would be in the picture */ || action.Id.StartsWith("desktop-") || action.Id.StartsWith("movedesktop-") || action.Id.Contains("workspace") || action.Id.StartsWith("tile-");
+        bool silent = action.Id is "copytext" or "screenshot" /* the popup would be in the picture */ || action.Id.StartsWith("desktop-") || action.Id.StartsWith("movedesktop-") || action.Id.Contains("workspace") || action.Id.StartsWith("tile-");
         if (!silent) ShortcutToast.Show(b.Keys, action.Arg == ArgKind.None || string.IsNullOrWhiteSpace(b.Arg) ? action.Title : action.Title + ": " + b.Arg);
         try { action.Run(b.Arg ?? ""); } catch { }
     }

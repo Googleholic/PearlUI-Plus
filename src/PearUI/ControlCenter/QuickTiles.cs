@@ -31,7 +31,7 @@ internal static class QuickTiles
 {
     public static readonly IReadOnlyList<QuickTile> All = new QuickTile[]
     {
-        new() { Id = "screenshot", Label = "Screenshot", Glyph = "\uE722", Run = () => Launch.Open("ms-screenclip:") },
+        new() { Id = "screenshot", Label = "Screenshot", Glyph = "\uE722", Run = async () => { await Task.Delay(300); Screenshots.ShotCapture.Start(); } },
         // After a moment, so the Control Center is not in the picture.
         new() { Id = "copytext", Label = "Copy Text", FullName = "Copy text from the screen", Glyph = "\uE8D2", Run = async () => { await Task.Delay(300); TextGrab.Start(); } },
         // Win+Shift+R starts a screen recording in the Snipping Tool (Windows 11 22H2 and later).

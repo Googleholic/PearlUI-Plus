@@ -55,6 +55,8 @@ internal sealed class TileManager
     private readonly Dictionary<long, Before> _before = new();          // where each window was before it became a tile
     private readonly Dictionary<long, (TileSize Size, double Scale)> _mins = new();
     private readonly Dictionary<long, TileSpot> _left = new();          // minimised windows that were tiles
+    private readonly HashSet<long> _away = new();                       // went to another desktop: gets its old place back, unless it becomes a tile there
+    private readonly Dictionary<long, TileRect> _maximize = new();      // back in its old place, and to be maximised once its desktop is in front
     private readonly HashSet<long> _floating = new();                   // by the user
     private readonly HashSet<long> _stuck = new();                      // can't be moved, or keeps moving away
     private readonly List<Saved> _history = new();
@@ -73,6 +75,7 @@ internal sealed class TileManager
     public int Gap { get; set; } = 8;
 
     public bool AnyOn => _on.Count > 0;
+    private bool Idle => _on.Count == 0 && _away.Count == 0 && _maximize.Count == 0;
     public IReadOnlyDictionary<TileSpot, TileStyle> On => _on;
     public IReadOnlyCollection<long> Tiled => _tiles.Keys;
 
@@ -102,7 +105,7 @@ internal sealed class TileManager
     /// <summary>Something about the windows changed: look at them in so many milliseconds (sooner if that was already planned).</summary>
     public void Soon(int ms = 50)
     {
-        if (_on.Count == 0) return;
+        if (Idle) return;
         long at = _host.Now + ms;
         _syncAt = _syncAt == 0 ? at : Math.Min(_syncAt, at);
     }
@@ -209,6 +212,21 @@ internal sealed class TileManager
             _left.Remove(id);
             PutBack(id, screen);
         }
+        if (_away.Count > 0) Soon(0);       // some may have come here from another desktop, to become tiles
+    }
+
+    /// <summary>These desktops are gone. Windows has put their windows on another one: tiles there, or else back to their old size.</summary>
+    public void Closed(IEnumerable<TileSpot> spots)
+    {
+        foreach (var spot in spots)
+        {
+            _on.Remove(spot);
+            foreach (var a in _arrangements.Values) a.Spaces.RemoveAll(s => s.Spot == spot);
+            foreach (long id in _tiles.Where(t => t.Value.Space.Spot == spot).Select(t => t.Key).Concat(_left.Where(l => l.Value == spot).Select(l => l.Key)).ToList()) Leave(id);
+            _spaces.Remove(spot);
+        }
+        _history.Clear();
+        Soon(0);
     }
 
     public void SetStyle(TileSpot spot, TileStyle style)
@@ -234,7 +252,27 @@ internal sealed class TileManager
     public IEnumerable<(long Id, TileRect Frame, bool Maximized, TileScreen Screen)> Origins() =>
         _before.Where(b => b.Value != null).Select(b => (b.Key, b.Value.Frame, b.Value.Maximized, b.Value.Screen));
 
-    public void LoadOrigin(long id, TileRect frame, bool maximized, TileScreen screen) => _before[id] = new(frame, maximized, screen);
+    /// <summary>Changes when <see cref="Origins"/> does.</summary>
+    public int OriginsVersion { get; private set; }
+
+    public void LoadOrigin(long id, TileRect frame, bool maximized, TileScreen screen)
+    {
+        Keep(id, new(frame, maximized, screen));
+        _away.Add(id);      // it may be on a desktop without tiling by now
+    }
+
+    private void Keep(long id, Before b)
+    {
+        _before[id] = b;
+        OriginsVersion++;
+    }
+
+    private bool Lose(long id, out Before b)
+    {
+        if (!_before.Remove(id, out b)) return false;
+        OriginsVersion++;
+        return true;
+    }
 
     // ---------- commands ----------
 
@@ -261,7 +299,7 @@ internal sealed class TileManager
         if (!_tiles.TryGetValue(id, out var t)) return;
         _floating.Add(id);
         Take(id);
-        if (!keepBefore) _before.Remove(id);
+        if (!keepBefore) Lose(id, out _);
         Edited(t.Space);
         Soon(0);
     }
@@ -320,7 +358,7 @@ internal sealed class TileManager
     private void Sync()
     {
         _syncAt = 0;
-        if (_on.Count == 0) return;
+        if (Idle) return;
         long now = _host.Now;
         if (_drag != null)
         {
@@ -357,6 +395,13 @@ internal sealed class TileManager
             here.Add(s);
         }
 
+        // Moved to another desktop, by Task View or by a workspace; also from a desktop that is not in front.
+        foreach (var s in _spaces.Values)
+            foreach (long id in s.Layout.Ids.ToList())
+                if (windows.TryGetValue(id, out var w) && w.Desktop != Guid.Empty && w.Desktop != s.Spot.Desktop) { Leave(id); changed = true; }
+        foreach (var (id, spot) in _left.ToList())
+            if (windows.TryGetValue(id, out var w) && w.Desktop != Guid.Empty && w.Desktop != spot.Desktop) Leave(id);
+
         // A screen that is gone, and Windows put its windows on another one.
         foreach (var s in _spaces.Values.Where(s => s.Spot.Desktop == desktop && ScreenOf(s) == null))
             foreach (long id in s.Layout.Ids.ToList())
@@ -383,7 +428,7 @@ internal sealed class TileManager
                         _left[id] = s.Spot;
                         if (s.Past.Count < 20) s.Past.Add(s.Layout.Copy());
                     }
-                    Take(id);
+                    if (elsewhere) Leave(id); else Take(id);
                     if (w is { CanTile: false } && !elsewhere) PutBack(id, ScreenOf(s));      // its app was put on the list of floating ones
                     changed = true;
                 }
@@ -395,6 +440,8 @@ internal sealed class TileManager
                 }
             }
         }
+
+        SettleAway(windows, desktop);
 
         foreach (var s in here.Where(s => s.RecoverUntil == 0))
         {
@@ -419,7 +466,9 @@ internal sealed class TileManager
     private void Forget(Dictionary<long, TileWindow> windows)
     {
         foreach (long id in _left.Keys.Where(i => !windows.ContainsKey(i)).ToList()) _left.Remove(id);
-        foreach (long id in _before.Keys.Where(i => !windows.ContainsKey(i)).ToList()) _before.Remove(id);
+        foreach (long id in _before.Keys.Where(i => !windows.ContainsKey(i)).ToList()) Lose(id, out _);
+        foreach (long id in _maximize.Keys.Where(i => !windows.ContainsKey(i)).ToList()) _maximize.Remove(id);
+        _away.RemoveWhere(i => !windows.ContainsKey(i));
         foreach (long id in _mins.Keys.Where(i => !windows.ContainsKey(i)).ToList()) _mins.Remove(id);
         _floating.RemoveWhere(i => !windows.ContainsKey(i));
         _stuck.RemoveWhere(i => !windows.ContainsKey(i));
@@ -427,7 +476,10 @@ internal sealed class TileManager
 
     private void Join(Space s, TileWindow w, long near)
     {
-        if (_before.GetValueOrDefault(w.Id) == null) _before[w.Id] = new(w.Frame, w.Maximized, ScreenOf(s));
+        // Still to be maximised: that is what it goes back to.
+        bool maximize = _maximize.Remove(w.Id, out var old) && !w.Maximized && w.Frame.Near(old, Tolerance);
+        if (_before.GetValueOrDefault(w.Id) == null) Keep(w.Id, new(maximize ? old : w.Frame, maximize || w.Maximized, ScreenOf(s)));
+        _away.Remove(w.Id);
         // It was only minimised: the layout as it was, without those that are still away, so everything is where it was.
         bool back = _left.Remove(w.Id, out var spot) && spot == s.Spot;
         var then = back ? s.Past.FirstOrDefault(p => p.Has(w.Id) && s.Layout.Ids.All(p.Has))?.Copy() : null;
@@ -451,10 +503,44 @@ internal sealed class TileManager
 
     private void PutBack(long id, TileScreen screen)
     {
-        if (!_before.Remove(id, out var b) || b == null) return;
-        // The screen it came from may be gone, or it was dragged to this one since.
-        var frame = screen != null && b.Screen.Id != screen.Id ? b.Frame.Carry(b.Screen.Work, screen.Work) : b.Frame;
-        _host.PutBack(id, frame, b.Maximized);
+        if (Lose(id, out var b) && b != null) _host.PutBack(id, FrameOn(b, screen), b.Maximized);
+    }
+
+    // The screen it came from may be gone, or it was dragged to this one since.
+    private static TileRect FrameOn(Before b, TileScreen screen) =>
+        screen != null && b.Screen.Id != screen.Id ? b.Frame.Carry(b.Screen.Work, screen.Work) : b.Frame;
+
+    /// <summary>It is on another desktop now.</summary>
+    private void Leave(long id)
+    {
+        Take(id);
+        _left.Remove(id);
+        if (_before.GetValueOrDefault(id) != null) _away.Add(id);
+    }
+
+    /// <summary>The windows that went to another desktop get their old size back there, unless tiling is on there: then they become tiles.</summary>
+    private void SettleAway(Dictionary<long, TileWindow> windows, Guid desktop)
+    {
+        foreach (var (id, frame) in _maximize.ToList())
+        {
+            if (!windows.TryGetValue(id, out var w) || w.Desktop != desktop || w.Cloaked || w.Minimized || _on.ContainsKey(new(w.Desktop, w.Screen))) continue;
+            _maximize.Remove(id);
+            if (!w.Maximized && w.Frame.Near(frame, Tolerance)) _host.PutBack(id, frame, true);     // else it was moved since
+        }
+        foreach (long id in _away.ToList())
+        {
+            if (!windows.TryGetValue(id, out var w) || w.FullScreen || (w.Desktop == Guid.Empty && desktop != Guid.Empty)) continue;     // not known yet
+            if (_on.ContainsKey(new(w.Desktop, w.Screen))) continue;
+            bool here = w.Desktop == desktop || w.Minimized;
+            if (w.Maximized && !here) continue;
+            _away.Remove(id);
+            if (!Lose(id, out var b) || b == null) continue;
+            var frame = FrameOn(b, _screens.FirstOrDefault(x => x.Id == w.Screen));
+            bool maximized = b.Maximized || w.Maximized;
+            // Maximising a window also activates it, and Windows would go to its desktop: that part waits until you are there.
+            if (maximized && !here) _maximize[id] = frame;
+            _host.PutBack(id, frame, maximized && here);
+        }
     }
 
     // ---------- placing ----------
@@ -541,7 +627,7 @@ internal sealed class TileManager
     {
         _stuck.Add(id);
         Take(id);
-        _before.Remove(id);
+        Lose(id, out _);
     }
 
     /// <summary>Looks whether the windows that were asked to move did. Some can't be that small: the layout then makes room for them.</summary>
@@ -654,7 +740,7 @@ internal sealed class TileManager
         }
         Take(d.Id);
         Edited(s);
-        if (!_on.ContainsKey(spot) || !_spaces.TryGetValue(spot, out var to)) { _before.Remove(d.Id); return; }   // no tiling there: it stays where it was dropped
+        if (!_on.ContainsKey(spot) || !_spaces.TryGetValue(spot, out var to)) { Lose(d.Id, out _); return; }   // no tiling there: it stays where it was dropped
         to.RecoverUntil = 0;
         to.Layout.Insert(d.Id, under != 0 ? under : to.LastFocus);
         if (under != 0 && to.Layout.Style == TileStyle.Main) to.Layout.Swap(d.Id, under);      // it takes the place it was dropped on

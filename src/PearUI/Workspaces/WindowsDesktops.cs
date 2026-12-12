@@ -25,13 +25,15 @@ internal sealed class WindowsDesktops : IDesktops
 
     public string GetWallpaper(Guid desktop)
     {
-        if (WallpaperPerDesktop)
-            return VirtualDesktopApi.GetWallpaper(desktop) is not { } path ? null : path.Length > 0 ? path : DesktopWallpaper.CurrentPath() ?? "";
-        return DesktopWallpaper.ReadAll();
+        string path = VirtualDesktopApi.GetWallpaper(desktop);
+        return DesktopWallpaper.IsWindowsCopy(path) ? "" : path;      // that file is soon another picture
     }
 
     public bool SetWallpaper(Guid desktop, string file) =>
-        WallpaperPerDesktop ? VirtualDesktopApi.SetWallpaper(desktop, file) : DesktopWallpaper.WriteAll(file);
+        WallpaperPerDesktop ? VirtualDesktopApi.SetWallpaper(desktop, file) : DesktopWallpaper.Set(file);
+
+    public IReadOnlyList<(string Monitor, string File)> Monitors() => DesktopWallpaper.Monitors();
+    public bool SetMonitors(IReadOnlyList<(string Monitor, string File)> pictures) => DesktopWallpaper.SetMonitors(pictures);
 
     /// <summary>"Desktop 3", or the name it has in Task View.</summary>
     public static string NameOf(Guid id)

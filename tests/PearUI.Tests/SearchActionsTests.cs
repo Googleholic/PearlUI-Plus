@@ -386,3 +386,113 @@ public class SearchMergeTests
         Assert.Empty(Symbols.Find("", true, 8));
     }
 }
+
+public class TypedTextInShellsTests
+{
+    [Theory]
+    [InlineData("cmd /c start {query}")]
+    [InlineData("CMD.EXE /c echo {Query}")]
+    [InlineData("\"C:\\Windows\\System32\\cmd.exe\" /k \"dir {query}\"")]
+    [InlineData("C:/Windows/System32/cmd /c {query}")]
+    [InlineData("powershell -Command Start-Process {query}")]
+    [InlineData("\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -c {query}")]
+    [InlineData("wscript x.vbs {query}")]
+    [InlineData("cscript //nologo x.vbs \"{query}\"")]
+    [InlineData("mshta {query}")]
+    [InlineData("\"C:\\Program Files\\Git\\bin\\bash.exe\" -c {query}")]
+    [InlineData("sh -c {query}")]
+    [InlineData("wsl {query}")]
+    [InlineData("wt new-tab cmd /k {query}")]
+    [InlineData("conhost.exe powershell {query}")]
+    [InlineData("forfiles /c \"cmd /c echo {query}\"")]
+    [InlineData("ssh server {query}")]
+    [InlineData("start {query}")]
+    [InlineData("python -c {query}")]
+    [InlineData("py -3 -c\"print({query})\"")]
+    [InlineData("node --eval {query}")]
+    [InlineData("perl -ne {query}")]
+    public void Are_refused(string template)
+    {
+        Assert.True(ActionTemplate.ReadsTypedText(template));
+        Assert.Null(ActionTemplate.Command(template, "a&calc"));
+    }
+
+    [Fact]
+    public void A_shell_found_through_a_variable_is_refused() => Assert.True(ActionTemplate.ReadsTypedText("%ComSpec% /c echo {query}"));
+
+    [Theory]
+    [InlineData("sudo bash -c {query}")]
+    [InlineData("eval {query}")]
+    [InlineData("ssh other {query}")]
+    [InlineData("sudo watch {query}")]
+    [InlineData("echo {query} | sh")]
+    public void Are_refused_on_a_server_too(string template) => Assert.Null(ActionTemplate.Remote(template, "x"));
+
+    [Theory]
+    [InlineData("cmd /c dir")]
+    [InlineData("notepad {query}")]
+    [InlineData("\"C:\\cmd\\tool.exe\" --find {query}")]
+    [InlineData("python C:\\tools\\find.py {query}")]
+    [InlineData("docker start {query}")]
+    [InlineData("sudo systemctl restart {query}")]
+    [InlineData("grep -r {query} /var/log")]
+    public void Others_still_work(string template)
+    {
+        Assert.False(ActionTemplate.ReadsTypedText(template));
+        Assert.NotNull(ActionTemplate.Remote(template, "x"));
+    }
+}
+
+public sealed class PartLogTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("pear-parts").FullName;
+    private string Log => Path.Combine(_dir, "data", "parts.txt");
+    private string Make(string name) { string p = Path.Combine(_dir, name); File.WriteAllText(p, "x"); return p; }
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    [Fact]
+    public void Names_for_unfinished_files_are_recognised()
+    {
+        Assert.True(FreeName.IsPart(FreeName.Part(@"C:\a\Holiday 2048.jpg")));
+        foreach (string no in new[] { @"C:\a\x.jpg", @"C:\a\x.part-12345.jpg", @"C:\a\x.part-12345g.jpg", @"C:\a\.part-123456.jpg", @"C:\a\x.part-123456", @"C:\a\x.part-123456.jpg.bak" }) Assert.False(FreeName.IsPart(no));
+    }
+
+    [Fact]
+    public void The_next_start_removes_what_was_recorded_and_nothing_else()
+    {
+        string left = Make("a.part-0123ab.mp4"), other = Make("b.part-0123ab.mp4"), original = Make("a.mov");
+        new PartLog(Log).Add(left);
+        File.AppendAllLines(Log, new[] { original, "c.part-0123ab.mp4", _dir + @"\data\..\b.part-0123ab.mp4", "", "*" });
+        new PartLog(Log).Sweep();
+        Assert.False(File.Exists(left));
+        Assert.True(File.Exists(other));
+        Assert.True(File.Exists(original));
+        Assert.False(File.Exists(Log));
+    }
+
+    [Fact]
+    public void A_job_at_work_is_left_alone_and_a_finished_one_is_forgotten()
+    {
+        var log = new PartLog(Log);
+        string now = Make("a.part-0123ab.mp4"), done = Make("b.part-0123ab.mp4");
+        log.Add(now);
+        log.Add(done);
+        log.Remove(done);
+        log.Sweep();
+        Assert.True(File.Exists(now));
+        Assert.Equal(new[] { now }, File.ReadAllLines(Log));
+        log.Remove(now);
+        Assert.False(File.Exists(Log));
+    }
+
+    [Fact]
+    public void One_that_is_in_use_is_tried_again_next_time()
+    {
+        string p = Make("a.part-0123ab.mp4");
+        new PartLog(Log).Add(p);
+        using (File.Open(p, FileMode.Open, FileAccess.Read, FileShare.None)) new PartLog(Log).Sweep();
+        Assert.Equal(new[] { p }, File.ReadAllLines(Log));
+        new PartLog(Log).Sweep();
+        Assert.False(File.Exists(p));
+    }
+}

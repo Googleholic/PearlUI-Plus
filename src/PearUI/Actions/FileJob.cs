@@ -1,5 +1,4 @@
 using System.IO;
-using System.Windows;
 using PearUI.Core;
 using PearUI.Shell;
 
@@ -15,6 +14,9 @@ internal sealed class NothingToDo(string message) : Exception(message);
 /// </summary>
 internal sealed class FileJob
 {
+    private static readonly PartLog Parts = new(Path.Combine(SettingsStore.Folder, "unfinished-files.txt"));
+    private static readonly Dictionary<FileJob, Task> Working = new();
+
     private readonly CancellationTokenSource _stop = new();
     private readonly object _gate = new();
     private readonly string _title, _glyph;
@@ -26,6 +28,18 @@ internal sealed class FileJob
     public CancellationToken Token => _stop.Token;
 
     private FileJob(string title, string glyph) { _title = title; _glyph = glyph; }
+
+    /// <summary>At start: takes away what was left when PearUI was ended in the middle of a job. In the background, as it may be on a slow drive.</summary>
+    public static void RemoveLeftovers() => Task.Run(Parts.Sweep);
+
+    /// <summary>PearUI is closing: stops every job and gives them a moment to tidy up. What can't be done in time is left for the next start.</summary>
+    public static void StopAll()
+    {
+        KeyValuePair<FileJob, Task>[] all;
+        lock (Working) all = Working.ToArray();
+        foreach (var (job, _) in all) try { job._stop.Cancel(); } catch { }
+        Task.WaitAll(all.Select(j => j.Value).ToArray(), 2000);
+    }
 
     /// <summary>Does each file in turn. <paramref name="one"/> returns the file it made.</summary>
     public static Task Each(string title, string glyph, IReadOnlyList<string> paths, Func<string, FileJob, string> one) =>
@@ -62,16 +76,17 @@ internal sealed class FileJob
             try
             {
                 string message = work(this);
-                Finish(a => a.Done(message), () => Say(message));
+                Finish(a => Outcome.Done(a, _title, message));
             }
-            catch (OperationCanceledException) { Finish(a => a.Done(Loc.T("Stopped")), null); }
-            catch (Exception ex)
+            catch (OperationCanceledException) { Finish(a => a?.Done(Loc.T("Stopped"))); }
+            catch (Exception ex) { Finish(a => Outcome.Failed(a, _title, _glyph, Explain(ex))); }
+            finally
             {
-                string message = Explain(ex);
-                Finish(a => a.Fail(message), () => Activities.Start(_title, _glyph).Fail(message));
+                lock (Working) Working.Remove(this);
+                done.TrySetResult();
             }
-            finally { done.TrySetResult(); }
         }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "PearUI file action" };
+        lock (Working) Working[this] = done.Task;
         t.Start();
         Task.Delay(500).ContinueWith(_ => ShowActivity());
         return done.Task;
@@ -87,16 +102,15 @@ internal sealed class FileJob
         }
     }
 
-    private void Finish(Action<IActivity> shown, Action quick)
+    /// <param name="end">Gets the activity, or null when it was over before there was one.</param>
+    private void Finish(Action<IActivity> end)
     {
         lock (_gate)
         {
             _over = true;
-            if (_activity != null) shown(_activity); else quick?.Invoke();
+            end(_activity);
         }
     }
-
-    private static void Say(string message) => Application.Current?.Dispatcher.BeginInvoke(() => ShortcutToast.Show(null, message));
 
     /// <param name="fraction">Of the file it is on now, 0 to 1.</param>
     public void Progress(double fraction, string detail = null)
@@ -113,6 +127,7 @@ internal sealed class FileJob
     public string SaveAs(Func<string> name, Action<string> write)
     {
         string part = FreeName.Part(name());
+        Parts.Add(part);
         try
         {
             write(part);
@@ -120,7 +135,7 @@ internal sealed class FileJob
             for (int tries = 0; ; tries++)
             {
                 string target = name();   // asked again: something may have taken the name meanwhile
-                try { File.Move(part, target, overwrite: false); return target; }
+                try { File.Move(part, target, overwrite: false); Parts.Remove(part); return target; }
                 catch (IOException) when (tries < 5 && File.Exists(target)) { }
             }
         }
@@ -132,6 +147,7 @@ internal sealed class FileJob
     {
         for (int i = 0; i < 20 && File.Exists(part); i++)
             try { File.Delete(part); } catch { Thread.Sleep(100); }
+        if (!File.Exists(part)) Parts.Remove(part);
     }
 
     private static string Explain(Exception ex) => ex switch

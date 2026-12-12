@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text.Json;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using PearUI.Core;
@@ -20,7 +19,8 @@ internal static class Tiler
     private static Dispatcher _thread;
     private static WindowsTileHost _host;
     private static TileManager _manager;
-    private static DispatcherTimer _due, _late;
+    private static DispatcherTimer _due, _late, _save;
+    private static DispatcherTimer _desktops;                             // UI thread
     private static readonly Win32.WinEventDelegate Proc = OnWinEvent;     // kept: Windows calls it
     private static readonly List<IntPtr> Hooks = new();
     private static volatile HashSet<long> _tiled = new();                 // replaced as a whole, so any thread can read it
@@ -37,12 +37,14 @@ internal static class Tiler
 
     public static void Start()
     {
+        DesktopState.ListChanged += OnDesktopList;
+        TidyDesktops();
         if (S.Tiling is { Count: > 0 }) Listen(true);
     }
 
     /// <summary>PearUI quits: the windows stay as they are, and where they came from is kept for the next start.</summary>
     public static void Stop() =>
-        _thread?.Invoke(() => { Unhook(); SaveOrigins(); _due.Stop(); _late.Stop(); }, DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(2));
+        _thread?.Invoke(() => { Unhook(); _due.Stop(); _late.Stop(); _save.Stop(); SaveOrigins(wait: true); }, DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(2));
 
     /// <summary>The window has its place in a layout: nothing else should move it. Any thread.</summary>
     public static bool Owns(IntPtr hwnd) => _tiled.Contains(hwnd);
@@ -63,7 +65,7 @@ internal static class Tiler
         return all.FirstOrDefault(s => s.Bounds.Contains(p.X, p.Y)).Id ?? all.FirstOrDefault().Id ?? "";
     }
 
-    private static string Key(string screen) => DesktopState.Current.ToString("N") + "|" + screen;
+    private static string Key(string screen) => TileSpots.Key(DesktopState.Current, screen);
 
     /// <summary>On this screen, for the desktop in front.</summary>
     public static bool IsOn(string screen) => S.Tiling?.ContainsKey(Key(screen)) == true;
@@ -172,6 +174,7 @@ internal static class Tiler
     private static void Plan()
     {
         if (!_tiled.SetEquals(_manager.Tiled)) _tiled = _manager.Tiled.ToHashSet();
+        if (_manager.OriginsVersion != _saved && !_save.IsEnabled) _save.Start();
         _due.Stop();
         long due = _manager.Due;
         if (due == 0) return;
@@ -216,12 +219,39 @@ internal static class Tiler
     {
         var list = new List<(TileSpot, TileStyle)>();
         foreach (var (key, style) in S.Tiling)
-        {
-            int bar = key.IndexOf('|');
-            if (bar > 0 && Guid.TryParse(key[..bar], out var desktop))
-                list.Add((new(desktop, key[(bar + 1)..]), Enum.TryParse(style, out TileStyle s) ? s : TileStyle.Main));
-        }
+            if (TileSpots.TryParse(key, out var spot)) list.Add((spot, TileSpots.Style(style)));
         return list;
+    }
+
+    /// <summary>A desktop was added or closed. Explorer may write the list more than once, and a workspace notes the id of its new desktop just after.</summary>
+    private static void OnDesktopList()
+    {
+        if (_desktops == null)
+        {
+            _desktops = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            _desktops.Tick += (_, _) => { _desktops.Stop(); TidyDesktops(); };
+        }
+        _desktops.Stop();
+        _desktops.Start();
+    }
+
+    /// <summary>Nothing can switch tiling off on a desktop that is gone, so it would keep the thread and the hooks going for good.</summary>
+    private static void TidyDesktops()
+    {
+        S.Tiling ??= new();
+        S.TilingWaiting ??= new();
+        if (S.Tiling.Count == 0 && S.TilingWaiting.Count == 0) return;
+        var workspaces = (S.FocusModes ?? new()).Select(m => (m.Id, m.DesktopId)).ToList();
+        if (!TileSpots.Tidy(S.Tiling, S.TilingWaiting, DesktopState.All, DesktopState.Current, workspaces, out var closed, out var opened)) return;
+        SettingsStore.Save(raiseEvent: false);
+        Changed?.Invoke();
+        if (closed.Count > 0) Post(m => m.Closed(closed));
+        if (opened.Count > 0)
+        {
+            Listen(true);
+            Post(m => { foreach (var (spot, style) in opened) { m.Set(spot, true); m.SetStyle(spot, style); } });
+        }
+        if (S.Tiling.Count == 0) Listen(false);
     }
 
     private static void StartThread()
@@ -236,6 +266,8 @@ internal static class Tiler
             // Some windows get their title, or their desktop, only after they are shown.
             _late = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(700) };
             _late.Tick += (_, _) => { _late.Stop(); _manager.Soon(0); Plan(); };
+            _save = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+            _save.Tick += (_, _) => { _save.Stop(); SaveOrigins(wait: false); };
             _thread = Dispatcher.CurrentDispatcher;
             ready.Set();
             Dispatcher.Run();
@@ -337,36 +369,50 @@ internal static class Tiler
         });
     }
 
-    // ---------- where the windows came from, over a restart of PearUI ----------
+    // ---------- where the windows came from, over a restart or a crash of PearUI ----------
 
-    private sealed record Origin(long Window, uint Process, TileRect Frame, bool Maximized, TileScreen Screen);
-    private static string OriginsFile => Path.Combine(SettingsStore.Folder, "tiling.json");
+    private static readonly Lazy<TileOrigins> Origins = new(() => new(Path.Combine(SettingsStore.Folder, "tiling.json")));
+    private static readonly Dictionary<long, WindowMark> Marks = new();
+    private static bool _loaded;
+    private static int _saved;
+    private static long _number;
 
-    private static void SaveOrigins()
+    private static void SaveOrigins(bool wait)
     {
-        try
+        if (!_loaded) return;       // the file still has what is to be read
+        _saved = _manager.OriginsVersion;
+        var now = _manager.Origins().ToList();
+        foreach (long gone in Marks.Keys.Except(now.Select(o => o.Id)).ToList()) Marks.Remove(gone);
+        var list = new List<TileOrigin>();
+        foreach (var o in now)
         {
-            var list = _manager.Origins().Select(o => new Origin(o.Id, Pid(o.Id), o.Frame, o.Maximized, o.Screen)).ToList();
-            if (list.Count > 0) File.WriteAllText(OriginsFile, JsonSerializer.Serialize(list));
+            if (!Marks.TryGetValue(o.Id, out var mark)) Marks[o.Id] = mark = MarkOf(o.Id);
+            list.Add(new(o.Id, mark, o.Frame, o.Maximized, o.Screen));
         }
-        catch { }
+        long number = ++_number;
+        void Write() { try { Origins.Value.Write(list, number); } catch { } }      // the next change tries again
+        if (wait) Write(); else Task.Run(Write);
     }
 
+    /// <summary>Once: after that the manager knows better than the file.</summary>
     private static void LoadOrigins()
     {
-        try
-        {
-            if (!File.Exists(OriginsFile)) return;
-            foreach (var o in JsonSerializer.Deserialize<List<Origin>>(File.ReadAllText(OriginsFile)))
-                if (o.Process != 0 && Pid(o.Window) == o.Process) _manager.LoadOrigin(o.Window, o.Frame, o.Maximized, o.Screen);
-            File.Delete(OriginsFile);
-        }
-        catch { }
+        if (_loaded) return;
+        _loaded = true;
+        foreach (var o in Origins.Value.Read(MarkOf)) _manager.LoadOrigin(o.Window, o.Frame, o.Maximized, o.Screen);
     }
 
-    private static uint Pid(long hwnd)
+    private static WindowMark MarkOf(long hwnd)
     {
         Win32.GetWindowThreadProcessId((IntPtr)hwnd, out uint pid);
-        return pid;
+        if (pid == 0) return default;
+        long started = 0;
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            started = p.StartTime.ToFileTimeUtc();
+        }
+        catch { }       // it just ended, or Windows does not say
+        return new(pid, started, Win32.GetClass((IntPtr)hwnd));
     }
 }

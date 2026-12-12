@@ -27,7 +27,7 @@ internal static class WorkspacesPanel
 
         var list = new StackPanel { Margin = new Thickness(-8, 0, -8, 0) };
         body.Children.Add(list);
-        var hint = new TextBlock { Text = Loc.T("Win+Alt+1 to 9 goes to a workspace; with Shift, the window in front comes along. Nothing changes on your desktops until you use one.") };
+        var hint = new TextBlock { Text = Loc.T("Win+Alt+1 to 9 goes to a workspace; with Shift, the window in front comes along. These shortcuts start, and your desktops change, only once you use one.") };
         hint.SetResourceReference(FrameworkElement.StyleProperty, "Hint");
         hint.Margin = new Thickness(0, 6, 0, 8);
         body.Children.Add(hint);

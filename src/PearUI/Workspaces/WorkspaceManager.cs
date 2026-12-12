@@ -63,6 +63,7 @@ public static class WorkspaceManager
         public bool FileExists(string path) => File.Exists(path);
         public void OpenApps(FocusMode mode) => WorkspaceManager.OpenApps(mode);
         public void Save() => SettingsStore.Save(raiseEvent: false);
+        public void Later(Action run) => After(900, run);
 
         public void Changed()
         {
@@ -182,8 +183,8 @@ public static class WorkspaceManager
     }
 
     // ---------------------------------------------------------------- shortcuts and menus
-    /// <summary>Win+Alt+1 to 9 exist for as many workspaces as there are, and 0 (the list) once one is in use.</summary>
-    internal static bool HasShortcut(int number) => SettingsStore.Current.WorkspacesEnabled && (number == 0 ? Engine.InUse : number <= All.Count);
+    /// <summary>Once a workspace is in use, Win+Alt+1 to 9 exist for as many as there are, and 0 is the list. Until then other programs keep these keys.</summary>
+    internal static bool HasShortcut(int number) => Engine.InUse && number <= All.Count;
 
     internal static IEnumerable<ShortcutAction> ShortcutActions()
     {

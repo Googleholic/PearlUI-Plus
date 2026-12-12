@@ -19,9 +19,14 @@ public interface IDesktops
     void Rename(Guid desktop, string from, string to);
     /// <summary>False: there is one wallpaper for whatever desktop is in front, and the id below is ignored.</summary>
     bool WallpaperPerDesktop { get; }
-    /// <summary>Null when Windows does not answer.</summary>
+    /// <summary>The one picture Windows keeps for a desktop: empty when there is none, null when it does not answer.</summary>
     string GetWallpaper(Guid desktop);
+    /// <summary>Gives a desktop one picture, on all its monitors.</summary>
     bool SetWallpaper(Guid desktop, string file);
+    /// <summary>What each monitor shows now, on the desktop in front; null when Windows does not answer.</summary>
+    IReadOnlyList<(string Monitor, string File)> Monitors();
+    /// <summary>Gives each monitor its own picture, on the desktop in front.</summary>
+    bool SetMonitors(IReadOnlyList<(string Monitor, string File)> pictures);
 }
 
 /// <summary>The rest of PearUI, as far as workspaces need it.</summary>
@@ -34,6 +39,8 @@ public interface IWorkspaceHost
     /// <summary>Another workspace, or none, is in front: the Dock and the menu bar have to follow.</summary>
     void Changed();
     void Save();
+    /// <summary>Runs something when a desktop that has just come to the front has surely been drawn.</summary>
+    void Later(Action run);
 }
 
 /// <summary>What is kept in the settings file.</summary>
@@ -44,6 +51,7 @@ public interface IWorkspaceSettings
     string ActiveFocus { get; set; }
     bool QuietBeforeFocus { get; set; }
     Dictionary<string, string> WallpapersBeforeWorkspaces { get; set; }
+    List<Guid> DesktopsBeforeWorkspaces { get; set; }
 }
 
 /// <summary>
@@ -60,11 +68,16 @@ public sealed class WorkspaceEngine
     private readonly HashSet<Guid> _made = new();              // desktops made just now, which Windows has yet to list
     private readonly HashSet<string> _opened = new();          // workspaces whose apps were opened since PearUI started
     private readonly Dictionary<string, string> _shown = new();   // desktop -> the wallpaper we gave it
+    private readonly HashSet<string> _given = new(StringComparer.OrdinalIgnoreCase);      // every wallpaper we gave a desktop since PearUI started
+    private readonly HashSet<string> _half = new();               // desktops whose monitors still wait for their own pictures
+    private readonly HashSet<Guid> _unseen = new();               // desktops we made where nobody has been yet
+    private Guid _settled;                                        // the desktop in front, once its own wallpaper must be on the screen
+    private int _arrivals;
     private FocusMode _openOnArrival, _claim;
     private HashSet<Guid> _beforeClaim;
     private Guid _last, _cameFrom;
     private FocusMode _told;
-    private bool _synced, _stopped;
+    private bool _synced, _stopped, _toldInUse;
 
     public WorkspaceEngine(IDesktops desktops, IWorkspaceHost host, Func<IWorkspaceSettings> settings)
     {
@@ -92,7 +105,11 @@ public sealed class WorkspaceEngine
     private bool Exists(Guid id) => id != Guid.Empty && (_made.Contains(id) || _desktops.All.Contains(id));
 
     // ---------------------------------------------------------------- following the desktop in front
-    public void Start() => Sync();
+    public void Start()
+    {
+        _settled = _desktops.Current;
+        Sync();
+    }
 
     /// <summary>Another desktop came to the front, or the list of desktops changed.</summary>
     public void DesktopChanged()
@@ -102,6 +119,16 @@ public sealed class WorkspaceEngine
         {
             if (_last != Guid.Empty) _cameFrom = _last;
             _last = now;
+            // For a moment the monitors still show the desktop you came from.
+            _settled = Guid.Empty;
+            int arrival = ++_arrivals;
+            _host.Later(() =>
+            {
+                if (_stopped || arrival != _arrivals || _desktops.Current != now) return;
+                _settled = now;
+                _unseen.Remove(now);
+                SyncWallpapers();
+            });
             if (_claim != null)
             {
                 // The desktop made with the keyboard shortcut is the one that was not there before.
@@ -129,12 +156,22 @@ public sealed class WorkspaceEngine
         }
         _synced = true;
         SyncWallpapers();
-        if (here != _told) { _told = here; _host.Changed(); }
+        Tell();
         if (_openOnArrival != null && _openOnArrival == here)
         {
             _openOnArrival = null;
             _host.OpenApps(here);
         }
+    }
+
+    /// <summary>The shortcuts come and go with <see cref="InUse"/>, the Dock and the menu bar follow <see cref="Here"/>.</summary>
+    private void Tell()
+    {
+        var here = Here;
+        if (here == _told && InUse == _toldInUse) return;
+        _told = here;
+        _toldInUse = InUse;
+        _host.Changed();
     }
 
     /// <summary>Turns a mode on (null: the one that is on off), with its notifications. What was set before the first one comes back at the end.</summary>
@@ -206,10 +243,12 @@ public sealed class WorkspaceEngine
         Guid id = _desktops.Create(mode.Name);
         if (id == Guid.Empty) return false;
         _made.Add(id);
+        _unseen.Add(id);
         mode.DesktopId = id;
         _opened.Remove(mode.Id);
         _host.Save();
         SyncWallpapers();      // before you get there, so the old picture is never seen
+        Tell();
         return true;
     }
 
@@ -261,9 +300,9 @@ public sealed class WorkspaceEngine
     private void Refresh()
     {
         _host.Save();
-        var told = _told;
+        var told = (_told, _toldInUse);
         Sync();
-        if (told == _told) _host.Changed();       // icon, name or Dock apps may be different even when the workspace is the same
+        if (told == (_told, _toldInUse)) _host.Changed();       // icon, name or Dock apps may be different even when the workspace is the same
     }
 
     /// <summary>PearUI quits: the notifications and wallpapers are what they were before. The next start puts the workspace back.</summary>
@@ -276,6 +315,9 @@ public sealed class WorkspaceEngine
     }
 
     // ---------------------------------------------------------------- wallpaper
+    // Windows keeps one picture per desktop. Two monitors with different pictures can only be read, and put back, while their desktop
+    // is in front. So with several monitors a desktop gets its workspace's picture once it has been seen, and a note of different
+    // pictures is kept until they could be put back one by one.
     private void SyncWallpapers()
     {
         var before = S.WallpapersBeforeWorkspaces ??= new();
@@ -288,12 +330,12 @@ public sealed class WorkspaceEngine
 
         foreach (var key in before.Keys.Where(k => !want.ContainsKey(k)).ToList())
         {
-            Guid id = key == "" ? Guid.Empty : Guid.TryParse(key, out var g) ? g : Guid.Empty;
             // An empty desktop list means Windows did not answer, not that the desktop is gone: keep it for later.
             if (key != "" && _desktops.All.Count == 0) continue;
             _shown.Remove(key);
-            if ((key == "" || Exists(id)) && !_desktops.SetWallpaper(id, before[key])) continue;      // Explorer is busy or gone: again next time
+            if (!PutBack(key, before[key])) continue;      // Explorer is busy or gone, or the desktop is not in front: again next time
             before.Remove(key);
+            _half.Remove(key);
             _host.Save();
         }
         foreach (var (key, file) in want)
@@ -303,11 +345,94 @@ public sealed class WorkspaceEngine
             Guid id = key == "" ? Guid.Empty : Guid.Parse(key);
             if (!before.ContainsKey(key))
             {
-                if (_desktops.GetWallpaper(id) is not { } original) continue;      // no answer: don't replace what can't be put back
+                if ((key == "" ? Join(_desktops.Monitors()) : Original(id)) is not { } original) continue;      // not known yet: don't replace what can't be put back
+                if (before.Count == 0)
+                {
+                    var old = S.DesktopsBeforeWorkspaces ?? new();
+                    S.DesktopsBeforeWorkspaces = _desktops.All.Where(d => old.Contains(d) || !IsOurs(_desktops.GetWallpaper(d) ?? "")).ToList();
+                }
                 before[key] = original;
                 _host.Save();          // first the note, then the change
             }
-            if (_desktops.SetWallpaper(id, file)) _shown[key] = file;
+            if (!_desktops.SetWallpaper(id, file)) continue;
+            _shown[key] = file;
+            _given.Add(file);
+            _half.Remove(key);
         }
     }
+
+    /// <summary>True when the note is no longer needed.</summary>
+    private bool PutBack(string key, string note)
+    {
+        Guid id = key == "" ? Guid.Empty : Guid.TryParse(key, out var g) ? g : Guid.Empty;
+        if (key != "" && !Exists(id)) return true;
+        var monitors = Split(note);
+        if (key == "") return monitors == null ? _desktops.SetWallpaper(id, note) : _desktops.SetMonitors(monitors);
+        if (monitors == null) return _desktops.SetWallpaper(id, note);
+
+        string first = monitors[0].File;
+        if (id == _settled && id == _desktops.Current)
+        {
+            if (_half.Contains(key))
+            {
+                if (_desktops.GetWallpaper(id) is not { } now) return false;
+                if (!Same(now, first)) return true;      // the user picked another one since
+            }
+            return _desktops.SetMonitors(monitors);
+        }
+        // Until you get there: the first monitor's picture on all of them, rather than the workspace's.
+        if (!_half.Contains(key) && _desktops.SetWallpaper(id, first)) _half.Add(key);
+        return false;
+    }
+
+    /// <summary>What a desktop we have not touched looks like, as it goes in the note. Null when that can't be told (yet).</summary>
+    private string Original(Guid id)
+    {
+        if (_desktops.GetWallpaper(id) is not { } record || _desktops.Monitors() is not { Count: > 0 } monitors) return null;
+        // A new desktop can start with the picture of the one it was made from, which may be a workspace's. One that was there before can't.
+        bool own = S.DesktopsBeforeWorkspaces?.Contains(id) == true;
+        bool good = record != "" && (own || !IsOurs(record));
+        if (_unseen.Contains(id)) return good ? record : Plain(id);      // nobody has chosen anything for it yet
+        if (monitors.Count == 1 && record != "" && (!good || _host.FileExists(record))) return good ? record : Plain(id);
+
+        if (id != _settled || id != _desktops.Current) return null;
+        string instead = good ? record : null;
+        var found = new List<(string, string)>();
+        foreach (var (monitor, file) in monitors)
+        {
+            string use = !IsOurs(file) || own && Same(file, record) ? file : instead ??= Plain(id);
+            if (use == null) return null;
+            found.Add((monitor, use));
+        }
+        return Join(found);
+    }
+
+    /// <summary>The user's own picture for a desktop that has none: that of the desktop it was made from, or else of any other.</summary>
+    private string Plain(Guid id)
+    {
+        var before = S.WallpapersBeforeWorkspaces;
+        foreach (Guid from in new[] { _desktops.Current, _cameFrom })
+        {
+            if (from == id || from == Guid.Empty) continue;
+            if (before.TryGetValue(from.ToString(), out var note)) return First(note);
+            if (_desktops.GetWallpaper(from) is { Length: > 0 } record && (!IsOurs(record) || S.DesktopsBeforeWorkspaces?.Contains(from) == true)) return record;
+        }
+        return before.Values.Select(First).FirstOrDefault(f => f != "");
+    }
+
+    /// <summary>A workspace's picture that is or was on some desktop because we put it there.</summary>
+    private bool IsOurs(string file) => file != "" && (_given.Contains(file)
+        || Modes.Any(m => Same(m.Wallpaper, file) && S.WallpapersBeforeWorkspaces.ContainsKey(m.DesktopId.ToString())));
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    private static string First(string note) => Split(note)?[0].File ?? note;
+
+    // A note is one file, or "monitor|file" lines when the monitors differ ('|' can't be in a path).
+    private static string Join(IReadOnlyList<(string Monitor, string File)> monitors) =>
+        monitors is not { Count: > 0 } ? null
+        : monitors.All(m => Same(m.File, monitors[0].File)) ? monitors[0].File
+        : string.Join("\n", monitors.Select(m => m.Monitor + "|" + m.File));
+
+    private static List<(string Monitor, string File)> Split(string note) =>
+        !note.Contains('|') ? null : note.Split('\n').Select(l => (l[..l.LastIndexOf('|')], l[(l.LastIndexOf('|') + 1)..])).ToList();
 }

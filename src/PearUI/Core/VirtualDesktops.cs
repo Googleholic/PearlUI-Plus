@@ -62,6 +62,7 @@ public static class VirtualDesktops
     public static void GoTo(int number)
     {
         number = Math.Clamp(number, 1, MaxDesktops);
+        if (VirtualDesktopApi.IsSupported) LetGo();
         if (VirtualDesktopApi.IsSupported && VirtualDesktopApi.SwitchTo(number)) { RefreshSoon(); ActivateSoon(IntPtr.Zero); return; }
         GoToWithKeys(number);
     }
@@ -69,11 +70,39 @@ public static class VirtualDesktops
     /// <summary>Goes to the desktop with this id, and gives <paramref name="bring"/> (or else its top window) the keyboard.</summary>
     public static bool GoTo(Guid id, IntPtr bring = default)
     {
-        if (VirtualDesktopApi.SwitchTo(id)) { RefreshSoon(); ActivateSoon(bring); return true; }
+        if (VirtualDesktopApi.ById) LetGo();
+        if (VirtualDesktopApi.SwitchTo(id)) { RefreshSoon(); ActivateSoon(bring, id); HoldSoon(id); return true; }
         int index = DesktopState.All.ToList().IndexOf(id);
         if (index < 0 || index >= MaxDesktops) return false;
         GoToWithKeys(index + 1);
         return true;
+    }
+
+    /// <summary>
+    /// Gives the keyboard to the wallpaper, which is on every desktop. A menu that closes hands it back to the window it was opened
+    /// over, and Windows follows that window: straight back to the desktop you are leaving, so a click seemed to do nothing.
+    /// </summary>
+    public static void LetGo()
+    {
+        IntPtr shell = Win32.GetShellWindow();
+        if (shell != IntPtr.Zero && Win32.GetForegroundWindow() != shell) Win32.SetForegroundWindow(shell);
+    }
+
+    private static int _switches;
+
+    /// <summary>A window that takes the keyboard in the same moment can still undo the switch: look twice, and go again if it did.</summary>
+    private static void HoldSoon(Guid id)
+    {
+        var ui = System.Windows.Application.Current?.Dispatcher;
+        if (ui == null) return;
+        int mine = ++_switches;
+        foreach (int ms in new[] { 90, 200 })
+            _ = Task.Delay(ms).ContinueWith(_ => ui.BeginInvoke(() =>
+            {
+                if (mine != _switches || DesktopState.Current == id) return;
+                LetGo();
+                VirtualDesktopApi.SwitchTo(id);
+            }));
     }
 
     /// <summary>Makes a desktop and goes there with Win+Ctrl+D, where the internal interface is not known.</summary>
@@ -90,7 +119,7 @@ public static class VirtualDesktops
     /// until you clicked one. Give the focus to <paramref name="preferred"/> (a window you just moved), or otherwise to the window
     /// that is on top on this desktop, once Windows has finished switching.
     /// </summary>
-    private static void ActivateSoon(IntPtr preferred)
+    private static void ActivateSoon(IntPtr preferred, Guid on = default)
     {
         var ui = System.Windows.Application.Current?.Dispatcher;
         if (ui == null) return;
@@ -102,6 +131,8 @@ public static class VirtualDesktops
                 if (preferred != IntPtr.Zero && Win32.IsWindow(preferred)) { Win32.ActivateWindow(preferred); return; }
 
                 var windows = WindowTracker.Instance.Apps.OrderBy(a => a.ZOrder).SelectMany(a => a.Windows).ToList();
+                // A list from before the switch would take you back.
+                if (on != Guid.Empty) windows.RemoveAll(w => DesktopState.Of(w.Hwnd) is var d && d != Guid.Empty && d != on);
                 IntPtr fg = Win32.GetForegroundWindow();
                 if (windows.Any(w => w.Hwnd == fg)) return;                 // a window on this desktop already has the focus
                 var top = windows.FirstOrDefault(w => !w.Minimized && !Win32.IsIconic(w.Hwnd));

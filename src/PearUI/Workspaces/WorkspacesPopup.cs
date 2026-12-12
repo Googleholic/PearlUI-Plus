@@ -67,6 +67,13 @@ internal sealed class WorkspacesPopup : BarPopup
         Dispatcher.BeginInvoke(run);      // after the popup is gone, so the keyboard goes where the action puts it
     }
 
+    /// <summary>For going to another desktop: closing must not give the keyboard back to a window on this one (see <see cref="VirtualDesktops.LetGo"/>).</summary>
+    private void Leave(Action go)
+    {
+        VirtualDesktops.LetGo();
+        Then(go);
+    }
+
     private Border Line(Border plate, string name, bool current, IEnumerable<(RunningApp App, AppWindow Window)> windows, Action<IntPtr> go, Func<List<GlassMenu.Entry>> menu)
     {
         var line = new DockPanel();
@@ -87,7 +94,7 @@ internal sealed class WorkspacesPopup : BarPopup
             string source = app.IconSource;
             ShellIcons.LoadInto(icon, source == null ? null : AppCatalog.Instance.IconFor(source), 64);
             IntPtr hwnd = window.Hwnd;
-            icon.MouseLeftButtonUp += (_, e) => { e.Handled = true; Then(() => { if (current) Win32.ActivateWindow(hwnd); else go(hwnd); }); };
+            icon.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (current) Then(() => Win32.ActivateWindow(hwnd)); else Leave(() => go(hwnd)); };
             icons.Children.Add(icon);
         }
         if (open.Count > MaxIcons)
@@ -108,7 +115,7 @@ internal sealed class WorkspacesPopup : BarPopup
             TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(10, 0, 0, 0),
         });
 
-        var row = WorkspaceUi.Row(line, () => Then(() => go(IntPtr.Zero)));
+        var row = WorkspaceUi.Row(line, () => Leave(() => go(IntPtr.Zero)));
         if (current)
         {
             // The one you are in keeps its background, also after the pointer has passed over it.

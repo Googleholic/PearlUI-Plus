@@ -63,6 +63,7 @@ public sealed class WindowFitter : IDisposable
     {
         if (!SettingsStore.Current.KeepWindowsClear) return;
         if (hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd) || !Win32.IsWindowVisible(hwnd)) return;
+        if (Tiling.Tiler.Owns(hwnd)) return; // its place in the layout is inside the work area already
         if (Win32.IsIconic(hwnd) || Win32.IsZoomed(hwnd)) return; // the OS already fits maximized windows
         if (Win32.GetWindow(hwnd, Win32.GW_OWNER) != IntPtr.Zero) return; // dialogs follow their owner
         if (GameDetector.IsGameWindow(hwnd)) return; // games manage their own window

@@ -1,6 +1,6 @@
 namespace PearUI.Tiling;
 
-internal enum TileStyle { Main, Dwindle }
+public enum TileStyle { Main, Dwindle }
 
 /// <summary>The windows of one screen of one desktop, and how they share it. Knows nothing about real windows, only their ids.</summary>
 internal abstract class TileLayout

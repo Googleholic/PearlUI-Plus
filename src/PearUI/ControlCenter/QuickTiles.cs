@@ -41,6 +41,7 @@ internal static class QuickTiles
         new() { Id = "location", Label = "Location", Glyph = "\uE707", ReadAsync = () => Task.FromResult(Location.Read()), Run = () => Launch.Settings("privacy-location") },
         // Windows keeps Night Light in an undocumented registry value that changes between versions, so this opens its settings page.
         new() { Id = "nightlight", Label = "Night", FullName = "Night Light", Glyph = "\uEC8A", Run = () => Launch.Settings("nightlight") },
+        new() { Id = "tiling", Label = "Tiling", FullName = "Tile the windows of this desktop", Glyph = "\uECA5", ReadAsync = () => Task.FromResult(Tiling.Tiler.Tile()), SetAsync = on => { Tiling.Tiler.Set(Tiling.Tiler.ScreenAtPointer(), on); return Task.CompletedTask; } },
     };
 
     /// <summary>What a new profile shows.</summary>

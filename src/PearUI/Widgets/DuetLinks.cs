@@ -20,12 +20,4 @@ internal static class DuetLinks
 
     /// <summary>Only a web address may be handed to the browser: never a file or an app's own link.</summary>
     public static bool MayOpenOutside(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme is "https" or "http" or "mailto");
-
-    /// <summary>A saved "left,top,width,height"; null when it makes no sense.</summary>
-    public static (int X, int Y, int W, int H)? Bounds(string saved)
-    {
-        var p = (saved ?? "").Split(',');
-        return p.Length == 4 && int.TryParse(p[0], out int x) && int.TryParse(p[1], out int y) && int.TryParse(p[2], out int w) && int.TryParse(p[3], out int h) && w >= 200 && h >= 200
-            ? (x, y, w, h) : null;
-    }
 }

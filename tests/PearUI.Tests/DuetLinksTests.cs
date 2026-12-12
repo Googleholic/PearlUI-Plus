@@ -27,15 +27,4 @@ public class DuetLinksTests
     [InlineData("ms-settings:display", false)]
     [InlineData("nonsense", false)]
     public void Only_web_addresses_go_to_the_browser(string url, bool opens) => Assert.Equal(opens, DuetLinks.MayOpenOutside(url));
-
-    [Fact]
-    public void The_saved_place_is_read_back() => Assert.Equal((-2160, 40, 440, 680), DuetLinks.Bounds("-2160,40,440,680"));
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("1,2,3")]
-    [InlineData("1,2,x,4")]
-    [InlineData("0,0,10,10")]
-    public void A_damaged_place_is_ignored(string saved) => Assert.Null(DuetLinks.Bounds(saved));
 }

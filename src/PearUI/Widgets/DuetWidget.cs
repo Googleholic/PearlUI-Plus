@@ -1,64 +1,153 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Shapes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using PearUI.Core;
 using PearUI.Native;
 
 namespace PearUI.Widgets;
 
 /// <summary>
-/// A card that waits on the desktop; a click opens the Claude Duet chat beside it (<see cref="DuetWindow"/>), another click puts it away.
-/// The card itself costs nothing: no web page is loaded until it is clicked.
+/// The Claude Duet chat, always there on the desktop: claude.ai/duet itself, drawn by the Edge component every Windows 11 has. You sign in there
+/// once, on Claude's own page. PearUI puts nothing into the page and reads nothing from it, and the sign-in stays in a folder of its own.
+/// The strip above the page is what moves the widget and has its menu: the page keeps the mouse for itself.
 /// </summary>
 internal sealed class DuetWidget : WidgetContent
 {
-    private readonly TextBlock _hint = Label(12, FontWeights.Normal, "Brush.SecondaryText");
+    private static string Folder => Path.Combine(Environment.GetEnvironmentVariable("PEARUI_DATA")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PearUI"), "duet");
+
+    private readonly Grid _page = new();
+    private readonly TextBlock _note = Label(13, FontWeights.Normal, "Brush.SecondaryText");
+    private WebView2 _web;
+    private bool _closed, _pointless;
 
     public override string Kind => "Duet";
+    public override bool TakesTyping => true;
 
     public DuetWidget(string size) : base(size)
     {
-        // Two speech bubbles: a conversation, not anybody's logo.
-        var picture = new Canvas { Width = 40, Height = 34, HorizontalAlignment = HorizontalAlignment.Left };
-        picture.Children.Add(Bubble("M4,0 H22 A4,4 0 0 1 26,4 V14 A4,4 0 0 1 22,18 H10 L4,23 V18 A4,4 0 0 1 0,14 V4 A4,4 0 0 1 4,0 Z", Color.FromRgb(0xD9, 0x77, 0x57)));
-        var second = Bubble("M4,0 H18 A4,4 0 0 1 22,4 V12 A4,4 0 0 1 18,16 V21 L12,16 H4 A4,4 0 0 1 0,12 V4 A4,4 0 0 1 4,0 Z", Color.FromRgb(0xF0, 0xC2, 0xAE));
-        Canvas.SetLeft(second, 17);
-        Canvas.SetTop(second, 12);
-        picture.Children.Add(second);
-
-        var title = Label(IsMedium ? 17 : 15, FontWeights.SemiBold);
+        var title = Label(12.5, FontWeights.SemiBold);
         title.Text = "Claude Duet";
-        _hint.TextWrapping = TextWrapping.Wrap;
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
-        words.Children.Add(title);
-        words.Children.Add(_hint);
-        picture.VerticalAlignment = VerticalAlignment.Top;
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        title.VerticalAlignment = VerticalAlignment.Center;
+        var outside = new Button
+        {
+            Content = "\uE8A7", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Width = 26, Height = 24, Padding = new Thickness(0),
+            ToolTip = Loc.T("Open in your browser"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(outside, Loc.T("Open in your browser"));
+        if (Application.Current?.TryFindResource("FlatButton") is Style flat) outside.Style = flat;
+        outside.Click += (_, _) => Launch.Open(DuetLinks.Home);
 
-        var root = new Grid { Margin = new Thickness(Pad), Background = Brushes.Transparent };
-        root.Children.Add(picture);
-        root.Children.Add(words);
+        var bar = new Grid { Height = 34, Background = Brushes.Transparent };
+        bar.Children.Add(title);
+        bar.Children.Add(outside);
+        _note.TextWrapping = TextWrapping.Wrap;
+        _note.TextAlignment = TextAlignment.Center;
+        _note.Margin = new Thickness(28);
+        _note.HorizontalAlignment = HorizontalAlignment.Center;
+        _note.VerticalAlignment = VerticalAlignment.Center;
+        _page.Margin = new Thickness(6, 0, 6, 8);
+        _page.Children.Add(_note);
+
+        var root = new DockPanel { Background = Brushes.Transparent };
+        DockPanel.SetDock(bar, System.Windows.Controls.Dock.Top);
+        root.Children.Add(bar);
+        root.Children.Add(_page);
         Root = root;
-        DuetWindow.OpenChanged += Refresh;
-        Refresh();
+        AccessibleName = "Claude Duet";
+        root.Loaded += (_, _) => { if (_web == null) Load(); };
     }
 
-    private static Path Bubble(string shape, Color color) => new() { Data = Geometry.Parse(shape), Fill = new SolidColorBrush(color) };
-
-    private void Refresh()
+    /// <summary>Once a minute: a page that could not be opened (no internet yet at sign-in) or that stopped is tried again.</summary>
+    public override void Update(DateTime now)
     {
-        _hint.Text = DuetWindow.IsOpen ? Loc.T("Click to put the chat away") : Loc.T("Click to talk to Claude");
-        AccessibleName = "Claude Duet, " + _hint.Text;
+        if (_web == null && !_pointless && Root.IsLoaded) Load();
     }
-
-    public override void Update(DateTime now) => Refresh();
 
     public override void OnClick()
     {
-        Win32.RECT card = default;
-        if (Window.GetWindow(Root) is { } w) Win32.GetWindowRect(new System.Windows.Interop.WindowInteropHelper(w).Handle, out card);
-        DuetWindow.Toggle(card);
+        if (_web == null) Load(); else _web.Focus();
     }
 
-    public override void Dispose() => DuetWindow.OpenChanged -= Refresh;
+    private async void Load()
+    {
+        if (_closed) return;
+        _pointless = false;
+        Say("Opening Claude Duet…");
+        var web = _web = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.Transparent, Visibility = Visibility.Hidden };
+        _page.Children.Insert(0, web);
+        try
+        {
+            var environment = await CoreWebView2Environment.CreateAsync(null, Folder);
+            if (_web != web) return;
+            await web.EnsureCoreWebView2Async(environment);
+            if (_web != web) return;
+            var core = web.CoreWebView2;
+            var s = core.Settings;
+            // Nothing of PearUI can be reached from the page, and the page can't talk to PearUI.
+            (s.AreHostObjectsAllowed, s.IsWebMessageEnabled, s.AreDevToolsEnabled, s.IsStatusBarEnabled) = (false, false, false, false);
+            (s.IsPasswordAutosaveEnabled, s.IsGeneralAutofillEnabled) = (false, false);
+            core.NavigationStarting += (_, e) =>
+            {
+                if (DuetLinks.StaysInside(e.Uri)) return;
+                e.Cancel = true;
+                OpenOutside(e.Uri, e.IsUserInitiated);
+            };
+            core.NewWindowRequested += (_, e) =>
+            {
+                if (DuetLinks.StaysInside(e.Uri)) return;   // a sign-in page in a small window of its own
+                e.Handled = true;
+                OpenOutside(e.Uri, e.IsUserInitiated);
+            };
+            core.NavigationCompleted += (_, e) =>
+            {
+                // It is never given the keyboard here: that would take it from whatever you are typing in.
+                if (e.IsSuccess || e.HttpStatusCode != 0) { web.Visibility = Visibility.Visible; _note.Visibility = Visibility.Collapsed; }
+                else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled && web.Visibility != Visibility.Visible)
+                    Root.Dispatcher.BeginInvoke(() => Fail(web, "Claude can't be reached. It is tried again every minute."));
+            };
+            core.ProcessFailed += (_, e) =>
+            {
+                if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
+                    Root.Dispatcher.BeginInvoke(() => Fail(web, "The chat stopped. It opens again in a minute, or when you click here."));
+            };
+            core.Navigate(DuetLinks.Home);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            _pointless = true;
+            Fail(web, "This PC doesn't have Microsoft's WebView2, which draws the chat. The button above opens Duet in your browser.");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Note(ex);
+            Fail(web, "The chat couldn't be opened. The button above opens Duet in your browser.");
+        }
+    }
+
+    private static void OpenOutside(string url, bool clicked) { if (clicked && DuetLinks.MayOpenOutside(url)) Launch.Open(url); }
+
+    private void Say(string text) { _note.Text = Loc.T(text); _note.Visibility = Visibility.Visible; }
+
+    private void Fail(WebView2 web, string text)
+    {
+        if (_web != web) return;
+        DropPage();
+        if (!_closed) Say(text);
+    }
+
+    private void DropPage()
+    {
+        var web = _web;
+        _web = null;
+        if (web == null) return;
+        _page.Children.Remove(web);
+        try { web.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+    }
+
+    public override void Dispose() { _closed = true; DropPage(); }
 }

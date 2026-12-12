@@ -19,7 +19,7 @@ namespace PearUI.Widgets;
 /// (<see cref="RaiseAboveDesktop"/>) and puts them back at the bottom as soon as an app is in front again.
 /// It is never parented into the desktop's WorkerW: that breaks with Explorer restarts and wallpaper tools.
 ///
-/// It never takes focus (no activation on click); drag moves it on an 8 DIP grid and right-click opens its menu.
+/// It never takes focus (no activation on click) unless you type in it (<see cref="WidgetContent.TakesTyping"/>); drag moves it on an 8 DIP grid and right-click opens its menu.
 /// </summary>
 internal sealed class WidgetWindow : OverlayWindow
 {
@@ -48,13 +48,18 @@ internal sealed class WidgetWindow : OverlayWindow
     private Win32.POINT _pressCursor;
     private Win32.RECT _pressRect;
 
-    public WidgetWindow(WidgetPlacement placement, WidgetContent body) : base(SurfaceKind.Popup, noActivate: true)
+    public WidgetWindow(WidgetPlacement placement, WidgetContent body) : base(body.TakesTyping && !Backdrop.BlurAvailable ? SurfaceKind.Clear : SurfaceKind.Popup, noActivate: true)
     {
         Placement = placement;
         Body = body;
         Topmost = false; // every other shell surface is topmost; widgets live at the bottom instead (see the class notes)
         Title = "PearUI Widget";
         Focusable = false;
+        if (body.TakesTyping)
+        {
+            NoActivate = false;        // a click in it may take the keyboard; showing it still doesn't
+            if (Kind == SurfaceKind.Clear && body.Root is System.Windows.Controls.Panel panel) panel.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "Brush.PopupBackground");
+        }
         SizeToContent = SizeToContent.Manual;
         WindowStartupLocation = WindowStartupLocation.Manual;
         var size = WidgetLayout.SizeOf(placement.Kind, placement.Size);

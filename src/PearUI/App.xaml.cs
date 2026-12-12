@@ -40,6 +40,7 @@ public partial class App : Application
     private AllApps.AllAppsWindow _allApps;
     private Shell.HotCorners _hotCorners;
     private WindowFitter _windowFitter;
+    private SurfaceRepair _surfaceRepair;
     private Shell.StartMenuBlocker _startBlocker;
     private WindowControls.CaptionButtonHider _captionHider;
     private WindowControls.WindowHookInjector _hookInjector;
@@ -173,6 +174,7 @@ public partial class App : Application
             Efficiency.Changed += () => { if (_hotCorners != null) _hotCorners.Interval = Efficiency.Interval(Poll.HotCorners); };
         });
         Guard("window fitter", () => _windowFitter = new WindowFitter());
+        Guard("surface repair", () => _surfaceRepair = new SurfaceRepair());
         Guard("caption buttons", () => _captionHider = new WindowControls.CaptionButtonHider());
         Guard("window controls hook", () => _hookInjector = new WindowControls.WindowHookInjector());
         Guard("window animations", WindowControls.WindowAnimator.Warm);

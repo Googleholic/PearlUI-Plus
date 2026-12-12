@@ -32,7 +32,6 @@ public partial class App : Application
     private Forms.NotifyIcon _tray;
 
     private readonly List<MenuBarWindow> _menuBars = new();
-    private DockWindow _dock;
     private LauncherWindow _launcher;
     private ControlCenterWindow _controlCenter;
     private SettingsWindow _settings;
@@ -376,10 +375,10 @@ public partial class App : Application
         if (changed(x => x.MenuBarEnabled) || changed(x => x.MenuBarAllDisplays) || changed(x => x.MenuBarAutoHide)) Guard("menu bar", RebuildMenuBars);
 
         if (changed(x => x.DockEnabled) || changed(x => x.DockIconSize) || changed(x => x.DockMagnification)
-            || changed(x => x.DockMagnifiedSize) || changed(x => x.DockAutoHide) || changed(x => x.DockCornerRadius) || changed(x => x.DockMinimizedWindows))
+            || changed(x => x.DockMagnifiedSize) || changed(x => x.DockAutoHide) || changed(x => x.DockCornerRadius) || changed(x => x.DockMinimizedWindows) || changed(x => x.DockAllDisplays))
             Guard("dock", RebuildDock);
         else
-            Guard("dock items", () => _dock?.RebuildItems()); // pins / running-apps / All Apps item
+            Guard("dock items", DockWindow.RefreshAll); // pins / running-apps / All Apps item
 
         Guard("hotkeys", () =>
         {
@@ -465,11 +464,7 @@ public partial class App : Application
     private void RebuildDock()
     {
         if (DeferWhileGameInFront()) return;
-        _dock?.Close();
-        _dock = null;
-        if (!SettingsStore.Current.DockEnabled) return;
-        _dock = new DockWindow(Forms.Screen.PrimaryScreen);
-        _dock.ShowDock();
+        if (SettingsStore.Current.DockEnabled) DockWindow.OpenAll(); else DockWindow.CloseAll();
     }
 
     private void RegisterLauncherHotkey()
@@ -533,11 +528,11 @@ public partial class App : Application
     {
         center = default;
         iconWidthPx = 0;
-        return _dock != null && _dock.TryGetIconCenter(hwnd, out center, out iconWidthPx);
+        return DockWindow.For(hwnd) is { } dock && dock.TryGetIconCenter(hwnd, out center, out iconWidthPx);
     }
 
-    /// <summary>A Dock window to place other topmost windows just below, so they never cover the Dock. Zero when the Dock is hidden.</summary>
-    public IntPtr DockZAnchor() => _dock?.ZAnchor() ?? IntPtr.Zero;
+    /// <summary>The Dock of a window's monitor, to place other topmost windows just below so they never cover it. Zero when it is hidden.</summary>
+    public IntPtr DockZAnchor(IntPtr hwnd) => DockWindow.For(hwnd)?.ZAnchor() ?? IntPtr.Zero;
 
     public bool ControlCenterOpen => _controlCenter?.IsVisible == true;
 
@@ -771,7 +766,7 @@ public partial class App : Application
         {
             foreach (var m in _menuBars) m.Close(); // unregisters the AppBars, releasing reserved screen space
             _menuBars.Clear();
-            _dock?.Close();
+            DockWindow.CloseAll();
             _trafficLights?.Close();
         }
         catch { }

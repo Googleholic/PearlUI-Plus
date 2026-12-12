@@ -156,7 +156,7 @@ public sealed class WorkspaceEngine
         }
         _synced = true;
         SyncWallpapers();
-        Tell();
+        Tell(here);   // the one this was about: when the desktop changed again meanwhile, the next call has to see the difference
         if (_openOnArrival != null && _openOnArrival == here)
         {
             _openOnArrival = null;
@@ -165,9 +165,8 @@ public sealed class WorkspaceEngine
     }
 
     /// <summary>The shortcuts come and go with <see cref="InUse"/>, the Dock and the menu bar follow <see cref="Here"/>.</summary>
-    private void Tell()
+    private void Tell(FocusMode here)
     {
-        var here = Here;
         if (here == _told && InUse == _toldInUse) return;
         _told = here;
         _toldInUse = InUse;
@@ -248,7 +247,7 @@ public sealed class WorkspaceEngine
         _opened.Remove(mode.Id);
         _host.Save();
         SyncWallpapers();      // before you get there, so the old picture is never seen
-        Tell();
+        Tell(Here);
         return true;
     }
 

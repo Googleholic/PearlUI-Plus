@@ -69,7 +69,8 @@ public class WorkspaceTests
         public bool FileExists(string path) => path != "gone.jpg";
         public void OpenApps(FocusMode m) => Opened.Add(m.Name);
         public void Changed() => Changes++;
-        public void Save() { }
+        public Action OnSave;
+        public void Save() => OnSave?.Invoke();
     }
 
     private readonly FakeWindows _w = new();
@@ -126,6 +127,23 @@ public class WorkspaceTests
     }
 
     // ---------------------------------------------------------------- switching
+    [Fact]
+    public void Being_pulled_back_while_a_workspace_turns_on_does_not_leave_it_on()
+    {
+        _e.Start();
+        var from = _w.Front;
+        _e.Go(_editing);
+        _w.Show(from);
+        // Windows goes back while the engine is in the middle of it, and tells about that afterwards.
+        _w.OnSave = () => _w.Front = from;
+        _w.Show(_editing.DesktopId);
+        _w.OnSave = null;
+        _w.Show(from);
+        Assert.Null(_e.Here);
+        Assert.Null(_s.ActiveFocus);
+        Assert.False(_w.QuietNow);
+    }
+
     [Fact]
     public void First_use_makes_the_desktop_and_opens_the_apps_once()
     {

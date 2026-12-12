@@ -351,6 +351,7 @@ public static class LiquidGlass
                 if (s._shown && s._placed.Left < _placed.Right + 2 * room && s._placed.Right > _placed.Left - 2 * room &&
                     s._placed.Top < _placed.Bottom + 2 * room && s._placed.Bottom > _placed.Top - 2 * room) { without.Add(s._hwnd); without.Add(s._src.Handle); }
             if (!without.Contains(_hwnd)) { without.Add(_hwnd); without.Add(_src.Handle); }
+            without.AddRange(Core.ScreenBrightness.DimWindows);
             _lens.Show(new Win32.RECT { Left = _placed.Left - room, Top = _placed.Top - room, Right = _placed.Right + room, Bottom = _placed.Bottom + room }, without);
         }
 

@@ -18,7 +18,7 @@ namespace PearUI.Dock;
 /// <summary>The dock: pinned + running apps, Downloads and Recycle Bin, with magnification and bounce.</summary>
 public partial class DockWindow : OverlayWindow
 {
-    private enum Kind { App, Separator, Downloads, Trash, AllApps, MissionControl }
+    private enum Kind { App, Separator, Downloads, Trash, AllApps, MissionControl, Folder, Window }
 
     private sealed class Item
     {
@@ -27,6 +27,8 @@ public partial class DockWindow : OverlayWindow
         public string Name;
         public PinnedApp Pin;
         public RunningApp Running;
+        public DockFolder Folder;
+        public IntPtr Window;     // a minimised window
         public string LaunchTarget; // for background apps that are not pinned
         public string IconSource;
         public ItemView View;
@@ -45,6 +47,9 @@ public partial class DockWindow : OverlayWindow
         public TranslateTransform Bounce;
         public Ellipse Dot;
         public Rectangle Line; // separators only
+        public FrameworkElement Badge;   // apps only
+        public Border BadgePlate;
+        public TextBlock BadgeText;
     }
 
     // Dragging an icon to rearrange: it follows the pointer while the others slide out of its way (like macOS).
@@ -180,6 +185,8 @@ public partial class DockWindow : OverlayWindow
         }
 
         WindowTracker.Instance.AppsChanged += RebuildItems;
+        DockBadges.Instance.Start();
+        DockBadges.Instance.Changed += UpdateBadges;
         RebuildItems();
         _edgeTimer.Interval = Efficiency.Interval(Poll.DockEdge);
         _edgeTimer.Start();
@@ -194,6 +201,7 @@ public partial class DockWindow : OverlayWindow
     {
         Efficiency.Changed -= OnEfficiencyChanged;
         WindowTracker.Instance.AppsChanged -= RebuildItems;
+        DockBadges.Instance.Changed -= UpdateBadges;
         ThemeManager.ThemeChanged -= OnThemeChanged;
         StopRendering();
         _edgeTimer.Stop();
@@ -260,6 +268,7 @@ public partial class DockWindow : OverlayWindow
         try
         {
             if (!IsVisible) return false;
+            if (TryGetWindowPlace(hwnd, out center, out iconWidthPx)) return true;
             foreach (var it in _items)
             {
                 if (it.Running == null || it.View?.Root == null || !it.Running.Windows.Any(w => w.Hwnd == hwnd)) continue;
@@ -303,7 +312,9 @@ public partial class DockWindow : OverlayWindow
         }
 
         list.Add(new Item { Kind = Kind.Separator, Key = "sep:system" });
+        list.AddRange(FolderItems());
         list.Add(new Item { Kind = Kind.Downloads, Key = "downloads", Name = "Downloads", IconSource = DownloadsPath });
+        list.AddRange(MinimisedItems());
         list.Add(new Item { Kind = Kind.Trash, Key = "trash", Name = "Recycle Bin", IconSource = TrashParsingName });
 
         var old = _items.ToDictionary(i => i.Key, i => i);
@@ -327,7 +338,15 @@ public partial class DockWindow : OverlayWindow
         foreach (var k in _views.Keys.Except(list.Select(i => i.Key)).ToList()) _views.Remove(k);
 
         _items = list;
+        UpdateBadges();
         Layout(false);
+
+        // A window that was just minimised grows into its place.
+        var grown = list.Where(i => i.Kind == Kind.Window && !old.ContainsKey(i.Key)).ToList();
+        if (grown.Count == 0 || old.Count == 0) return;
+        foreach (var it in grown) it.Size = 4;
+        Layout(true);
+        StartRendering(0.6);
     }
 
     /// <summary>Moves a pinned app to where the pointer is while dragging it along the Dock.</summary>
@@ -363,6 +382,7 @@ public partial class DockWindow : OverlayWindow
             var dot = new Ellipse { Width = 3, Height = 3, IsHitTestVisible = false };
             dot.SetResourceReference(Shape.FillProperty, "Brush.DockIndicator");
             v = new ItemView { Root = root, Image = img, Bounce = bounce, Dot = dot };
+            if (it.Kind == Kind.App) root.Children.Add(v.Badge = MakeBadge(v));
 
             string key = it.Key;
             Point? downAt = null;
@@ -423,6 +443,8 @@ public partial class DockWindow : OverlayWindow
             };
 
             if (it.Kind == Kind.AllApps) img.Source = AllAppsPicture();
+            else if (it.Kind == Kind.Folder) img.Source = FolderPicture;
+            else if (it.Kind == Kind.Window) LoadWindowPicture(img, it.Window, it.IconSource);
             else if (it.Kind == Kind.MissionControl) img.Source = AllApps.MissionControlIcon.Create();
             else LoadIconAsync(img, AppCatalog.Instance.IconFor(it.IconSource)); // link-style apps (Steam games) have separate icon files
         }
@@ -848,6 +870,8 @@ public partial class DockWindow : OverlayWindow
     {
         CheckFullScreen();
         KeepOnTop();
+        if (S.DockBadges) DockBadges.Instance.Poll();
+        UpdateBadges();
 
         // Recycle Bin: switch between empty/full icons.
         var info = new Win32.SHQUERYRBINFO { cbSize = Marshal.SizeOf<Win32.SHQUERYRBINFO>() };
@@ -875,7 +899,9 @@ public partial class DockWindow : OverlayWindow
         ClosePreview();
         switch (it.Kind)
         {
-            case Kind.Downloads: ToggleDownloadsStack(it); return;
+            case Kind.Downloads:
+            case Kind.Folder: ToggleStack(it); return;
+            case Kind.Window: PearUI.WindowControls.WindowAnimator.Restore(it.Window, activate: true); return;
             case Kind.Trash: PearUI.Finder.FinderWindow.OpenTrash(); return;
             case Kind.AllApps: App.Instance.ToggleAllApps(); return;
             case Kind.MissionControl: Shell.Features.MissionControl(); return;
@@ -976,7 +1002,18 @@ public partial class DockWindow : OverlayWindow
                     string path = f;
                     Add(System.IO.Path.GetFileName(path), () => Launch.Open(path));
                 }
+                m.Items.Add(new Separator());
+                Add("Add Folder to Dock…", () => Dispatcher.BeginInvoke(() => AddFolder()));   // after the menu has gone
                 IconStyles.AddMenuItems(m.Items, "Downloads", null, IconStyles.DownloadsSource);
+                break;
+
+            case Kind.Folder:
+                AddFolderMenu(it, m);
+                break;
+
+            case Kind.Window:
+                Add("Open", () => PearUI.WindowControls.WindowAnimator.Restore(it.Window, activate: true));
+                Add("Close", () => WindowTracker.Close(it.Window));
                 break;
 
             default:

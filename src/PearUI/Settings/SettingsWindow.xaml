@@ -527,6 +527,10 @@
                             <Separator/>
                             <CheckBox x:Name="DockShowRunningApps" Content="Show running apps that aren't in the Dock"/>
                             <Separator/>
+                            <CheckBox x:Name="DockBadgesBox" Content="Show badges on apps that want attention"/>
+                            <Separator/>
+                            <CheckBox x:Name="DockMinimizedBox" Content="Minimize windows into the Dock"/>
+                            <Separator/>
                             <CheckBox x:Name="DockShowMissionControl" Content="Show a Mission Control button in the Dock (opens Task View, Win+Tab)"/>
                         </StackPanel>
                     </Border>

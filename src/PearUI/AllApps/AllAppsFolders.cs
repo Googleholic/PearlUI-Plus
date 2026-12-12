@@ -162,12 +162,15 @@ public sealed partial class AllAppsWindow
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(0.5),
             Child = grid,
         };
+        Paint(square, Border.BackgroundProperty, "Brush.Hover");
         var name = new TextBlock
         {
             Text = folder.Name, Foreground = Brushes.White, FontSize = 12.5, TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 8, 0, 0), MaxWidth = _cellW - 16,
             Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.6, Color = Colors.Black },
         };
+        if (IsLiquid) name.Effect = null;
+        Ink(name);
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         stack.Children.Add(square);
         stack.Children.Add(name);
@@ -177,7 +180,7 @@ public sealed partial class AllAppsWindow
             Padding = new Thickness(4, 8, 4, 4), Margin = new Thickness(4), Cursor = Cursors.Hand,
             Tag = "folder:" + folder.Id,
         };
-        tile.MouseEnter += (_, _) => tile.Background = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+        tile.MouseEnter += (_, _) => Hover(tile);
         tile.MouseLeave += (_, _) => tile.Background = Brushes.Transparent;
         tile.MouseLeftButtonDown += (_, e) => e.Handled = true;
         tile.MouseLeftButtonUp += (_, e) => { e.Handled = true; OpenFolder(folder); };
@@ -220,6 +223,8 @@ public sealed partial class AllAppsWindow
             HorizontalAlignment = HorizontalAlignment.Center, MinWidth = 200, Margin = new Thickness(0, 0, 0, 14),
             FontWeight = FontWeights.SemiBold,
         };
+        Paint(title, ForegroundProperty, "Brush.Text");
+        Paint(title, TextBoxBase.CaretBrushProperty, "Brush.Text");
         void CommitName()
         {
             string n = title.Text.Trim();
@@ -237,7 +242,7 @@ public sealed partial class AllAppsWindow
         var scroll = new ScrollViewer
         {
             Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            MaxHeight = Math.Max(_cellH * 2, Height - 260),
+            MaxHeight = Math.Max(_cellH * 2, Height - (IsLiquid ? 150 : 260)),
         };
 
         var body = new StackPanel();
@@ -252,6 +257,15 @@ public sealed partial class AllAppsWindow
             Effect = new DropShadowEffect { BlurRadius = 40, ShadowDepth = 8, Opacity = 0.45 },
             RenderTransform = new ScaleTransform(0.85, 0.85), RenderTransformOrigin = new Point(0.5, 0.5), Opacity = 0,
         };
+        if (IsLiquid)
+        {
+            // The panel is glass already, and glass can't blur what stands on it: the folder takes the place of the grid.
+            _folderLayer.Background = Brushes.Transparent;
+            _folderPanel.Background = Brushes.Transparent;
+            _folderPanel.BorderThickness = new Thickness(0);
+            _folderPanel.Effect = null;
+            _content.Visibility = Visibility.Hidden;
+        }
         _folderPanel.MouseLeftButtonUp += (_, e) => e.Handled = true; // clicks inside don't close it
 
         _folderLayer.Children.Clear();
@@ -277,6 +291,8 @@ public sealed partial class AllAppsWindow
         _folderLayer.Children.Clear();
         _folderLayer.Visibility = Visibility.Collapsed;
         _folderPanel = null;
+        _content.Visibility = Visibility.Visible;
+        if (IsLiquid && !_closing) Keyboard.Focus(_search);
         Rebuild();
     }
 
@@ -424,7 +440,8 @@ public sealed partial class AllAppsWindow
         _dropHighlight = el;
         if (el != null)
         {
-            el.Background = new SolidColorBrush(Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF));
+            if (IsLiquid) el.SetResourceReference(Border.BackgroundProperty, "Brush.Hover");
+            else el.Background = new SolidColorBrush(Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF));
             el.RenderTransformOrigin = new Point(0.5, 0.5);
             el.RenderTransform = new ScaleTransform(1.08, 1.08);
         }

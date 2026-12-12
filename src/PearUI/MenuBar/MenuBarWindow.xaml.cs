@@ -375,8 +375,7 @@ public partial class MenuBarWindow : OverlayWindow
         InputButton.Visibility = s.MenuBarShowInputSource ? Visibility.Visible : Visibility.Collapsed;
         if (s.MenuBarShowInputSource) { if (!_inputTimer.IsEnabled) { _inputTimer.Start(); RefreshInputSource(); } }
         else _inputTimer.Stop();
-        if (_brightnessSupported == null) _brightnessSupported = await Task.Run(() => SystemStatus.GetBrightness() != null);
-        BrightnessButton.Visibility = s.MenuBarShowBrightness && _brightnessSupported == true ? Visibility.Visible : Visibility.Collapsed;
+        BrightnessButton.Visibility = s.MenuBarShowBrightness ? Visibility.Visible : Visibility.Collapsed;
         UpdatePrivacy(s);
 
         // Battery
@@ -443,7 +442,6 @@ public partial class MenuBarWindow : OverlayWindow
         catch { }
     }
 
-    private bool? _brightnessSupported;
     private bool _volumeSeen;
 
     /// <summary>The microphone shows orange while an app records (and stays while it is muted), the camera green while one uses it.</summary>

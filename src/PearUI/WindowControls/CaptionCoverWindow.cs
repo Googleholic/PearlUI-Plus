@@ -32,6 +32,7 @@ public sealed class CaptionCoverWindow : OverlayWindow
     private Color _top, _mid, _bottom;
     private bool _haveColour;
     private IntPtr _lastTarget;
+    private int _buttonsPx;
 
     public CaptionCoverWindow()
     {
@@ -104,6 +105,15 @@ public sealed class CaptionCoverWindow : OverlayWindow
         return CaptionExtent(row, limit, distance => CaptionHit(target, x, frame.Top + distance));
     }
 
+    /// <summary>How far the app's three buttons reach in from the edge of the window (138 DIP in browsers, 146 in Photos), or 0 when it does not say.</summary>
+    private static int ButtonsWidth(IntPtr target, Win32.RECT frame, double scale, bool right)
+    {
+        int edge = right ? frame.Right : frame.Left, direction = right ? -1 : 1;
+        int inset = (int)Math.Round(23 * scale), y = frame.Top + (int)Math.Round(17 * scale);
+        if (CaptionHit(target, edge + direction * inset, y) != HitClose) return 0;
+        return CaptionExtent(inset, Math.Min(frame.Width / 2, (int)(180 * scale)), distance => CaptionHit(target, edge + direction * distance, y));
+    }
+
     private static int CaptionHit(IntPtr target, int x, int y)
     {
         var point = new IntPtr((y << 16) | (x & 0xffff));
@@ -152,6 +162,10 @@ public sealed class CaptionCoverWindow : OverlayWindow
             w = Math.Max(w, right ? frame.Right - bounds.Left : bounds.Right - frame.Left);
             h = Math.Max(h, bounds.Bottom - y);
         }
+        // Not while dragging: it asks the app several questions.
+        if (target != _lastTarget || System.Windows.Forms.Control.MouseButtons == System.Windows.Forms.MouseButtons.None)
+            _buttonsPx = ButtonsWidth(target, frame, scale, right);
+        w = Math.Max(w, _buttonsPx);
         int x = right ? frame.Right - w : frame.Left;
 
         // The colour belongs to one window: another window is sampled afresh, never painted with the previous one's colour.

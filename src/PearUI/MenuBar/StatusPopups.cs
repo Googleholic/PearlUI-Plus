@@ -150,34 +150,41 @@ public sealed class BatteryPopup : BarPopup
     }
 }
 
-/// <summary>Display brightness: one slider.</summary>
+/// <summary>Display brightness: a slider for each display.</summary>
 public sealed class BrightnessPopup : BarPopup
 {
-    private readonly PillSlider _slider = new() { Glyph = "" };
-    private int _last = -1;
-
     public BrightnessPopup() : base(300)
     {
         FallbackCornerRadius = 20;
         var root = new StackPanel { Margin = new Thickness(16, 14, 16, 16) };
-        root.Children.Add(PopupParts.Title("Display"));
-        root.Children.Add(_slider);
-        Content = root;
-        _slider.UserChanged += (_, v) =>
+        var screens = System.Windows.Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ToList();
+        foreach (var screen in screens)
         {
-            int b = (int)Math.Round(v);
-            if (b == _last) return;
-            _last = b;
-            Task.Run(() => SystemStatus.SetBrightness(b));   // WMI is slow: keep dragging smooth
-        };
-        _ = Load();
+            if (screens.Count > 1)   // which is which; one slider needs no name
+            {
+                var name = new TextBlock { Text = screen.Primary ? Loc.T("Main display") : Loc.F("Display {0}", screens.IndexOf(screen) + 1), FontSize = 12, Margin = new Thickness(4, root.Children.Count > 0 ? 12 : 0, 0, 6) };
+                name.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SecondaryText");
+                root.Children.Add(name);
+            }
+            var slider = new PillSlider { Glyph = "" };
+            int last = -1;
+            slider.UserChanged += (_, v) =>
+            {
+                int b = (int)Math.Round(v);
+                if (b == last) return;
+                last = b;
+                ScreenBrightness.Set(screen, b);
+            };
+            root.Children.Add(slider);
+            _ = Load(screen, slider);
+        }
+        Content = root;
     }
 
-    private async Task Load()
+    private static async Task Load(System.Windows.Forms.Screen screen, PillSlider slider)
     {
-        int? b = await Task.Run(SystemStatus.GetBrightness);
-        if (b != null) { _slider.Value = b.Value; _last = b.Value; }
-        else _slider.IsEnabled = false;
+        int b = await Task.Run(() => ScreenBrightness.Get(screen));
+        if (!slider.IsMouseCaptured) slider.Value = b;
     }
 }
 

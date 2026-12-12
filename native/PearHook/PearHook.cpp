@@ -92,6 +92,7 @@ struct Lights
     int   captionSide; // -1 = left, 0 = unknown, 1 = right
     int   captionW, captionH; // measured caption footprint, in screen pixels
     int   buttonH;     // height (px) of the app's own close button as the app itself reports it; 0 = it does not say
+    int   buttonsW;    // width (px) from the window edge to the far side of the minimise button, as the app reports it; 0 = it does not say
     int   btnW;        // cover width in DIPs; 0 = standard
     bool  steam;       // Steam's window (SDL_app): its own buttons are taller than the strip would measure, see SampleTitleBar
     bool  hold;        // a new Windows-app window: its strip stays hidden until Windows has hidden ("cloaked") the window, see Reposition
@@ -327,6 +328,18 @@ int CloseButtonHeight(HWND owner, const RECT& frame, float scale, bool right)
     return CaptionExtent(row, limit, [&](int distance) { return CaptionHit(owner, x, frame.top + distance); });
 }
 
+// How far the app's three buttons reach in from the edge of the window. They differ per app (138 DIPs in browsers, 146 in Photos), and a
+// cover that stops short leaves the edge of the minimise button showing when the pointer is on it. 0 when the app does not say.
+int ButtonsWidth(HWND owner, const RECT& frame, float scale, bool right)
+{
+    int edge = right ? frame.right : frame.left, direction = right ? -1 : 1;
+    int inset = (int)(23 * scale + 0.5f), y = frame.top + (int)(17 * scale + 0.5f);
+    int half = (frame.right - frame.left) / 2, limit = (int)(180 * scale);
+    if (limit > half) limit = half;
+    if (limit <= inset || CaptionHit(owner, edge + direction * inset, y) != HTCLOSE) return 0;
+    return CaptionExtent(inset, limit, [&](int distance) { return CaptionHit(owner, edge + direction * distance, y); });
+}
+
 int CaptionSide(const Lights* L, const RECT& frame, float scale, RECT& bounds)
 {
     int reported = ReportedCaptionSide(L, scale, bounds);
@@ -368,6 +381,7 @@ Layout LayoutFor(const Lights* L)
         int full = (int)(RightH * m.s + 0.5f);
         int coverW = (int)((L->btnW > 0 ? L->btnW : RightW) * m.s + 0.5f);
         if ((!m.right || L->windowsFrame) && L->captionW > coverW) coverW = L->captionW;
+        if (m.cover && !L->steam && L->buttonsW > coverW) coverW = L->buttonsW;   // never over anything but the app's own buttons
         m.w = m.cover ? coverW + L->extra : (int)(RightW * m.s + 0.5f);
         // As tall as the real bar, so the dots are centred in it on every app, DPI and window state. The strip starts 1 pixel down,
         // under the window's top border.
@@ -808,8 +822,12 @@ void Reposition(Lights* L, bool resample = false)
         {
             L->probingCaption = true;
             int height = CloseButtonHeight(L->owner, fb, m.s, L->captionSide > 0);
+            int width = ButtonsWidth(L->owner, fb, m.s, L->captionSide > 0);
             L->probingCaption = false;
             if (!L->owner || !L->overlay) return;
+            L->buttonsW = width > insetX ? width - insetX : 0;   // counted from the strip's outer edge
+            m = LayoutFor(L);
+            x = m.right ? fb.right - m.w - insetX : fb.left + insetX;
             L->buttonH = height > insetY ? height - insetY : 0;   // counted from the strip's top
             SampleTitleBar(L, m.right ? x : x + m.w, y, m.s, m.right);
         }

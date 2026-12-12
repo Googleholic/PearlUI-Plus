@@ -12,7 +12,7 @@ using PearUI.Shell;
 namespace PearUI.Dock;
 
 /// <summary>
-/// macOS-style "stack" for the Dock's Downloads folder: a frosted grid of the most recent files with
+/// macOS-style "stack" for the Dock's Downloads folder, or any folder the user put there: a frosted grid of its files with
 /// thumbnails. Click to open; drag a file out to the Recycle Bin in the Dock, to File Explorer or the desktop.
 /// </summary>
 public sealed class DownloadsStack : OverlayWindow
@@ -20,9 +20,12 @@ public sealed class DownloadsStack : OverlayWindow
     private const int MaxItems = 12, Columns = 4;
     private const double Cell = 96, Thumb = 56;
 
-    private readonly string _folder;
-    private readonly WrapPanel _grid = new() { Width = Cell * Columns };
-    private readonly TextBlock _empty = new() { Text = "No recent downloads", Opacity = 0.6, Margin = new Thickness(0, 24, 0, 24), HorizontalAlignment = HorizontalAlignment.Center };
+    private const int MaxInFolder = 60, WideColumns = 6;
+
+    private readonly DockFolder _folder;
+    private readonly bool _downloads;
+    private readonly WrapPanel _grid = new();
+    private readonly TextBlock _empty = new() { Opacity = 0.6, Margin = new Thickness(0, 24, 0, 24), HorizontalAlignment = HorizontalAlignment.Center };
     private Point? _pressAt;
     private string _pressPath;
     private bool _dragging;
@@ -30,9 +33,12 @@ public sealed class DownloadsStack : OverlayWindow
 
     public event Action StackClosed;
 
-    public DownloadsStack(string folder) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
+    internal DownloadsStack(DockFolder folder, string name, List<string> files, bool downloads) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
     {
         _folder = folder;
+        _downloads = downloads;
+        _empty.Text = downloads ? "No recent downloads" : "This folder is empty";
+        _grid.Width = Cell * (files.Count > MaxItems ? WideColumns : Columns);
         Title = "PearUI Downloads";
         FallbackCornerRadius = 14;
         SizeToContent = SizeToContent.WidthAndHeight;
@@ -40,13 +46,13 @@ public sealed class DownloadsStack : OverlayWindow
         var header = new Grid { Margin = new Thickness(14, 10, 12, 6) };
         header.ColumnDefinitions.Add(new ColumnDefinition());
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(new TextBlock { Text = "Downloads", FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        header.Children.Add(new TextBlock { Text = name, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 12, 0) });
         // "Open in Finder" while Win+E is Finder's (Settings → General), otherwise File Explorer.
         bool finder = SettingsStore.Current.FinderOnWinE;
         var open = new Button { Content = finder ? "Open in Finder" : "Open in File Explorer", Style = (Style)FindResource("FlatButton"), Padding = new Thickness(10, 3, 10, 4), FontSize = 12 };
         open.Click += (_, _) =>
         {
-            string folder = _folder;
+            string folder = _folder.Path;
             CloseStack();
             // After the stack has gone, so that closing it cannot take the focus back from the window that opens.
             Dispatcher.BeginInvoke(new Action(() => PearUI.Finder.FinderWindow.OpenFolder(folder)), System.Windows.Threading.DispatcherPriority.Background);
@@ -56,13 +62,14 @@ public sealed class DownloadsStack : OverlayWindow
 
         var body = new StackPanel { Margin = new Thickness(6, 0, 6, 10) };
         body.Children.Add(header);
-        body.Children.Add(_grid);
+        // More than a few rows scroll.
+        body.Children.Add(new ScrollViewer { Content = _grid, MaxHeight = 440, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         body.Children.Add(_empty);
         Content = body;
 
         Deactivated += (_, _) => { if (!_dragging) CloseStack(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) CloseStack(); };
-        Refresh();
+        Show(files);
     }
 
     /// <summary>Shows the stack centered above a point (device pixels), e.g. the top of the Downloads icon.</summary>
@@ -110,23 +117,33 @@ public sealed class DownloadsStack : OverlayWindow
         Close();
     }
 
-    public static List<string> Recent(string folder, int count)
+    internal static List<string> List(DockFolder folder, bool downloads) => Recent(folder.Path, downloads ? MaxItems : MaxInFolder, folder.ByName);
+
+    public static List<string> Recent(string folder, int count, bool byName = false)
     {
         try
         {
-            return new DirectoryInfo(folder).EnumerateFileSystemInfos()
+            var all = new DirectoryInfo(folder).EnumerateFileSystemInfos()
                 .Where(f => !f.Attributes.HasFlag(FileAttributes.Hidden) && !f.Attributes.HasFlag(FileAttributes.System)
                             && !f.Name.EndsWith(".crdownload", StringComparison.OrdinalIgnoreCase)
-                            && !f.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(f => f.LastWriteTime).Take(count).Select(f => f.FullName).ToList();
+                            && !f.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase));
+            var sorted = byName
+                ? all.OrderByDescending(f => f is DirectoryInfo).ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)
+                : all.OrderByDescending(f => f.LastWriteTime);
+            return sorted.Take(count).Select(f => f.FullName).ToList();
         }
         catch { return new List<string>(); }
     }
 
-    private void Refresh()
+    private async void Refresh()
+    {
+        var files = await Task.Run(() => List(_folder, _downloads));
+        if (!_closing) Show(files);
+    }
+
+    private void Show(List<string> files)
     {
         _grid.Children.Clear();
-        var files = Recent(_folder, MaxItems);
         _empty.Visibility = files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var path in files) _grid.Children.Add(MakeItem(path));
     }
@@ -135,7 +152,8 @@ public sealed class DownloadsStack : OverlayWindow
     {
         var img = new Image { Width = Thumb, Height = Thumb, Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        Task.Run(() => ShellIcons.GetPreview(path, 128) ?? ShellIcons.GetThumbnail(path, 128)).ContinueWith(t => img.Source = t.Result,
+        if (Directory.Exists(path)) img.Source = DockWindow.FolderPicture;   // the same blue folder as in Finder
+        else Task.Run(() => (_downloads ? ShellIcons.GetPreview(path, 128) : null /* it reads the whole file: a cloud folder would download it */) ?? ShellIcons.GetThumbnail(path, 128)).ContinueWith(t => img.Source = t.Result,
             TaskScheduler.FromCurrentSynchronizationContext());
 
         var name = new TextBlock
@@ -169,10 +187,16 @@ public sealed class DownloadsStack : OverlayWindow
             if (_pressAt == null || _pressPath != path) return;
             _pressAt = null;
             CloseStack();
-            Launch.Open(path);
+            Open(path);
         };
         item.MouseRightButtonUp += (_, e) => { e.Handled = true; ShowItemMenu(path, item); };
         return item;
+    }
+
+    private void Open(string path)
+    {
+        if (Directory.Exists(path)) Dispatcher.BeginInvoke(() => PearUI.Finder.FinderWindow.OpenFolder(path), System.Windows.Threading.DispatcherPriority.Background);
+        else Launch.Open(path);
     }
 
     /// <summary>Standard Windows drag of the file: works with the Dock's Recycle Bin, Explorer and the desktop.</summary>
@@ -199,7 +223,7 @@ public sealed class DownloadsStack : OverlayWindow
     {
         var m = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.MousePoint };
         void Add(string h, Action a) { var mi = new MenuItem { Header = h }; mi.Click += (_, _) => a(); m.Items.Add(mi); }
-        Add("Open", () => { CloseStack(); Launch.Open(path); });
+        Add("Open", () => { CloseStack(); Open(path); });
         Add("Show in File Explorer", () => { CloseStack(); Launch.RevealInExplorer(path); });
         m.Items.Add(new Separator());
         Add("Move to Recycle Bin", async () => { await FileOps.RecycleAsync(new[] { path }); Refresh(); });

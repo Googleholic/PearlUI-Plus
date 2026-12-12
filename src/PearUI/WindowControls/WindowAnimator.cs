@@ -105,6 +105,12 @@ public static class WindowAnimator
     private static readonly Dictionary<IntPtr, Snap> Snaps = new();
     private const int MaxPictures = 8;
 
+    /// <summary>The last picture of a window, or null.</summary>
+    public static BitmapSource PictureOf(IntPtr hwnd)
+    {
+        lock (Snaps) return Snaps.TryGetValue(hwnd, out var s) ? s.Picture : null;
+    }
+
     private static void Remember(IntPtr hwnd, BitmapSource picture, Win32.RECT frame)
     {
         lock (Snaps)

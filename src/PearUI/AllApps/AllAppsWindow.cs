@@ -18,6 +18,7 @@ namespace PearUI.AllApps;
 /// <summary>
 /// Full-screen grid of every installed app (Launchpad-style): frosted background, paged grid with
 /// page dots, type-to-search, mouse wheel / arrow keys to flip pages, click outside to close.
+/// Where <see cref="LiquidGlass"/> works it is not full-screen but a panel of glass in the middle of the screen (see AllAppsPanel.cs).
 /// </summary>
 public sealed partial class AllAppsWindow : OverlayWindow
 {
@@ -43,8 +44,9 @@ public sealed partial class AllAppsWindow : OverlayWindow
     private bool _closing;
     private bool _iconsLoading;
 
-    public AllAppsWindow() : base(SurfaceKind.Fullscreen, noActivate: false)
+    public AllAppsWindow() : base(SurfaceKind.Fullscreen, noActivate: false, liquid: true)
     {
+        FallbackCornerRadius = 36;
         _snap = new Motion.Spring(x => _pageOffset.X = x);
         _follow = new Motion.Spring(x => _pageOffset.X = x);
         Title = "PearUI All Apps";
@@ -71,16 +73,16 @@ public sealed partial class AllAppsWindow : OverlayWindow
     {
         var root = new Grid { Background = Brushes.Transparent };
         _rootGrid = root;
-        root.MouseLeftButtonUp += (_, e) => { if (!e.Handled) CloseGrid(animated: true); };
+        root.MouseLeftButtonUp += (_, e) => { if (!e.Handled && !IsLiquid) CloseGrid(animated: true); };
         root.PreviewMouseLeftButtonDown += OnPreviewDown;
         root.PreviewMouseMove += OnPreviewMove;
         root.PreviewMouseLeftButtonUp += OnPreviewUp;
 
         _content.RenderTransform = _zoom;
         _content.RenderTransformOrigin = new Point(0.5, 0.5);
-        _content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(100) });
+        _content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Head) });
         _content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        _content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(60) });
+        _content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Foot) });
 
         // ---- search field ----
         var field = new Border
@@ -89,8 +91,10 @@ public sealed partial class AllAppsWindow : OverlayWindow
             Background = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(0.5),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 30, 0, 0),
+            Margin = new Thickness(0, IsLiquid ? 10 : 30, 0, 0),
         };
+        if (IsLiquid) { field.Width = 340; field.Height = 36; field.CornerRadius = new CornerRadius(18); }
+        Paint(field, Border.BackgroundProperty, "Brush.Hover");
         var fieldGrid = new Grid();
         fieldGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         fieldGrid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -100,11 +104,14 @@ public sealed partial class AllAppsWindow : OverlayWindow
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0),
         };
         glass.SetResourceReference(TextBlock.FontFamilyProperty, "Font.Icons");
+        Ink(glass, 0.7);
         fieldGrid.Children.Add(glass);
         _search.Background = Brushes.Transparent;
         _search.BorderThickness = new Thickness(0);
         _search.Foreground = Brushes.White;
         _search.CaretBrush = Brushes.White;
+        Paint(_search, ForegroundProperty, "Brush.Text");
+        Paint(_search, System.Windows.Controls.Primitives.TextBoxBase.CaretBrushProperty, "Brush.Text");
         _search.FontSize = 14;
         _search.VerticalContentAlignment = VerticalAlignment.Center;
         _search.TextChanged += (_, _) =>
@@ -119,6 +126,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
         _placeholder.Text = "Search";
         _placeholder.FontSize = 14;
         _placeholder.Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
+        Ink(_placeholder, 0.6);
         _placeholder.VerticalAlignment = VerticalAlignment.Center;
         _placeholder.Margin = new Thickness(3, 0, 0, 0);
         _placeholder.IsHitTestVisible = false;
@@ -166,6 +174,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
         _closing = false;
         _search.Text = "";
         _page = 0;
+        if (IsLiquid) { OpenPanel(b, s); return; }
         Width = b.Width / s;
         Height = b.Height / s;
         ComputeGrid(Width, Height);
@@ -218,7 +227,9 @@ public sealed partial class AllAppsWindow : OverlayWindow
             _folderLayer.Children.Clear();
             _folderLayer.Visibility = Visibility.Collapsed;
         }
+        _content.Visibility = Visibility.Visible;
         if (!animated) { Hide(); return; }
+        if (IsLiquid) { ClosePanel(); return; }
         var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
         var dur = TimeSpan.FromMilliseconds(120);
         _backdropLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, dur) { EasingFunction = ease });
@@ -237,7 +248,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
         _cellW = Math.Round(_iconSize * 1.8);
         _cellH = _iconSize + 46;
         _cols = Math.Clamp((int)(w * 0.86 / _cellW), 4, 9);
-        _rows = Math.Clamp((int)((h - 100 - 60 - 20) / _cellH), 2, 6);
+        _rows = Math.Clamp((int)((h - Head - Foot - (IsLiquid ? 0 : 20)) / _cellH), 2, 6);
         _viewW = w;
         _viewport.Width = w;
     }
@@ -266,11 +277,12 @@ public sealed partial class AllAppsWindow : OverlayWindow
             double s = Win32.GetScaleForScreen(screen);
             int top = SettingsStore.Current.MenuBarEnabled && !SettingsStore.Current.MenuBarAutoHide ? (int)Math.Ceiling(MenuBar.MenuBarWindow.BarHeight * s) : 0;
             double w = screen.Bounds.Width / s, h = (screen.Bounds.Height - top) / s;
+            if (IsLiquid) (w, h) = PanelSize(w, h);
             Width = w;
             Height = h;
             ComputeGrid(w, h);
             Rebuild();
-            UpdateBackdrop(screen.Bounds.Width / s, screen.Bounds.Height / s, top / s);
+            if (!IsLiquid) UpdateBackdrop(screen.Bounds.Width / s, screen.Bounds.Height / s, top / s);
             if (Content is UIElement root)
             {
                 root.Measure(new Size(w, h));
@@ -322,6 +334,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
                 Text = "No Results", FontSize = 22, Foreground = new SolidColorBrush(Color.FromArgb(0xA0, 0xFF, 0xFF, 0xFF)),
                 HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 120, 0, 0),
             };
+            Ink(none, 0.6);
             ((Grid)_pagesHost.Children[0]).Children.Add(none);
         }
 
@@ -338,7 +351,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
     private void UpdateSelection()
     {
         string chosen = _sel >= 0 && _sel < _visible.Count ? _visible[_sel].Aumid : null;
-        var selected = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+        var selected = IsLiquid ? (Brush)FindResource("Brush.Hover") : new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
         foreach (var (aumid, tile) in _tiles)
             ((Border)tile).Background = chosen != null && aumid.Equals(chosen, StringComparison.OrdinalIgnoreCase) ? selected : Brushes.Transparent;
     }
@@ -365,6 +378,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
                 Width = 8, Height = 8, Margin = new Thickness(5, 0, 5, 0), Cursor = Cursors.Hand,
                 Fill = new SolidColorBrush(i == _page ? Colors.White : Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)),
             };
+            if (IsLiquid) { dot.SetResourceReference(Shape.FillProperty, "Brush.Text"); dot.Opacity = i == _page ? 0.9 : 0.3; }
             dot.MouseLeftButtonUp += (_, e) => { GoToPage(idx); e.Handled = true; };
             _dots.Children.Add(dot);
         }
@@ -584,6 +598,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
             Text = app.Name, Foreground = Brushes.White, FontSize = 12.5, TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 8, 0, 0),
         };
+        Ink(name);
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
         stack.Children.Add(img);
         stack.Children.Add(name);
@@ -594,7 +609,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
             ToolTip = app.Name,
             Tag = "app:" + app.Aumid, // drop target for folder drag & drop
         };
-        tile.MouseEnter += (_, _) => tile.Background = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+        tile.MouseEnter += (_, _) => Hover(tile);
         tile.MouseLeave += (_, _) => { img.Opacity = 1; UpdateSelection(); };
         tile.MouseLeftButtonDown += (_, e) =>
         {

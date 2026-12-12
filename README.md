@@ -66,6 +66,9 @@ The Dock holds your pinned and running apps. Icons grow as you hover, bounce whe
 - **Drag and drop:** drop files on the Recycle Bin to recycle them, on Downloads to move them there, or on an app to open them with it.
 - **Downloads stack:** your latest files with previews. Click to open, or drag them out.
 - Right-click an icon for its windows, Keep in Dock, Show in File Explorer, Hide and Quit.
+- A red badge shows unread counts and new notifications, or a dot when an app wants attention.
+- Right-click Downloads (or any folder there) to add more folders to the Dock. Click one to see what is in it; drop files on it to put them there.
+- Minimised windows sit next to the Recycle Bin as small pictures. Click one to bring it back.
 
 ### Search
 
@@ -100,6 +103,14 @@ Select a file in File Explorer or on the desktop and press `Space` to look at it
   <img src="docs/screenshots/quick-look-code.png" alt="Quick Look previewing a code file" width="49%">
   <img src="docs/screenshots/quick-look-folder.png" alt="Quick Look showing the inside of a folder" width="49%">
 </p>
+
+### Copy text from the screen
+
+Press **`Win` + `Shift` + `X`** and drag a box over any text: in a picture, a video or an error message. The words are on the clipboard. Windows reads them on your PC; nothing is sent anywhere.
+
+### Focus modes
+
+Click **Focus** in the Control Center for Do Not Disturb or a mode of your own. A mode can silence notifications and open the apps you work with, such as *Editing* for your video editor. Click it again to end it.
 
 ### A right-click menu like Finder
 
@@ -246,7 +257,7 @@ Most classic Windows apps, yes. Apps built on Chrome-style engines (Chrome, Edge
 
 - Windows apps don't publish their menus, so File / Edit / View send the usual shortcuts instead of showing the app's own menu items.
 - Three- and four-finger gestures belong to Windows. Set one to `Alt` + `F1` in *Settings → Bluetooth & devices → Touchpad* to open All Apps.
-- Brightness only works on built-in laptop displays.
+- Monitors that cannot be told their brightness over the cable are dimmed in software: the picture gets darker, not the backlight.
 - Stage Manager works on the main display only.
 
 ---

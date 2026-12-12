@@ -299,6 +299,14 @@ public partial class App : Application
                     s.Shortcuts.Add(new Shell.ShortcutBinding { Keys = "Win+E", Action = "explorer" });
                 SettingsStore.Save(raiseEvent: false);
             }
+            if (!s.CopyTextShortcutAdded)
+            {
+                s.CopyTextShortcutAdded = true;
+                s.Shortcuts ??= new();
+                if (!s.Shortcuts.Any(b => b.Action == "copytext" || string.Equals(b.Keys, "Win+Shift+X", StringComparison.OrdinalIgnoreCase)))
+                    s.Shortcuts.Add(new Shell.ShortcutBinding { Keys = "Win+Shift+X", Action = "copytext" });
+                SettingsStore.Save(raiseEvent: false);
+            }
             Shell.Shortcuts.Reload();
 
         });
@@ -365,7 +373,7 @@ public partial class App : Application
         if (changed(x => x.MenuBarEnabled) || changed(x => x.MenuBarAllDisplays) || changed(x => x.MenuBarAutoHide)) Guard("menu bar", RebuildMenuBars);
 
         if (changed(x => x.DockEnabled) || changed(x => x.DockIconSize) || changed(x => x.DockMagnification)
-            || changed(x => x.DockMagnifiedSize) || changed(x => x.DockAutoHide) || changed(x => x.DockCornerRadius))
+            || changed(x => x.DockMagnifiedSize) || changed(x => x.DockAutoHide) || changed(x => x.DockCornerRadius) || changed(x => x.DockMinimizedWindows))
             Guard("dock", RebuildDock);
         else
             Guard("dock items", () => _dock?.RebuildItems()); // pins / running-apps / All Apps item
@@ -473,6 +481,7 @@ public partial class App : Application
 
     private void OnDisplaysChanged()
     {
+        Core.ScreenBrightness.DisplaysChanged();
         _displayDebounce ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         _displayDebounce.Stop();
         _displayDebounce.Tick -= DisplayTick;

@@ -24,6 +24,9 @@ public sealed class GlassIcon : FrameworkElement
         new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.Inherits));
     public Brush Foreground { get => (Brush)GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
 
+    /// <summary>How many parts of the symbol are lit, counted from the last one drawn (the dot of the Wi-Fi fan); the rest are dimmed. All of them by default.</summary>
+    public int Level { get; init; } = int.MaxValue;
+
     public GlassIcon()
     {
         HorizontalAlignment = HorizontalAlignment.Center;
@@ -45,10 +48,14 @@ public sealed class GlassIcon : FrameworkElement
             return;
         }
         dc.PushTransform(new ScaleTransform(Size / 24, Size / 24));
-        foreach (var p in parts)
+        for (int i = 0; i < parts.Length; i++)
         {
+            var p = parts[i];
+            bool dim = parts.Length - i > Level;
+            if (dim) dc.PushOpacity(0.28);
             var pen = p.Stroke <= 0 ? null : new Pen(Foreground, p.Stroke) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
             dc.DrawGeometry(p.Fill ? Foreground : null, pen, p.Shape);
+            if (dim) dc.Pop();
         }
         dc.Pop();
     }
@@ -81,6 +88,7 @@ public sealed class GlassIcon : FrameworkElement
     private static readonly Dictionary<char, Part[]> Icons = new()
     {
         ['\uE701'] = new[] { L("M2.9,9.5 A13.2,13.2 0 0 1 21.1,9.5", 2.5), L("M6.3,13.2 A8.4,8.4 0 0 1 17.7,13.2", 2.5), F("M12,19.2 L9.7,16.8 A3.4,3.4 0 0 1 14.3,16.8 Z", 1.4) },   // Wi-Fi
+        ['\uE72E'] = new[] { Box(5.2, 10.4, 13.6, 10.4, 2.8), L("M8.2,10.6 L8.2,7.4 A3.8,3.8 0 0 1 15.8,7.4 L15.8,10.6", 2.1) },   // lock
         ['\uE702'] = new[] { L("M6.9,7.5 L17,16.5 L12,20.9 L12,3.1 L17,7.5 L6.9,16.5", 2) },                                   // Bluetooth
         ['\uE708'] = new[] { F("M20,14.6 A8.7,8.7 0 1 1 9.4,4 A7.3,7.3 0 0 0 20,14.6 Z", 1) },                                 // Focus: moon
         ['\uE790'] = new[] { Dot(12, 12, 8.4, false, 2), F("M12,3.6 A8.4,8.4 0 0 1 12,20.4 Z") },                              // Dark Mode: half circle

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
+using PearUI.Core;
 using PearUI.Native;
 
 namespace PearUI.Dock;
@@ -17,6 +18,8 @@ public partial class DockWindow
 {
     private Item _dropHot;
     private DownloadsStack _stack;
+    private string _stackFor;
+    private bool _stackOpening;
 
     private Item ItemAtX(double x) =>
         _items.FirstOrDefault(i => i.Kind != Kind.Separator && x >= i.X - Gap / 2 && x < i.X + i.Size + Gap / 2);
@@ -49,6 +52,9 @@ public partial class DockWindow
                 case Kind.Trash:
                 case Kind.Downloads:
                     e.Effects = DragDropEffects.Move;
+                    break;
+                case Kind.Folder:
+                    e.Effects = DragDropEffects.Copy;   // what really happens is File Explorer's rule: see DropInto
                     break;
                 case Kind.App when AppExe(it) != null:
                     e.Effects = DragDropEffects.Copy;
@@ -94,6 +100,10 @@ public partial class DockWindow
                 if (outside.Length > 0) await FileOps.MoveAsync(outside, DownloadsPath);
                 Bounce(target);
                 break;
+            case Kind.Folder:
+                await DropInto(target.Folder.Path, files);
+                Bounce(target);
+                break;
             case Kind.App:
                 string exe = AppExe(target);
                 if (exe == null) return;
@@ -133,14 +143,26 @@ public partial class DockWindow
     private void UpdateTooltipFor(Item it)
     {
         if (it == null) return;
-        NameTipText.Text = it.Kind == Kind.Trash ? "Move to Recycle Bin" : it.Kind == Kind.Downloads ? "Move to Downloads" : "Open with " + it.Name;
+        NameTipText.Text = it.Kind == Kind.Trash ? "Move to Recycle Bin" : it.Kind == Kind.Downloads ? "Move to Downloads" : it.Kind == Kind.Folder ? Loc.F("Put in {0}", it.Name) : "Open with " + it.Name;
     }
 
     // ===================== Downloads stack =====================
-    private void ToggleDownloadsStack(Item it)
+    private async void ToggleStack(Item it)
     {
-        if (_stack != null) { _stack.CloseStack(); return; }
-        _stack = new DownloadsStack(DownloadsPath);
+        if (_stack != null)
+        {
+            bool same = _stackFor == it.Key;
+            _stack.CloseStack();
+            if (same) return;
+        }
+        if (_stackOpening) return;
+        var folder = it.Folder ?? new DockFolder { Path = DownloadsPath };
+        List<string> files;
+        _stackOpening = true;
+        try { files = await Task.Run(() => DownloadsStack.List(folder, it.Folder == null)); }   // a cloud or network folder can take a while
+        finally { _stackOpening = false; }
+        _stackFor = it.Key;
+        _stack = new DownloadsStack(folder, it.Name, files, downloads: it.Folder == null);
         _menuOpen = true; // keep an auto-hiding Dock visible while the stack is open
         _stack.StackClosed += () =>
         {

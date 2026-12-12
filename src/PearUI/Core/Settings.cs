@@ -86,6 +86,7 @@ public class AppSettings
     public bool ClipboardImages { get; set; }
     /// <summary>More menu bar items (each can be switched off).</summary>
     public bool MenuBarShowBrightness { get; set; } = true;
+    public List<string> MonitorsWithoutBrightness { get; set; } = new(); // models that did not obey a brightness command (SAM7797): dimmed in software instead
     public bool MenuBarShowDisks { get; set; } = true;
     /// <summary>A chip with the current input method (中 / 英 / EN…) in the status items; click it to switch an IME between its native mode and letters.</summary>
     public bool MenuBarShowInputSource { get; set; }
@@ -128,6 +129,13 @@ public class AppSettings
     public bool ClipboardShortcutAdded { get; set; }
     /// <summary>Set once the Win+E "open File Explorer or switch to it" shortcut has been offered to an existing install.</summary>
     public bool ExplorerShortcutAdded { get; set; }
+    /// <summary>Set once the Win+Shift+X "copy text from the screen" shortcut has been offered.</summary>
+    public bool CopyTextShortcutAdded { get; set; }
+    /// <summary>The Focus tile's modes (see ControlCenter/FocusModes.cs), the one that is on, and whether notifications were silenced before it.</summary>
+    public List<PearUI.ControlCenter.FocusMode> FocusModes { get; set; } = new();
+    public string ActiveFocus { get; set; }
+    public bool QuietBeforeFocus { get; set; }
+    public bool FocusModesSeeded { get; set; }
     /// <summary>Alt+1 … Alt+9 and Alt+0 switch to the numbered windows of the current desktop.</summary>
     public bool WindowNumberShortcuts { get; set; } = true;
     /// <summary>Win+1 … Win+0 switch to virtual desktops 1 … 10; Win+Shift+1 … 0 move the window in front to one.</summary>
@@ -149,6 +157,12 @@ public class AppSettings
     public bool DockShowRunningApps { get; set; } = true;
     /// <summary>A Mission Control button in the Dock that opens Windows Task View (Win+Tab). Off until the user adds it.</summary>
     public bool DockShowMissionControl { get; set; }
+    /// <summary>A red badge on apps that want attention: unread counts, new notifications, a flashing taskbar button.</summary>
+    public bool DockBadges { get; set; } = true;
+    /// <summary>Minimised windows sit in the Dock as small pictures, left of the Recycle Bin.</summary>
+    public bool DockMinimizedWindows { get; set; } = true;
+    /// <summary>Folders next to Downloads.</summary>
+    public List<PearUI.Dock.DockFolder> DockFolders { get; set; } = new();
     public List<PinnedApp> PinnedApps { get; set; }
 
     // Launcher

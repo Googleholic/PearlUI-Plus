@@ -14,7 +14,8 @@ namespace PearUI.Shell;
 /// </summary>
 public sealed class GlassMenu : OverlayWindow
 {
-    public sealed record Entry(string Header, string Gesture = null, Action Action = null, bool Enabled = true, bool Checked = false, Func<List<Entry>> Sub = null);
+    public sealed record Entry(string Header, string Gesture = null, Action Action = null, bool Enabled = true, bool Checked = false, Func<List<Entry>> Sub = null,
+        string Icons = null, int IconLevel = int.MaxValue);   // symbols at the right end of the row; the level is for the last of them
 
     private readonly List<(Border Row, Entry Entry)> _rows = new();
     private int _hot = -1;
@@ -64,11 +65,20 @@ public sealed class GlassMenu : OverlayWindow
         var check = new TextBlock { Text = e.Checked ? "✓" : "", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         var header = new TextBlock { Text = Loc.T(e.Header), FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
         var gesture = new TextBlock { Text = e.Sub != null ? "›" : e.Gesture ?? "", FontSize = 13, Opacity = 0.5, Margin = new Thickness(28, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var icons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(e.Icons != null ? 28 : 0, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        for (int i = 0; i < (e.Icons?.Length ?? 0); i++)
+        {
+            bool last = i == e.Icons.Length - 1;
+            icons.Children.Add(new GlassIcon { Text = e.Icons[i].ToString(), Size = last ? 16 : 12, Level = last ? e.IconLevel : int.MaxValue, Opacity = last ? 0.95 : 0.55, Margin = new Thickness(i > 0 ? 8 : 0, 0, 0, 0) });
+        }
+        if (e.Icons != null) gesture.Visibility = Visibility.Collapsed;
+        Grid.SetColumn(icons, 2);
         Grid.SetColumn(header, 1);
         Grid.SetColumn(gesture, 2);
         grid.Children.Add(check);
         grid.Children.Add(header);
         grid.Children.Add(gesture);
+        grid.Children.Add(icons);
 
         var row = new Border
         {

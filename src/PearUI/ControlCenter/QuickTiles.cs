@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using PearUI.Core;
 using PearUI.Native;
+using PearUI.Shell;
 using Windows.Devices.Radios;
 using Windows.Networking.Connectivity;
 using Windows.Networking.NetworkOperators;
@@ -31,6 +32,8 @@ internal static class QuickTiles
     public static readonly IReadOnlyList<QuickTile> All = new QuickTile[]
     {
         new() { Id = "screenshot", Label = "Screenshot", Glyph = "\uE722", Run = () => Launch.Open("ms-screenclip:") },
+        // After a moment, so the Control Center is not in the picture.
+        new() { Id = "copytext", Label = "Copy Text", FullName = "Copy text from the screen", Glyph = "\uE8D2", Run = async () => { await Task.Delay(300); TextGrab.Start(); } },
         // Win+Shift+R starts a screen recording in the Snipping Tool (Windows 11 22H2 and later).
         new() { Id = "record", Label = "Record", Glyph = "\uE81D", Run = () => Win32.PressKeys(Win32.VK_LWIN, 0x10, (byte)'R') },
         new() { Id = "airplane", Label = "Airplane", Glyph = "\uE709", ReadAsync = Airplane.ReadAsync, SetAsync = Airplane.SetAsync },

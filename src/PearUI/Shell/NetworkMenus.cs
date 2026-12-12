@@ -74,7 +74,7 @@ public static class NetworkMenus
                     foreach (var n in nets)
                     {
                         var net = n;
-                        entries.Add(new GlassMenu.Entry(net.Ssid, Gesture: (net.Secured ? "🔒 " : "") + SignalGlyph(net.Bars),
+                        entries.Add(new GlassMenu.Entry(net.Ssid, Icons: (net.Secured ? "\uE72E" : "") + "\uE701", IconLevel: net.Bars >= 4 ? 3 : net.Bars >= 2 ? 2 : 1,
                             Action: net.Connected ? () => adapter.Disconnect() : async () => await ConnectWifiAsync(adapter, net),
                             Checked: net.Connected));
                     }
@@ -96,14 +96,12 @@ public static class NetworkMenus
         entries.Add(null);
         entries.Add(portal.Online
             ? new GlassMenu.Entry(Loc.T("Online — nothing to sign in to"), Enabled: false)
-            : new GlassMenu.Entry(Loc.T("Sign in to the network…"), Gesture: "🔗", Action: () => Launch.Open(portal.Page)));
+            : new GlassMenu.Entry(Loc.T("Sign in to the network…"), Icons: "\uE8A7", Action: () => Launch.Open(portal.Page)));
 
         entries.Add(null);
         entries.Add(new GlassMenu.Entry("Wi‑Fi Settings…", Action: () => Launch.Settings("network-wifi")));
         new GlassMenu(entries).ShowAt(x, y);
     }
-
-    private static string SignalGlyph(int bars) => new string("▂▄▆█".Take(Math.Clamp(bars, 1, 4)).ToArray());
 
     private static async Task ConnectWifiAsync(WiFiAdapter adapter, WifiNet net)
     {

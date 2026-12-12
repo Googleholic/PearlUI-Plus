@@ -18,7 +18,7 @@
 #define PEAR_ANIMATE_MSG  L"PearUI.WindowControls.Animate"
 // Title of every strip window. PearUI closes strips with another title: they belong to an older copy of the DLL that is still loaded
 // in an app (a loaded DLL cannot be replaced) and that would keep the app on the old behaviour. Change it when behaviour changes.
-#define PEAR_OVERLAY_TITLE L"PearUI Window Buttons v23 fork1"
+#define PEAR_OVERLAY_TITLE L"PearUI Window Buttons v23 fork2"
 
 #define PEAR_BLOCK_VERSION 3
 

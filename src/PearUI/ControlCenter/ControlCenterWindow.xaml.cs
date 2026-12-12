@@ -70,6 +70,7 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
         ApplyTileBrushes();
         double s = Win32.GetScaleForScreen(screen);
         _shownAt = DateTime.Now;
+        _screen = screen;
         Show();
         var hwnd = new WindowInteropHelper(this).Handle;
         int w = (int)Math.Ceiling(Width * s);
@@ -116,9 +117,9 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
             bool stage = StageManager.StageManager.Instance.Enabled;
             StageToggle.IsChecked = stage;
 
-            FocusToggle.IsChecked = SystemStatus.GetDoNotDisturb();
+            FocusToggle.IsChecked = FocusModes.IsOn;
             DarkToggle.IsChecked = ThemeManager.IsDark; // what PearUI shows, not only what Windows is set to
-            FocusSub.Text = FocusToggle.IsChecked == true ? Loc.T("Do Not Disturb") : Loc.T("Off");
+            FocusSub.Text = FocusModes.Label;
             BluetoothSub.Text = !BluetoothToggle.IsEnabled ? Loc.T("Unavailable") : BluetoothToggle.IsChecked == true ? Loc.T("On") : Loc.T("Off");
             DarkSub.Text = DarkToggle.IsChecked == true ? Loc.T("On") : Loc.T("Off");
 
@@ -162,16 +163,18 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
     private async Task SyncBrightnessAsync(bool first)
     {
         if (BrightnessSlider.IsMouseCaptured) return;
-        int? b = await Task.Run(SystemStatus.GetBrightness); // WMI is slow: keep it off the UI thread
-        if (BrightnessSlider.IsMouseCaptured) return;
-        BrightnessSlider.IsEnabled = b != null; // external monitors: no brightness control
-        if (b != null) { BrightnessSlider.Value = b.Value; _lastBrightness = b.Value; }
+        // The display this panel is open on.
+        if (_screen is not { } screen) return;
+        int b = await Task.Run(() => ScreenBrightness.Get(screen)); // a monitor answers slowly: keep it off the UI thread
+        if (BrightnessSlider.IsMouseCaptured || screen != _screen) return;
+        BrightnessSlider.Value = _lastBrightness = b;
     }
 
     private void Focus_Click(object sender, RoutedEventArgs e)
     {
-        SystemStatus.SetDoNotDisturb(FocusToggle.IsChecked == true);
-        FocusSub.Text = FocusToggle.IsChecked == true ? Loc.T("Do Not Disturb") : Loc.T("Off");
+        FocusToggle.IsChecked = FocusModes.IsOn;   // the menu decides
+        var at = FocusToggle.PointToScreen(new Point(0, FocusToggle.ActualHeight + 6));
+        FocusModes.ShowMenu((int)at.X, (int)at.Y);
     }
 
     // ---------- toggles ----------
@@ -206,13 +209,14 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
 
     // ---------- sliders ----------
     private int _lastBrightness = -1;
+    private Forms.Screen _screen;
 
     private void Brightness_Changed(object sender, double value)
     {
         int v = (int)Math.Round(value);
         if (v == _lastBrightness) return;
         _lastBrightness = v;
-        Task.Run(() => SystemStatus.SetBrightness(v)); // WMI is slow: keep dragging smooth
+        if (_screen != null) ScreenBrightness.Set(_screen, v);
     }
 
     private static string VolumeIcon(double v, bool mute) =>

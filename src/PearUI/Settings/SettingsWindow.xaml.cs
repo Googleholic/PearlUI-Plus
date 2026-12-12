@@ -161,6 +161,8 @@ public partial class SettingsWindow : Shell.OverlayWindow
         DockMagnifiedSize.Value = S.DockMagnifiedSize;
         DockAutoHide.IsChecked = S.DockAutoHide;
         DockShowRunningApps.IsChecked = S.DockShowRunningApps;
+        DockBadgesBox.IsChecked = S.DockBadges;
+        DockMinimizedBox.IsChecked = S.DockMinimizedWindows;
         WindowNumberShortcuts.IsChecked = S.WindowNumberShortcuts;
         VirtualDesktopShortcuts.IsChecked = S.VirtualDesktopShortcuts;
 
@@ -285,6 +287,8 @@ public partial class SettingsWindow : Shell.OverlayWindow
         Bool(DockMagnification, v => S.DockMagnification = v);
         Bool(DockAutoHide, v => S.DockAutoHide = v);
         Bool(DockShowRunningApps, v => S.DockShowRunningApps = v);
+        Bool(DockBadgesBox, v => S.DockBadges = v);
+        Bool(DockMinimizedBox, v => S.DockMinimizedWindows = v);
         Bool(WindowNumberShortcuts, v => S.WindowNumberShortcuts = v);
         Bool(VirtualDesktopShortcuts, v => S.VirtualDesktopShortcuts = v);
         Bool(LauncherEnabled, v => S.LauncherEnabled = v);

@@ -195,7 +195,7 @@
                         <RowDefinition Height="8"/>
                         <RowDefinition Height="1.45*"/>
                     </Grid.RowDefinitions>
-                    <ToggleButton x:Name="FocusToggle" Style="{StaticResource FocusTile}" Tag="&#xE708;" Click="Focus_Click" ToolTip="Do Not Disturb">
+                    <ToggleButton x:Name="FocusToggle" Style="{StaticResource FocusTile}" Tag="&#xE708;" Click="Focus_Click" ToolTip="Silence notifications, or switch to a way of working">
                         <StackPanel>
                             <TextBlock Text="Focus" Style="{StaticResource TileTitle}"/>
                             <TextBlock x:Name="FocusSub" Text="Off" Style="{StaticResource TileSub}"/>

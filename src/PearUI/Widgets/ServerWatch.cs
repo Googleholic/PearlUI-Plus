@@ -63,7 +63,8 @@ internal static class ServerWatch
     private static async Task<Look> OnceAsync(string host)
     {
         Look Failed(string why, bool pc = false) => new(host, null, why, pc, DateTime.Now);
-        if (!ActionTemplate.IsHost(host)) return Failed("Not a server name");
+        var (name, port) = ServerReport.Address(host);
+        if (!ActionTemplate.IsHost(name)) return Failed("Not a server name");
         if (!NetworkInterface.GetIsNetworkAvailable()) return Failed("This PC is offline", pc: true);
 
         string ssh = Path.Combine(Environment.SystemDirectory, "OpenSSH", "ssh.exe");
@@ -73,7 +74,10 @@ internal static class ServerWatch
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var a in new[] { "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ClearAllForwardings=yes", host, "sh -s" }) start.ArgumentList.Add(a);
+        foreach (var a in new[] { "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ClearAllForwardings=yes" }) start.ArgumentList.Add(a);
+        if (port > 0) foreach (var a in new[] { "-p", port.ToString(System.Globalization.CultureInfo.InvariantCulture) }) start.ArgumentList.Add(a);
+        start.ArgumentList.Add(name);
+        start.ArgumentList.Add("sh -s");
 
         using var p = new Process { StartInfo = start };
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));

@@ -48,7 +48,14 @@ public class ServerReportTests
     [InlineData(100, ServerHealth.Bad)]
     public void Memory_filling_up(long free, ServerHealth health) => Assert.Equal(health, ServerReport.Parse(Text(free: free)).Health);
 
+    [Theory]
+    [InlineData("web", "web", 0)]
+    [InlineData(" me@10.0.0.5:2222 ", "me@10.0.0.5", 2222)]
+    [InlineData("me@fe80::1", "me@fe80::1", 0)]
+    [InlineData("web:99999", "web:99999", 0)]
+    public void A_port_can_follow_the_address(string typed, string name, int port) => Assert.Equal((name, port), ServerReport.Address(typed));
+
     [Fact]
     public void The_first_plain_name_in_the_ssh_configuration() =>
-        Assert.Equal("web", ServerReport.FirstHost(new[] { "# Host old", "Host *", "  User me", "Host !bad web backup", "Host other" }));
+        Assert.Equal("web", ServerReport.FirstHost(new[] { "# Host old", "Host *", "Host github.com gitlab-work", "  User me", "Host !bad web backup", "Host other" }));
 }

@@ -156,7 +156,7 @@ A place to hold files while you gather them. Drop files on the Shelf (or on the 
 
 A clock, a calendar with your next events, battery and system stats, right on the desktop. They sit behind your windows and never take the focus, and they pause while a game or a full-screen video is in front. Add them, pick small or medium, and put them back in place from Settings → Desktop & Stage; drag one to move it.
 
-The **Server** widget shows a Linux server's processor, memory, disk and stopped services. It looks once a minute over `ssh` with the key this PC already uses, and installs nothing on the server. Type the server, and the page a click should open, in the same place.
+The **Server** widget shows a Linux server's processor, memory, disk and stopped services. It looks once a minute over `ssh` with the key this PC already uses, and installs nothing on the server. Type your own server (`user@address`, with `:port` if it needs one, or a name from your ssh settings) and the page a click should open in the same place. It needs a key, not a password.
 
 ### PearUI Terminal
 

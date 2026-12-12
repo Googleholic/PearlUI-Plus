@@ -101,10 +101,25 @@ public sealed class ServerReport
         return (most.Name, most.Total, most.Used, most.Percent);
     }
 
-    /// <summary>The first computer named in an ssh configuration that is a plain name and not a pattern: a good first guess. Empty when there is none.</summary>
+    /// <summary>"user@address:2222" as the name and the port. Port 0 = whatever ssh uses by itself. An IPv6 address (more than one colon) is left whole.</summary>
+    public static (string Name, int Port) Address(string typed)
+    {
+        string t = (typed ?? "").Trim();
+        int colon = t.IndexOf(':');
+        return colon > 0 && colon == t.LastIndexOf(':') && int.TryParse(t[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int port) && port is > 0 and < 65536
+            ? (t[..colon], port) : (t, 0);
+    }
+
+    private static readonly string[] CodeHosts = { "github", "gitlab", "bitbucket", "codeberg", "azure", "git." };
+
+    /// <summary>
+    /// The first computer named in an ssh configuration that is a plain name and not a pattern: a good first guess. Not the places that only
+    /// keep code, which many people have there: those are not servers to look at. Empty when there is none.
+    /// </summary>
     public static string FirstHost(IEnumerable<string> config) =>
         config.Select(Words).Where(w => w.Length > 1 && w[0].Equals("Host", StringComparison.OrdinalIgnoreCase))
-              .SelectMany(w => w.Skip(1)).FirstOrDefault(h => !h.Contains('*') && !h.Contains('?') && !h.StartsWith('!')) ?? "";
+              .SelectMany(w => w.Skip(1)).FirstOrDefault(h => !h.Contains('*') && !h.Contains('?') && !h.StartsWith('!')
+                  && !CodeHosts.Any(c => h.Contains(c, StringComparison.OrdinalIgnoreCase))) ?? "";
 
     private static string[] Words(string line) => line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
     private static long Number(string s) => long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out long n) ? n : 0;

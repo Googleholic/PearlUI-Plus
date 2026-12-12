@@ -351,7 +351,7 @@
                                          Background="{DynamicResource Brush.GlassCard}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Separator}"/>
                             </Grid>
                             <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,6" TextWrapping="Wrap"
-                                       Text="Type the server as you would after ssh. The widget signs in with this PC's ssh key once a minute, only reads, and leaves nothing on the server."/>
+                                       Text="Any Linux server you can reach with ssh and a key: a name from your ssh settings, user@address, or user@address:port. Connect to a new one once in Terminal first, so this PC knows it. The widget looks once a minute, only reads, and leaves nothing on the server."/>
                             <Separator/>
                             <Grid Style="{StaticResource Row}">
                                 <Grid.ColumnDefinitions>

@@ -14,7 +14,7 @@ The Mac's menu bar, Dock, instant search, All Apps, Control Center and Stage Man
 [![License: MIT](https://img.shields.io/badge/license-MIT-4c8a3c?style=flat-square)](LICENSE)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-4c8a3c?style=flat-square)
 
-[**⬇ Download for Windows**](https://github.com/guruswarupa/PearUI/releases/latest) &nbsp;·&nbsp; [Features](#what-you-get) &nbsp;·&nbsp; [FAQ](#faq) &nbsp;·&nbsp; [Contribute](CONTRIBUTING.md)
+[**⬇ Download this version**](#install-this-version) &nbsp;·&nbsp; [Download the original](https://github.com/guruswarupa/PearUI/releases/latest) &nbsp;·&nbsp; [Features](#what-you-get) &nbsp;·&nbsp; [FAQ](#faq) &nbsp;·&nbsp; [Contribute](CONTRIBUTING.md)
 
 <a href="https://apps.microsoft.com/detail/9p3cn5t69jnr?hl=en-US&gl=IN">
   <img src="https://get.microsoft.com/images/en-us%20dark.svg"
@@ -22,7 +22,7 @@ The Mac's menu bar, Dock, instant search, All Apps, Control Center and Stage Man
        alt="Get it from Microsoft Store">
 </a>
 
-### Install via WinGet
+### Install the original via WinGet
 
 ```powershell
 winget install PearUI
@@ -35,6 +35,33 @@ winget install PearUI
 <img src="docs/screenshots/desktop-dark.png" alt="PearUI desktop: menu bar on top and the Dock at the bottom" width="860">
 
 </div>
+
+---
+
+## This is Googleholic's version
+
+A fork of [PearUI by Guru Swarupa](https://github.com/guruswarupa/PearUI), who made the original and deserves the credit and the stars. Everything in the original is here, plus:
+
+- **Liquid glass** for the menus, the Dock, search and Control Center.
+- **Search that does things:** convert, resize or zip the selected files, timers, units, emoji and your own actions.
+- **Finder** with tabs, columns, a preview pane, tags and batch rename.
+- **Workspaces:** focus modes with their own desktop, apps, wallpaper and Dock.
+- **Automatic tiling**, off until you turn it on.
+- **Live activities:** downloads, copies and renders show their progress in the menu bar.
+- **A Dock on every display**, with badges, folders and minimised windows.
+- **Screenshots you can mark up**, and copying text straight off the screen.
+- **A Server widget** for your own Linux server.
+- **Hide apps from All Apps**, and a quicker, flash-free return when a monitor wakes.
+
+### Install this version
+
+1. Download **`PearUI-Setup`** from [**this version's latest release**](https://github.com/Googleholic/PearUI/releases/latest) and run it. Windows 10 or 11, 64-bit. No administrator rights needed.
+2. The installer isn't code-signed, so Windows may warn you: choose *More info → Run anyway*. With *Smart App Control* on, Windows blocks it completely.
+3. It finds its own updates and asks before installing one.
+
+Already have the original? This installs over it and keeps your settings. To go back, run the original's installer again.
+
+*Download the original* above, the Microsoft Store and `winget` give you the **original** PearUI, not this version. Please don't report problems with this version to the original project.
 
 ---
 
@@ -230,7 +257,7 @@ Shortcuts work in every app and stay quiet in full-screen games and videos. `Win
 
 ## Get started
 
-1. Download **`PearUI-Setup`** from the [latest release](https://github.com/guruswarupa/PearUI/releases/latest) and run it. No .NET and no administrator rights needed.
+1. Download **`PearUI-Setup`** from the [latest release](https://github.com/Googleholic/PearUI/releases/latest) and run it. No .NET and no administrator rights needed.
 2. Pick what you'd like set up: start at sign-in, the Mac-style Terminal, Linux commands. The defaults are a good place to start.
 3. PearUI opens a short tour. Press **`Alt` + `Space`** to search, or tap the **Windows key** to see all your apps.
 

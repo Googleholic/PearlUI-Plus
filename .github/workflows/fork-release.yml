@@ -1,0 +1,64 @@
+name: Fork release
+
+# Push a tag such as fork-v1.6.9.1 to build this fork's installer, try it on a clean Windows, and publish it as a release.
+# A pull request that changes how the installer is made only builds and tries it.
+# (The original project's release.yml runs on v* tags and needs its signing account; it is not used here.)
+on:
+  push:
+    tags: ['fork-v*']
+  pull_request:
+    paths: ['.github/workflows/fork-release.yml', 'fork/release.ps1', 'installer/**', 'Directory.Build.props']
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install Inno Setup
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Work out the version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME -replace '^fork-v', '' } else { '0.0.0.1' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Run the tests
+        shell: pwsh
+        run: dotnet test tests/PearUI.Tests -c Release --nologo
+      - name: Build the installer
+        shell: pwsh
+        run: ./fork/release.ps1 -Version '${{ steps.ver.outputs.version }}' -Repo '${{ github.repository }}'
+      - name: Install it, start it, update over it and remove it
+        shell: pwsh
+        run: ./fork/try-installer.ps1 -Installer "dist/PearUI-Setup-${{ steps.ver.outputs.version }}.exe" -Version '${{ steps.ver.outputs.version }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/PearUI-Setup-*.exe
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/PearUI-Setup-*.exe --title "PearUI ${GITHUB_REF_NAME#fork-v} (${GITHUB_REPOSITORY_OWNER}'s version)" --notes-file fork/RELEASE_NOTES.md --latest

@@ -62,8 +62,8 @@ internal sealed class UpdateWindow : OverlayWindow
         var header = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(24, 34, 24, 16) };
         var logo = Logo(76);
         if (logo != null) header.Children.Add(new Image { Source = logo, Width = 76, Height = 76, Margin = new Thickness(0, 0, 0, 12), HorizontalAlignment = HorizontalAlignment.Center });
-        header.Children.Add(new TextBlock { Text = Loc.F("PearUI {0} is available", release.Version.ToString(3)), FontSize = 20, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-        header.Children.Add(new TextBlock { Text = Loc.F("You have {0}.", Updater.Current.ToString(3)), Opacity = 0.62, Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
+        header.Children.Add(new TextBlock { Text = Loc.F("PearUI {0} is available", ForkVersion.Text(release.Version)), FontSize = 20, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+        header.Children.Add(new TextBlock { Text = Loc.F("You have {0}.", ForkVersion.Text(Updater.Current)), Opacity = 0.62, Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
         root.Children.Add(header);
 
         // ---- what's new, in a soft glass card ----

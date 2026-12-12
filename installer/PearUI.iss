@@ -12,14 +12,21 @@
   #define SourceDir "..\dist\publish"
 #endif
 
+#ifndef Publisher
+  #define Publisher "Guru Swarupa"
+#endif
+#ifndef DisplayName
+  #define DisplayName "PearUI"
+#endif
+
 [Setup]
 AppId={{7B1F6D2E-4C1A-4E7B-9A63-5E0C2D4F8A11}
 AppName=PearUI
 AppVersion={#AppVersion}
-AppVerName=PearUI {#AppVersion}
-AppPublisher=Guru Swarupa
+AppVerName={#DisplayName} {#AppVersion}
+AppPublisher={#Publisher}
 VersionInfoVersion={#AppVersionNumeric}
-VersionInfoCompany=Guru Swarupa
+VersionInfoCompany={#Publisher}
 VersionInfoDescription=PearUI Setup
 VersionInfoProductName=PearUI
 ; Per-user install: no administrator rights needed for PearUI itself.
@@ -28,7 +35,7 @@ DefaultDirName={localappdata}\PearUI\app
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DefaultGroupName=PearUI
-UninstallDisplayName=PearUI
+UninstallDisplayName={#DisplayName}
 UninstallDisplayIcon={app}\PearUI.exe
 SetupIconFile=..\src\PearUI\PearUI.ico
 ArchitecturesAllowed=x64compatible

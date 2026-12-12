@@ -582,7 +582,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
     private void SupportLink_Click(object sender, RoutedEventArgs e)
     {
         string url = sender == StarButton ? ProjectInfo.RepoUrl
-            : sender == IssuesButton ? ProjectInfo.RepoUrl + "/issues/new/choose"
+            : sender == IssuesButton ? Updater.IssuesUrl
             : sender == ContributeButton ? ProjectInfo.RepoUrl + "/blob/main/CONTRIBUTING.md"
             : sender == AllContributorsButton ? ProjectInfo.RepoUrl + "/graphs/contributors"
             : (sender as FrameworkElement)?.Tag as string;

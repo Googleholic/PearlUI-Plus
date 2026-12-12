@@ -1,7 +1,11 @@
 <Project>
   <!-- Fork: remembers where this copy was built from, so "Update" in the app can merge the original project's release into our source. -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(PearUIForkRelease)' == ''">
     <AssemblyMetadata Include="PearUI.ForkSource" Value="$([System.IO.Path]::TrimEndingDirectorySeparator('$(MSBuildThisFileDirectory)'))" />
+  </ItemGroup>
+  <!-- Fork: the copy other people download (fork\release.ps1). It updates from this fork's own releases and knows nothing about the PC it was built on. -->
+  <ItemGroup Condition="'$(PearUIForkRelease)' != ''">
+    <AssemblyMetadata Include="PearUI.ForkRelease" Value="$(PearUIForkRelease)" />
   </ItemGroup>
   <!-- Fork: the renderer of the glass menus; build it with native\PearGlass\build.ps1 (fork\install.ps1 does). -->
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'PearUI' And Exists('$(MSBuildThisFileDirectory)native\PearGlass\out\PearGlass64.dll')">

@@ -328,12 +328,12 @@ public static class LiquidGlass
                 bool below = Win32.GetWindow(_src.Handle, 2 /* GW_HWNDNEXT */) == _hwnd;
                 if (_shown && below && _placed.Left == r.Left && _placed.Top == r.Top && _placed.Right == r.Right && _placed.Bottom == r.Bottom) return;
                 Win32.SetWindowPos(_hwnd, _src.Handle, r.Left - room, r.Top - room, r.Width + 2 * room, r.Height + 2 * room, flags);
+                bool sameSize = _shown && _placed.Width == r.Width && _placed.Height == r.Height;
                 _placed = r;
                 if (!_shown) _target.Root = _root;
-                bool opened = !_shown;
                 _shown = true;
                 RefreshSources();   // also when only moved: it may have come over, or left, other glass
-                LayoutLens();
+                if (!sameSize) LayoutLens();   // the pieces have their place in the window, so a move changes nothing
             }
             finally { _following = false; }
         }

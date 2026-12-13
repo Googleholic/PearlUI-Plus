@@ -168,6 +168,7 @@ public partial class DockWindow : OverlayWindow
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _concealed = S.DockAutoHide;   // before it gets its place: an auto-hiding Dock starts out of sight
         _appBar = new AppBar(this, Win32.ABE_BOTTOM,
             () => new Win32.RECT(_screen.Bounds.Left, _screen.Bounds.Top, _screen.Bounds.Right, _screen.Bounds.Bottom),
             () => (int)Math.Ceiling((FullPlateHeight + BottomMargin) * Win32.GetScaleForScreen(_screen)))
@@ -177,12 +178,6 @@ public partial class DockWindow : OverlayWindow
         };
         _appBar.FullScreenChanged += _ => SlowTick();
         _appBar.Attach();
-
-        if (S.DockAutoHide)
-        {
-            _concealed = true;
-            HideOffset.Y = ConcealOffset;
-        }
 
         WindowTracker.Instance.AppsChanged += RebuildItems;
         DockBadges.Instance.Start();
@@ -237,7 +232,10 @@ public partial class DockWindow : OverlayWindow
         _winLeftPx = _screen.Bounds.Left;
         _winTopPx = bottom - h;
         if (DpiScale != _scale) PlacePx(_winLeftPx, _winTopPx, 1, 1);   // land on the right monitor first: arriving at another scale resizes the window
-        PlacePx(_winLeftPx, _winTopPx, _screen.Bounds.Width, h);
+        if (!_sliding) _slideY = _concealed ? ConcealOffset : 0;
+        if (SlidesWindow) { HideOffset.BeginAnimation(TranslateTransform.YProperty, null); HideOffset.Y = 0; }
+        else if (!_sliding) HideOffset.Y = _slideY;   // the displays were rearranged: one is below this one now
+        PlacePx(_winLeftPx, SlideTopPx, _screen.Bounds.Width, h);
         Width = _screen.Bounds.Width / _scale;
         Height = WindowHeightDip;
         UpdateFit(_items);
@@ -691,12 +689,12 @@ public partial class DockWindow : OverlayWindow
         if (LiquidGlass.GetRadius(Plate) > 0)
         {
             // Slid away: no glass at all, so a hidden Dock costs nothing.
-            Plate.Visibility = HideOffset.Y >= ConcealOffset - 1 ? Visibility.Hidden : Visibility.Visible;
+            Plate.Visibility = Offset >= ConcealOffset - 1 ? Visibility.Hidden : Visibility.Visible;
             LiquidGlass.Refresh(Handle);
         }
         if (_backdrop == null || _backdrop.Handle == IntPtr.Zero) return;
         bool show = !_fullScreenHidden && IsVisible;
-        double offset = HideOffset.Y;
+        double offset = Offset;
         double inset = DockBackdropWindow.Inset;
         int px = _winLeftPx + (int)Math.Round((x + inset) * _scale);
         int py = _winTopPx + (int)Math.Round((y + inset + offset) * _scale);
@@ -767,7 +765,7 @@ public partial class DockWindow : OverlayWindow
             _preview = p;
             _previewFor = it;
             int cx = _winLeftPx + (int)Math.Round((it.X + it.Size / 2) * _scale);
-            int bottom = _winTopPx + (int)Math.Round((it.Top - Pad - 10 + HideOffset.Y) * _scale);
+            int bottom = _winTopPx + (int)Math.Round((it.Top - Pad - 10 + Offset) * _scale);
             p.ShowAbove(cx, bottom, _screen);
         }
         catch { ClosePreview(); }
@@ -824,6 +822,7 @@ public partial class DockWindow : OverlayWindow
         if (_concealed == concealed) return;
         _concealed = concealed;
         if (!concealed) _lastInside = DateTime.Now;
+        if (SlidesWindow) { SlideWindow(concealed); StartRendering(0.35); return; }
         var anim = new DoubleAnimation(concealed ? ConcealOffset : 0, TimeSpan.FromMilliseconds(concealed ? 260 : 200))
         {
             EasingFunction = new CubicEase { EasingMode = concealed ? EasingMode.EaseIn : EasingMode.EaseOut },
@@ -831,6 +830,58 @@ public partial class DockWindow : OverlayWindow
         HideOffset.BeginAnimation(TranslateTransform.YProperty, anim);
         StartRendering(0.35);
     }
+
+    // ---------- sliding ----------
+    // The Dock is drawn once and its window is moved. Moving what is drawn in the window instead means a new drawing of the whole width of
+    // the screen for every step, and each of those waits its turn behind a video editor or a game that keeps the graphics card busy.
+    private double _slideY;        // DIPs below its place: 0 is shown, ConcealOffset is away
+    private bool _sliding;
+    private double _slideFrom, _slideTo;
+    private readonly System.Diagnostics.Stopwatch _slideClock = new();
+
+    /// <summary>Not with a display below this one, where a window that moves down would show, nor with the separate blur window.</summary>
+    private bool SlidesWindow => _backdrop == null && !DockSlide.ScreenBelow(_screen.Bounds, Forms.Screen.AllScreens.Select(s => s.Bounds));
+
+    private double Offset => SlidesWindow ? _slideY : HideOffset.Y;
+    private int SlideTopPx => _winTopPx + (SlidesWindow ? (int)Math.Round(_slideY * _scale) : 0);
+
+    private void SlideWindow(bool away)
+    {
+        (_slideFrom, _slideTo) = (_slideY, away ? ConcealOffset : 0);
+        _slideClock.Reset();   // runs from the first step, so a late one does not skip the start
+        if (_sliding) return;  // turned round half-way: the steps go on from here
+        _sliding = true;
+        // One step for each picture Windows puts together, whether or not WPF has anything to draw.
+        new Thread(() =>
+        {
+            try
+            {
+                bool more = true;
+                while (more)
+                {
+                    if (DwmFlush() != 0) Thread.Sleep(7);
+                    more = Dispatcher.Invoke(SlideStep, DispatcherPriority.Send);
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException) { }   // PearUI is closing
+        }) { IsBackground = true, Name = "Dock slide" }.Start();
+    }
+
+    /// <summary>False when the Dock has arrived.</summary>
+    private bool SlideStep()
+    {
+        if (Handle == IntPtr.Zero) { _sliding = false; return false; }   // closed meanwhile
+        if (!_slideClock.IsRunning) _slideClock.Start();
+        _slideY = DockSlide.At(_slideFrom, _slideTo, _slideClock.Elapsed.TotalMilliseconds, out bool done);
+        Win32.SetWindowPos(Handle, IntPtr.Zero, _winLeftPx, SlideTopPx, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
+        if (!done) return true;
+        _sliding = false;
+        if (!SlidesWindow) HideOffset.Y = _slideY;   // a display was put below this one meanwhile
+        Layout(false);   // the glass goes when the Dock is away
+        return false;
+    }
+
+    [DllImport("dwmapi.dll")] private static extern int DwmFlush();
 
     /// <summary>Hides the Dock while a full-screen app or game is in front. Checked every 100 ms: a window left over a game for a moment can knock it out.</summary>
     private DateTime _lastFullScreen = DateTime.MinValue;

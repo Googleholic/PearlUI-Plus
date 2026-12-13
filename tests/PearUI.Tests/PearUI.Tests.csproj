@@ -45,6 +45,7 @@
     <Compile Include="..\..\src\PearUI\Workspaces\WorkspaceLook.cs" Link="Linked\WorkspaceLook.cs" />
     <Compile Include="..\..\src\PearUI\Workspaces\WorkspaceEngine.cs" Link="Linked\WorkspaceEngine.cs" />
     <Compile Include="..\..\src\PearUI\Dock\DockFit.cs" Link="Linked\DockFit.cs" />
+    <Compile Include="..\..\src\PearUI\Dock\DockSlide.cs" Link="Linked\DockSlide.cs" />
     <Compile Include="..\..\src\PearUI\MenuBar\Activities\ActivityPick.cs" Link="Linked\ActivityPick.cs" />
     <Compile Include="..\..\src\PearUI\MenuBar\Activities\TimeLeft.cs" Link="Linked\TimeLeft.cs" />
     <Compile Include="..\..\src\PearUI\MenuBar\Activities\PartialDownload.cs" Link="Linked\PartialDownload.cs" />

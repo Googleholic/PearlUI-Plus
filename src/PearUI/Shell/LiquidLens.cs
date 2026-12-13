@@ -160,7 +160,8 @@ internal static unsafe class LiquidLens
         {
             try
             {
-                OpenDevice();
+                // Asking for the device waits for whatever is being drawn with it, so not at every step of something that moves.
+                if (_session == null || Environment.TickCount64 - _deviceChecked > 2000) { OpenDevice(); _deviceChecked = Environment.TickCount64; }
                 if (_native != IntPtr.Zero && _madeWith != _drawDevicePointer)
                 {
                     Hide();
@@ -193,10 +194,29 @@ internal static unsafe class LiquidLens
             }
         }
 
-        public void Layout(ReadOnlySpan<Card> cards, float scale, bool dark)
+        private long _deviceChecked;
+
+        private sealed record Pieces(Card[] Cards, int Width, int Height, float Scale, bool Dark);
+        private Pieces _next;   // not drawn yet
+
+        /// <summary>
+        /// Drawn on another thread: while something else keeps the graphics card busy, drawing waits for it, and the popup would stand still
+        /// for as long. When layouts come faster than they can be drawn, only the newest is.
+        /// </summary>
+        public void Layout(Card[] cards, float scale, bool dark)
         {
             if (_native == IntPtr.Zero || _width == 0) return;
-            fixed (Card* c = cards) PearGlassLayout(_native, (uint)_width, (uint)_height, scale, dark ? 0.22f : 0.15f, dark ? 1 : 0, c, (uint)cards.Length);
+            if (Interlocked.Exchange(ref _next, new Pieces(cards, _width, _height, scale, dark)) == null)
+                ThreadPool.UnsafeQueueUserWorkItem(_ => DrawLayout(), null);
+        }
+
+        private void DrawLayout()
+        {
+            lock (_drawing)
+            {
+                if (Interlocked.Exchange(ref _next, null) is not { } p || _native == IntPtr.Zero) return;
+                fixed (Card* c = p.Cards) PearGlassLayout(_native, (uint)p.Width, (uint)p.Height, p.Scale, p.Dark ? 0.22f : 0.15f, p.Dark ? 1 : 0, c, (uint)p.Cards.Length);
+            }
         }
 
         private void Start()

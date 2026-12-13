@@ -8,6 +8,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1416</NoWarn> <!-- FolderDefault uses the registry: these tests only run on Windows -->
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
@@ -22,6 +23,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\PearUI\Widgets\WidgetLayout.cs" Link="Linked\WidgetLayout.cs" />
     <Compile Include="..\..\src\PearUI\Core\ForkVersion.cs" Link="Linked\ForkVersion.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\FolderDefault.cs" Link="Linked\FolderDefault.cs" />
     <Compile Include="..\..\src\PearUI\Widgets\DuetLinks.cs" Link="Linked\DuetLinks.cs" />
     <Compile Include="..\..\src\PearUI\Widgets\ServerReport.cs" Link="Linked\ServerReport.cs" />
     <Compile Include="..\..\src\PearUI\Core\ClipClassifier.cs" Link="Linked\ClipClassifier.cs" />

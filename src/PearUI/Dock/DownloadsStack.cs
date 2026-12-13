@@ -226,7 +226,7 @@ public sealed class DownloadsStack : OverlayWindow
         var m = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.MousePoint };
         void Add(string h, Action a) { var mi = new MenuItem { Header = h }; mi.Click += (_, _) => a(); m.Items.Add(mi); }
         Add("Open", () => { CloseStack(); Open(path); });
-        Add("Show in File Explorer", () => { CloseStack(); Launch.RevealInExplorer(path); });
+        Add(Launch.RevealLabel, () => { CloseStack(); Launch.Reveal(path); });
         m.Items.Add(new Separator());
         Add("Move to Recycle Bin", async () => { await FileOps.RecycleAsync(new[] { path }); Refresh(); });
         _dragging = true; // keep the stack open while its menu is up

@@ -133,6 +133,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         ActivityMonitorBox.IsChecked = S.ActivityMonitorForTaskManager;
         ScreenshotBox.IsChecked = S.ScreenshotTool;
         FinderBox.IsChecked = S.FinderOnWinE;
+        FoldersInFinderBox.IsChecked = S.FoldersInFinder;
         WindowButtonsBox.IsChecked = S.WindowControlsEnabled;
         WindowButtonsInAppBox.IsChecked = S.InjectWindowControls;
         WindowButtonsInAppBox.IsEnabled = S.WindowControlsEnabled;
@@ -239,6 +240,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         Bool(ActivityMonitorBox, v => S.ActivityMonitorForTaskManager = v);
         Bool(ScreenshotBox, v => S.ScreenshotTool = v);
         Bool(FinderBox, v => S.FinderOnWinE = v);
+        Bool(FoldersInFinderBox, v => S.FoldersInFinder = v);
         Bool(WindowButtonsBox, v => { S.WindowControlsEnabled = v; WindowButtonsInAppBox.IsEnabled = v; WindowAnimationsBox.IsEnabled = v; });
         Bool(WindowAnimationsBox, v => S.WindowAnimations = v);
         Bool(WindowButtonsInAppBox, v => S.InjectWindowControls = v);

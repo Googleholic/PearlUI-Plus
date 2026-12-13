@@ -695,7 +695,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
             else pins.Add(new PinnedApp { Name = app.Name, Target = app.Target, ExePath = app.ExePath });
             SettingsStore.Save();
         });
-        if (app.ExePath != null) Add("Show in File Explorer", () => { CloseGrid(animated: true); Launch.RevealInExplorer(app.ExePath); });
+        if (app.ExePath != null) Add(Launch.RevealLabel, () => { CloseGrid(animated: true); Launch.Reveal(app.ExePath); });
         IconStyles.AddMenuItems(m.Items, app.Name, app.ExePath, AppCatalog.Instance.IconFor(app.Target));
         if (!IsHidden(app.Aumid))
         {

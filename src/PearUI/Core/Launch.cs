@@ -18,6 +18,8 @@ public static class Launch
                 Process.Start(new ProcessStartInfo("explorer.exe", "\"" + target + "\"") { UseShellExecute = true });
                 return;
             }
+            // Straight to Finder, without asking Windows to ask us.
+            if (string.IsNullOrEmpty(args) && SettingsStore.Current.FoldersInFinder && Directory.Exists(target)) { global::PearUI.Finder.FinderWindow.ShowFolder(target); return; }
             var psi = new ProcessStartInfo(target) { UseShellExecute = true };
             if (!string.IsNullOrEmpty(args)) psi.Arguments = args;
             if (File.Exists(target)) psi.WorkingDirectory = Path.GetDirectoryName(target);
@@ -57,6 +59,17 @@ public static class Launch
         try { global::PearUI.Terminal.TerminalWindow.ShowOrActivate(newTab, directory); }
         catch { try { Process.Start(new ProcessStartInfo("cmd.exe") { UseShellExecute = true }); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
     }
+
+    /// <summary>Shows a file or folder where it is, selected: in Finder when that opens folders (Settings → General), otherwise in File Explorer.</summary>
+    public static void Reveal(string path)
+    {
+        if (!SettingsStore.Current.FoldersInFinder) { RevealInExplorer(path); return; }
+        if (!File.Exists(path) && !Directory.Exists(path)) return;
+        string folder = Path.GetDirectoryName(path.TrimEnd('\\'));
+        if (folder == null) global::PearUI.Finder.FinderWindow.ShowFolder(path); else global::PearUI.Finder.FinderWindow.ShowFolder(folder, new[] { path.TrimEnd('\\') });
+    }
+
+    public static string RevealLabel => SettingsStore.Current.FoldersInFinder ? "Show in Finder" : "Show in File Explorer";
 
     public static void RevealInExplorer(string path)
     {

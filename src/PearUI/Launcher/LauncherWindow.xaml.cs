@@ -169,7 +169,7 @@ public partial class LauncherWindow : Shell.OverlayWindow
     {
         if (Results.SelectedItem is not SearchResult r || MoreToDo(r)) return;
         HideLauncher();
-        if (reveal && r.RevealPath != null) Launch.RevealInExplorer(r.RevealPath);
+        if (reveal && r.RevealPath != null) Launch.Reveal(r.RevealPath);
         else r.Execute?.Invoke();
         Query.Clear();
     }

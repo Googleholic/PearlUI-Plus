@@ -49,6 +49,7 @@ public partial class App : Application
     private AppSettings _applied;
     private DispatcherTimer _displayDebounce;
     private bool _quitting;
+    private bool _foldersTaken;   // Finder opens folders for Windows now (FolderDefault)
 
     public bool LauncherHotkeyOk { get; private set; } = true;
 
@@ -79,10 +80,11 @@ public partial class App : Application
             return;
         }
 
-        // Used by the uninstaller: make sure the Windows taskbar is visible again, then exit.
+        // Used by the uninstaller: make sure the Windows taskbar is visible and folders open in File Explorer again, then exit.
         if (e.Args.Any(a => a.Equals("--restore-taskbar", StringComparison.OrdinalIgnoreCase)))
         {
             try { TaskbarController.RestoreIfCrashed(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+            try { Finder.FolderDefault.Set(false); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // or folders would need a PearUI that is gone
             Shutdown();
             return;
         }
@@ -316,6 +318,13 @@ public partial class App : Application
             }
             Shell.Shortcuts.Reload();
 
+        });
+        Guard("folders in Finder", () =>
+        {
+            if (!changed(x => x.FoldersInFinder)) return;
+            // Listening first: Windows may send a folder as soon as it is told where to.
+            if (s.FoldersInFinder) { _foldersTaken = true; Finder.FolderRequests.Start(); Finder.FolderDefault.Set(true); }
+            else { _foldersTaken = false; Finder.FolderDefault.Set(false); Finder.FolderRequests.Stop(); }
         });
         Guard("start with Windows", () =>
         {
@@ -773,6 +782,8 @@ public partial class App : Application
 
     private void Cleanup()
     {
+        // Folders open in File Explorer again. Only for the copy that took them over: this also runs when a second copy ends at once.
+        if (_foldersTaken) try { _foldersTaken = false; Finder.FolderDefault.Set(false); Finder.FolderRequests.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         try { Core.ClipboardHistory.Instance.SaveNow(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         try { Workspaces.WorkspaceManager.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // wallpapers and notifications are yours again
         try { Shell.ShelfWindow.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }        // saves shelf.json

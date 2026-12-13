@@ -125,6 +125,8 @@ public partial class AppSettings
     public bool ScreenshotTool { get; set; } = true;
     /// <summary>Win+E opens PearUI's Finder (and hides it again when it is in front) instead of the Windows File Explorer.</summary>
     public bool FinderOnWinE { get; set; } = true;
+    /// <summary>Folders and drives opened on the desktop or by other apps open in Finder instead of File Explorer, while PearUI runs.</summary>
+    public bool FoldersInFinder { get; set; }
     /// <summary>A Finder-style right-click menu in File Explorer and on the desktop.</summary>
     public bool MacContextMenu { get; set; } = true;
     /// <summary>Set once the Win+Shift+V clipboard shortcut has been offered to an existing install.</summary>

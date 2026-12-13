@@ -267,7 +267,7 @@ public sealed class MacContextMenu : IDisposable
         }
         list.Add(Item(Loc.F("Copy {0}", label), () => Keys.SendTo(window, Keys.Ctrl, (byte)'C'), "Ctrl+C"));
         list.Add(Item(multiple ? "Copy Paths" : "Copy as Path", () => System.Windows.Clipboard.SetText(string.Join(Environment.NewLine, paths))));
-        if (!multiple) list.Add(Item("Show in Folder", () => Launch.RevealInExplorer(first)));
+        if (!multiple) list.Add(Item("Show in Folder", () => Launch.Reveal(first)));
         list.Add(null);
         list.Add(Item("Show More Options…", () => Replay(true), "Shift+Right-click"));
         return list;

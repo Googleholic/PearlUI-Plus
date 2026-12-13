@@ -732,7 +732,7 @@ public partial class MenuBarWindow : OverlayWindow
         // Grab the full window list for this app (ForegroundApp only describes the app).
         var running = WindowTracker.Instance.Apps.FirstOrDefault(a => a.Key == app.Key) ?? app;
         return Menu(
-            Item(Loc.F("About {0}", app.Name), () => { if (app.ExePath != null) Launch.RevealInExplorer(app.ExePath); }, enabled: app.ExePath != null),
+            Item(Loc.F("About {0}", app.Name), () => { if (app.ExePath != null) Launch.Reveal(app.ExePath); }, enabled: app.ExePath != null),
             null,
             Item("Keep in Dock", () => App.Instance.PinApp(running), isChecked: App.Instance.IsPinned(running)),
             null,

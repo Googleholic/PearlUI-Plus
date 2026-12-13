@@ -197,8 +197,8 @@ public sealed class BackgroundAppsPopup : BarPopup
         menu.Items.Add(later);
         if (app.ExePath != null)
         {
-            var reveal = new MenuItem { Header = "Show in File Explorer" };
-            reveal.Click += (_, _) => { Launch.RevealInExplorer(app.ExePath); CloseMenu(); };
+            var reveal = new MenuItem { Header = Launch.RevealLabel };
+            reveal.Click += (_, _) => { Launch.Reveal(app.ExePath); CloseMenu(); };
             menu.Items.Add(new Separator());
             menu.Items.Add(reveal);
         }

@@ -134,6 +134,10 @@ Select a file in File Explorer or on the desktop and press `Space` to look at it
   <img src="docs/screenshots/quick-look-folder.png" alt="Quick Look showing the inside of a folder" width="49%">
 </p>
 
+### Finder for every folder
+
+Turn on **Open folders in Finder** in Settings → General, and folders and drives you open on the desktop or from other apps open in Finder instead of File Explorer. *Show in folder* in a browser opens it with the file selected. File Explorer is back when you turn it off or quit PearUI.
+
 ### Screenshots you can mark up
 
 Press **`Win` + `Shift` + `S`** and drag a box, click a window, or press `Enter` for the whole screen. The picture is copied and saved in your Screenshots folder, and a small preview sits in the corner for a few seconds: drag it into another app, or click it to add arrows, boxes, text, highlights and numbered steps, blur private details, or crop. *Done* saves over the original and copies the result. Snipping Tool has the shortcut back when PearUI isn't running, or when you turn this off in Settings → General.

@@ -1112,7 +1112,7 @@ public partial class DockWindow : OverlayWindow
                     }
                 });
                 string exe = run?.ExePath ?? it.Pin?.ExePath;
-                if (exe != null) Add("Show in File Explorer", () => Launch.RevealInExplorer(exe));
+                if (exe != null) Add(Launch.RevealLabel, () => Launch.Reveal(exe));
                 m.Items.Add(new Separator());
                 Add(run != null ? "New Window" : "Open", () => LaunchNew(it));
                 string adminExe = Launch.AdminExe(exe);

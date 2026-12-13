@@ -79,10 +79,34 @@ internal sealed partial class FinderWindow : Window
         _instance.FocusFiles();
     }
 
+    /// <summary>
+    /// Shows a folder that was opened somewhere else (the desktop, a browser, PearUI's own menus), with these files selected. A Finder that
+    /// is open keeps what it shows: the folder gets a tab of its own, or the tab it already has. Gives Finder's window.
+    /// </summary>
+    public static IntPtr ShowFolder(string path, IReadOnlyList<string> select = null)
+    {
+        if (_instance is not { IsVisible: true } f) ShowOrActivate(path);
+        else
+        {
+            if (!Same(f._path, path) || IsSpecial(f._path))
+            {
+                int open = f._tabs.FindIndex(t => t != f._tabs[f._tab] && !IsSpecial(t.Path) && Same(t.Path, path));
+                if (open >= 0) f.ShowTab(open); else f.OpenTab(path, true);
+            }
+            ShowOrActivate();
+        }
+        if (select is { Count: > 0 })
+        {
+            if (select.Count == 1) _instance._selectAfter = select[0]; else _instance._selectMany = select.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _instance.Reload();   // the files are selected once the folder has been read
+        }
+        return _instance.Handle;
+    }
+
     /// <summary>Opens a folder in Finder, or in File Explorer when Settings → General says Win+E is File Explorer's.</summary>
     public static void OpenFolder(string path)
     {
-        if (SettingsStore.Current.FinderOnWinE) ShowOrActivate(path); else Launch.Open(path);
+        if (SettingsStore.Current.FinderOnWinE || SettingsStore.Current.FoldersInFinder) ShowOrActivate(path); else Launch.Open(path);
     }
 
     /// <summary>The Recycle Bin: Finder's own view of it, or Windows' when Finder is turned off.</summary>
@@ -1079,7 +1103,8 @@ internal sealed partial class FinderWindow : Window
     {
         var sel = Selected.ToList();
         if (sel.Count == 1 && sel[0].IsDir) { NavigateTo(sel[0].Path); return; }
-        foreach (var it in sel) { if (it.IsDir) Launch.RevealInExplorer(it.Path); else OpenItem(it); }
+        bool tabs = SettingsStore.Current.FoldersInFinder;   // several folders at once: each in a tab, or in File Explorer when that is in charge
+        foreach (var it in sel) { if (!it.IsDir) OpenItem(it); else if (tabs) OpenTab(it.Path, false); else Launch.RevealInExplorer(it.Path); }
     }
 
     private void QuickLookSelected()

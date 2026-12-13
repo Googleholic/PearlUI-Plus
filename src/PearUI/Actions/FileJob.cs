@@ -97,7 +97,7 @@ internal sealed class FileJob
         lock (_gate)
         {
             if (_over) return;
-            _activity = Activities.Start(_title, _glyph, canCancel: true, open: () => { if (_last != null) Launch.RevealInExplorer(_last); });
+            _activity = Activities.Start(_title, _glyph, canCancel: true, open: () => { if (_last != null) Launch.Reveal(_last); });
             _activity.Cancelled.Register(() => { try { _stop.Cancel(); } catch { } });
         }
     }

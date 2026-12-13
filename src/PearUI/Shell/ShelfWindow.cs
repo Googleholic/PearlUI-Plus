@@ -632,7 +632,7 @@ public static class ShelfWindow
             // Acts on the selection when the clicked file is part of it, otherwise on that file alone.
             List<string> Targets() => item.IsSelected ? SelectedPaths() : new List<string> { (string)item.Tag };
             Add("Open", () => OpenFiles(Targets()));
-            Add("Show in File Explorer", () => Launch.RevealInExplorer((string)item.Tag));
+            Add(Launch.RevealLabel, () => Launch.Reveal((string)item.Tag));
             Add("Copy", () => CopyFiles(Targets()));
             m.Items.Add(new Separator());
             Add("Remove from Shelf", () => RemoveFiles(Targets()));

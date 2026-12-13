@@ -154,6 +154,9 @@
                             <CheckBox x:Name="FinderBox" Content="Win+E opens Finder instead of File Explorer"/>
                             <TextBlock Style="{StaticResource Hint}" Text="Finder is PearUI's own file browser, styled after the Mac one: a sidebar with your folders and drives, icon and list views, a path bar, search, and Quick Look on Space. Win+E opens it and hides it again when it is in front. Turn this off to get the Windows File Explorer back on Win+E."/>
                             <Separator/>
+                            <CheckBox x:Name="FoldersInFinderBox" Content="Open folders in Finder"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Folders and drives you open on the desktop or from another app open in Finder instead of File Explorer, and “Show in folder” in a browser shows the file there. Folders you double-click inside File Explorer open in Finder too. Open and Save windows stay as they are. File Explorer is back as soon as you turn this off or quit PearUI."/>
+                            <Separator/>
                             <CheckBox x:Name="WindowButtonsBox" Content="Mac window buttons: red, yellow and green on every window"/>
                             <TextBlock Style="{StaticResource Hint}" Text="Replaces the Windows minimize, maximize and close buttons at the top right of each window with the Mac ones. Turn this off to get the Windows buttons back."/>
                             <CheckBox x:Name="WindowButtonsInAppBox" Content="Put them inside each app (recommended)" Margin="22,6,0,0"/>

@@ -75,7 +75,8 @@ public static class Win32
 
     // AppBar
     public const uint ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3, ABM_GETSTATE = 4,
-        ABM_GETTASKBARPOS = 5, ABM_ACTIVATE = 6, ABM_SETSTATE = 10;
+        ABM_GETTASKBARPOS = 5, ABM_ACTIVATE = 6, ABM_SETSTATE = 10, ABM_GETAUTOHIDEBAREX = 11,
+        ABM_SETAUTOHIDEBAREX = 12;
     public const uint ABE_LEFT = 0, ABE_TOP = 1, ABE_RIGHT = 2, ABE_BOTTOM = 3;
     public const uint ABN_STATECHANGE = 0, ABN_POSCHANGED = 1, ABN_FULLSCREENAPP = 2;
     public const int ABS_AUTOHIDE = 1, ABS_ALWAYSONTOP = 2;

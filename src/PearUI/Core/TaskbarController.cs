@@ -46,7 +46,7 @@ public static class TaskbarController
         if (_hidden) return;
         _originalState = GetState();
         SaveOriginalState(_originalState);
-        SetState(_originalState | Win32.ABS_AUTOHIDE);
+        if ((_originalState & Win32.ABS_AUTOHIDE) == 0 && EdgeIsFree()) SetState(_originalState | Win32.ABS_AUTOHIDE);   // else Keep does, once it can
         foreach (var h in TaskbarWindows()) Win32.ShowWindow(h, Win32.SW_HIDE);
         _hidden = true;
 
@@ -115,8 +115,37 @@ public static class TaskbarController
         {
             if (!_hidden) return;
             int state = GetState();
-            if ((state & Win32.ABS_AUTOHIDE) == 0) SetState(state | Win32.ABS_AUTOHIDE);
+            bool on = (state & Win32.ABS_AUTOHIDE) != 0;
+            if (Asking.ShouldAsk(on, Environment.TickCount64, EdgeIsFree)) SetState(state | Win32.ABS_AUTOHIDE);
         }
+    }
+
+    private static readonly AutoHideAsking Asking = new();
+
+    /// <summary>
+    /// Whether the taskbar could auto-hide at the bottom of its screen now. Windows allows one auto-hiding bar per edge, and for a moment another one
+    /// can be there: the second screen's taskbar while screens wake, say. Asked then, Explorer refuses with a message box. Who holds the edge is
+    /// something Windows doesn't always say, so this tries to take it, with a window nobody sees, and gives it straight back.
+    /// </summary>
+    private static bool EdgeIsFree()
+    {
+        var taskbar = Win32.FindWindow("Shell_TrayWnd", null);
+        if (taskbar == IntPtr.Zero) return false;
+        var edge = new Win32.APPBARDATA { cbSize = Marshal.SizeOf<Win32.APPBARDATA>(), uEdge = Win32.ABE_BOTTOM, rc = Win32.GetMonitorInfoFor(taskbar).rcMonitor };
+        var ask = edge;
+        if (Win32.SHAppBarMessage(Win32.ABM_GETAUTOHIDEBAREX, ref ask) == taskbar) return true;
+
+        using var window = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("PearUI taskbar edge", 1, 1)
+        {
+            WindowStyle = unchecked((int)0x80000000) /*WS_POPUP, not shown*/, ExtendedWindowStyle = 0x80 /*WS_EX_TOOLWINDOW*/,
+        });
+        edge.hWnd = window.Handle;
+        var take = edge;
+        take.lParam = (IntPtr)1;
+        if (Win32.SHAppBarMessage(Win32.ABM_SETAUTOHIDEBAREX, ref take) == IntPtr.Zero) return false;
+        var giveBack = edge;
+        Win32.SHAppBarMessage(Win32.ABM_SETAUTOHIDEBAREX, ref giveBack);
+        return true;
     }
 
     private static void HideNow(IntPtr taskbar)

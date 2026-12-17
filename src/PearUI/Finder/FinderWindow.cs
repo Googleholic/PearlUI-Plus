@@ -447,8 +447,10 @@ internal sealed partial class FinderWindow : Window
         string cloud = Environment.GetEnvironmentVariable("OneDrive") ?? Environment.GetEnvironmentVariable("OneDriveConsumer");
         bool oneDrive = !string.IsNullOrEmpty(cloud) && Directory.Exists(cloud);
         var google = GoogleDrives();
-        if (oneDrive || google.Count > 0) Section("Cloud");
+        var work = OtherOneDriveFolders(oneDrive ? cloud : null);
+        if (oneDrive || google.Count > 0 || work.Count > 0) Section("Cloud");
         if (oneDrive) Row("OneDrive", cloud, "");
+        foreach (var w in work) Row(w.Name, w.Path, "");
         foreach (var g in google)
         {
             Row(g.Name, g.Path, "");

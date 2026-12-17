@@ -10,3 +10,21 @@ public partial class AppSettings
     public double FinderPreviewWidth { get; set; } = 270;
     public double FinderColumnWidth { get; set; } = 230;
 }
+
+public partial class AppSettings
+{
+    /// <summary>Finder: list work and school OneDrive folders, and SharePoint libraries OneDrive syncs, under Cloud by themselves.</summary>
+    public bool FinderCloudFindOneDrive { get; set; } = true;
+    /// <summary>Finder: folders added to Cloud by hand.</summary>
+    public List<FinderCloudFolder> FinderCloudFolders { get; set; } = new();
+    /// <summary>Finder: folders found by themselves that were taken off Cloud, by path.</summary>
+    public List<string> FinderCloudHidden { get; set; } = new();
+    /// <summary>Finder: names given to folders found by themselves, by path.</summary>
+    public Dictionary<string, string> FinderCloudNames { get; set; } = new();
+}
+
+public sealed class FinderCloudFolder
+{
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+}

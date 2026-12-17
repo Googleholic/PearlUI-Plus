@@ -447,10 +447,17 @@ internal sealed partial class FinderWindow : Window
         string cloud = Environment.GetEnvironmentVariable("OneDrive") ?? Environment.GetEnvironmentVariable("OneDriveConsumer");
         bool oneDrive = !string.IsNullOrEmpty(cloud) && Directory.Exists(cloud);
         var google = GoogleDrives();
-        var work = OtherOneDriveFolders(oneDrive ? cloud : null);
+        var work = CloudFolders.Shown();
         if (oneDrive || google.Count > 0 || work.Count > 0) Section("Cloud");
         if (oneDrive) Row("OneDrive", cloud, "");
-        foreach (var w in work) Row(w.Name, w.Path, "");
+        foreach (var w in work)
+        {
+            Row(w.Name, w.Path, "");
+            var take = new MenuItem { Header = Loc.T("Remove from Cloud") };
+            take.Click += (_, _) => CloudFolders.Remove(w);
+            _sidebarRows[^1].Row.ContextMenu = new ContextMenu { Items = { take } };
+            _sidebarRows[^1].Row.ToolTip = w.Path;
+        }
         foreach (var g in google)
         {
             Row(g.Name, g.Path, "");

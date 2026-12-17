@@ -1,37 +1,133 @@
 using System.IO;
 using Microsoft.Win32;
+using PearUI.Core;
 
 namespace PearUI.Finder;
 
-internal sealed partial class FinderWindow
+/// <summary>
+/// The folders under Cloud in Finder's sidebar besides the personal OneDrive and the Google Drives. Nothing about them is fixed here:
+/// they are what OneDrive reports for its work and school accounts (each one's own folder, and the folder holding the SharePoint
+/// libraries it syncs), named as OneDrive names them, plus folders added in Settings. Each can be renamed or taken off there.
+/// </summary>
+internal static class CloudFolders
 {
-    /// <summary>
-    /// Work and school OneDrive folders, and SharePoint libraries synced by OneDrive, belong under Cloud beside the personal OneDrive.
-    /// OneDrive puts each in File Explorer's side pane as a namespace entry ("OneDrive - Contoso", or the organisation's own folder
-    /// that holds its synced libraries), so the same names and folders are used here.
-    /// </summary>
-    private static List<(string Name, string Path)> OtherOneDriveFolders(string personal)
+    public sealed record Folder(string Name, string Path, bool Found);
+
+    private static AppSettings S => SettingsStore.Current;
+
+    /// <summary>The personal OneDrive, which Finder shows by itself.</summary>
+    public static string Personal()
     {
-        var found = new List<(string Name, string Path)>();
+        string p = Environment.GetEnvironmentVariable("OneDrive") ?? Environment.GetEnvironmentVariable("OneDriveConsumer");
+        return !string.IsNullOrEmpty(p) && Directory.Exists(p) ? p : null;
+    }
+
+    /// <summary>What the sidebar shows, in order: found folders first, then the ones added by hand.</summary>
+    public static List<Folder> Shown()
+    {
+        var list = new List<Folder>();
+        if (S.FinderCloudFindOneDrive)
+            foreach (var f in FromOneDrive())
+                if (!(S.FinderCloudHidden ?? new()).Any(h => Same(h, f.Path)))
+                    list.Add(f with { Name = NameOf(f) });
+        foreach (var f in S.FinderCloudFolders ?? new())
+            if (Directory.Exists(f.Path) && !list.Any(x => Same(x.Path, f.Path)))
+                list.Add(new(string.IsNullOrWhiteSpace(f.Name) ? Leaf(f.Path) : f.Name, f.Path, false));
+        return list;
+    }
+
+    /// <summary>Found folders that were taken off, so Settings can put them back.</summary>
+    public static List<Folder> Hidden() =>
+        S.FinderCloudFindOneDrive ? FromOneDrive().Where(f => (S.FinderCloudHidden ?? new()).Any(h => Same(h, f.Path))).ToList() : new();
+
+    public static void Add(string path)
+    {
+        if (string.IsNullOrEmpty(path) || !Directory.Exists(path)) return;
+        (S.FinderCloudHidden ??= new()).RemoveAll(h => Same(h, path));
+        var mine = S.FinderCloudFolders ??= new();
+        if (!mine.Any(f => Same(f.Path, path)) && !FromOneDrive().Any(f => Same(f.Path, path)))
+            mine.Add(new FinderCloudFolder { Name = Leaf(path), Path = path });
+        SettingsStore.Save();
+    }
+
+    public static void Remove(Folder f)
+    {
+        if (f.Found) { if (!(S.FinderCloudHidden ??= new()).Any(h => Same(h, f.Path))) S.FinderCloudHidden.Add(f.Path); }
+        else (S.FinderCloudFolders ??= new()).RemoveAll(x => Same(x.Path, f.Path));
+        SettingsStore.Save();
+    }
+
+    public static void Restore(Folder f)
+    {
+        (S.FinderCloudHidden ??= new()).RemoveAll(h => Same(h, f.Path));
+        SettingsStore.Save();
+    }
+
+    /// <summary>A new name; an empty one goes back to the name OneDrive gives it, or the folder's own.</summary>
+    public static void Rename(Folder f, string name)
+    {
+        name = (name ?? "").Trim();
+        if (f.Found)
+        {
+            var names = S.FinderCloudNames ??= new();
+            if (name == "" || name == FromOneDrive().FirstOrDefault(x => Same(x.Path, f.Path))?.Name) names.Remove(Key(f.Path));
+            else names[Key(f.Path)] = name;
+        }
+        else if ((S.FinderCloudFolders ??= new()).FirstOrDefault(x => Same(x.Path, f.Path)) is { } mine) mine.Name = name == "" ? Leaf(f.Path) : name;
+        SettingsStore.Save();
+    }
+
+    /// <summary>
+    /// OneDrive's own records (HKCU\Software\Microsoft\OneDrive\Accounts): a work or school account's folder is its UserFolder,
+    /// and each organisation it syncs SharePoint libraries from has a Tenants key, whose values are the libraries' folders. Their
+    /// common parent is the organisation's folder, the one File Explorer shows under the organisation's name.
+    /// </summary>
+    private static List<Folder> FromOneDrive()
+    {
+        var found = new List<Folder>();
+        string personal = Personal();
         try
         {
-            using var ns = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace");
-            if (ns == null) return found;
-            foreach (var id in ns.GetSubKeyNames())
+            using var accounts = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\OneDrive\Accounts");
+            if (accounts == null) return found;
+            var homes = new List<string>();
+            foreach (var a in accounts.GetSubKeyNames())
             {
-                using var clsid = Registry.CurrentUser.OpenSubKey($@"Software\Classes\CLSID\{id}");
-                using var bag = clsid?.OpenSubKey(@"Instance\InitPropertyBag");
-                var target = bag?.GetValue("TargetFolderPath") as string;
-                var name = clsid?.GetValue("") as string;
-                // OneDrive's entries all start with its own prefix; other apps' entries are left alone.
-                if (!id.StartsWith("{04271989-", StringComparison.OrdinalIgnoreCase)) continue;
-                if (string.IsNullOrEmpty(target) || string.IsNullOrEmpty(name) || !Directory.Exists(target)) continue;
-                if (!string.IsNullOrEmpty(personal) && Path.GetFullPath(target).TrimEnd('\\').Equals(Path.GetFullPath(personal).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
-                found.Add((name, target));
+                using var account = accounts.OpenSubKey(a);
+                if (account?.GetValue("UserFolder") is string home && home != "")
+                {
+                    homes.Add(home);
+                    string org = account.GetValue("DisplayName") as string;
+                    found.Add(new(string.IsNullOrEmpty(org) ? Leaf(home) : "OneDrive - " + org, home, true));
+                }
+            }
+            foreach (var a in accounts.GetSubKeyNames())
+            {
+                using var tenants = accounts.OpenSubKey(a + @"\Tenants");
+                if (tenants == null) continue;
+                foreach (var t in tenants.GetSubKeyNames())
+                {
+                    using var tenant = tenants.OpenSubKey(t);
+                    var roots = (tenant?.GetValueNames() ?? Array.Empty<string>())
+                        .Where(v => System.IO.Path.IsPathRooted(v))
+                        .Select(v => System.IO.Path.GetDirectoryName(v.TrimEnd('\\')))
+                        .Where(r => r != null && System.IO.Path.GetPathRoot(r) != r)
+                        .Where(r => !homes.Any(h => Inside(r, h)))   // a library added as a shortcut inside an account's own folder
+                        .Distinct(StringComparer.OrdinalIgnoreCase);
+                    foreach (var r in roots) found.Add(new(t, r, true));
+                }
             }
         }
         catch { }
-        found.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
-        return found;
+        return found.Where(f => Directory.Exists(f.Path) && (personal == null || !Same(f.Path, personal)))
+                    .DistinctBy(f => Key(f.Path)).ToList();
     }
+
+    private static string NameOf(Folder f) =>
+        (S.FinderCloudNames ?? new()).TryGetValue(Key(f.Path), out var n) && !string.IsNullOrWhiteSpace(n) ? n : f.Name;
+
+    private static string Key(string path) { try { return System.IO.Path.GetFullPath(path).TrimEnd('\\').ToLowerInvariant(); } catch { return path.ToLowerInvariant(); } }
+    private static bool Same(string a, string b) => a != null && b != null && Key(a) == Key(b);
+    private static bool Inside(string path, string folder) => Key(path).StartsWith(Key(folder) + "\\", StringComparison.Ordinal) || Same(path, folder);
+    private static string Leaf(string path) => System.IO.Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } leaf ? leaf : path;
 }

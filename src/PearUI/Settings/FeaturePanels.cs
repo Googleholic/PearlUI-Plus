@@ -12,5 +12,6 @@ internal static class FeaturePanels
         ("Desktop", Tiling.TilingPanel.Create),
         ("MenuBar", MenuBar.ActivitiesPanel.Create),
         ("Launcher", Launcher.SearchSettings.Panel),
+        ("General", Finder.FinderCloudPanel.Create),
     };
 }

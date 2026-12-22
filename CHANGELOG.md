@@ -1,5 +1,14 @@
 # Changelog
 
+PearlUI+ changes are listed first. Below them is the changelog of the original PearUI, whose every release is included.
+
+## PearlUI+ 1.7.0 - 2026-12-22
+
+- The name is now PearlUI+, in its own repository. Based on PearUI 1.7.0, with everything listed under it.
+- Our additions: liquid glass, search actions, Finder, workspaces, tiling, live activities, a Dock on every display, screenshot mark-up, copy text from the screen, the Server and Claude Duet widgets, and hiding apps from All Apps.
+
+# PearUI changelog
+
 All notable changes to PearUI are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.7.0] - 2026-12-21

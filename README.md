@@ -1,50 +1,39 @@
 <div align="center">
 
-<img src="docs/icon.png" alt="PearUI icon" width="120" height="120">
+<img src="docs/icon.png" alt="PearlUI+ icon" width="120" height="120">
 
-# PearUI+
+# PearlUI+
 
-### The best of Mac, Linux and Windows, on your Windows PC.
+### The best of Mac, Linux and Windows, on your Windows PC, with liquid glass.
 
 The Mac's menu bar, Dock, instant search, All Apps, Control Center and Stage Manager. Linux's keyboard shortcuts, tiling and shell. All of it running on top of the Windows you already have. Free, open source, and fully reversible.
 
-[![Latest release](https://img.shields.io/github/v/release/guruswarupa/PearUI?style=flat-square&color=4c8a3c)](https://github.com/guruswarupa/PearUI/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/guruswarupa/PearUI/total?style=flat-square&color=4c8a3c)](https://github.com/guruswarupa/PearUI/releases)
-[![Stars](https://img.shields.io/github/stars/guruswarupa/PearUI?style=flat-square&color=4c8a3c)](https://github.com/guruswarupa/PearUI/stargazers)
+[![Latest release](https://img.shields.io/github/v/release/Googleholic/PearlUI-Plus?style=flat-square&color=4c8a3c)](https://github.com/Googleholic/PearlUI-Plus/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4c8a3c?style=flat-square)](LICENSE)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-4c8a3c?style=flat-square)
+[![Based on PearUI](https://img.shields.io/badge/based%20on-PearUI-4c8a3c?style=flat-square)](https://github.com/guruswarupa/PearUI)
 
-[**⬇ Download this version**](#install-this-version) &nbsp;·&nbsp; [Download the original](https://github.com/guruswarupa/PearUI/releases/latest) &nbsp;·&nbsp; [Features](#what-you-get) &nbsp;·&nbsp; [FAQ](#faq) &nbsp;·&nbsp; [Contribute](CONTRIBUTING.md)
-
-<a href="https://apps.microsoft.com/detail/9p3cn5t69jnr?hl=en-US&gl=IN">
-  <img src="https://get.microsoft.com/images/en-us%20dark.svg"
-       width="200"
-       alt="Get it from Microsoft Store">
-</a>
-
-### Install the original via WinGet
-
-```powershell
-winget install PearUI
-```
-
-<a href="https://trendshift.io/repositories/382261?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-382261" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/382261/daily?language=C%23" alt="guruswarupa%2FPearUI | Trendshift" width="250" height="55"/></a>
+[**⬇ Download**](#get-started) &nbsp;·&nbsp; [What's added](#whats-added-in-pearlui) &nbsp;·&nbsp; [Features](#what-you-get) &nbsp;·&nbsp; [FAQ](#faq) &nbsp;·&nbsp; [Contribute](CONTRIBUTING.md)
 
 <br>
 
-<img src="docs/screenshots/desktop-dark.png" alt="PearUI desktop: menu bar on top and the Dock at the bottom" width="860">
+<img src="docs/screenshots/desktop-dark.png" alt="PearlUI+ desktop: menu bar on top and the Dock at the bottom" width="860">
 
 </div>
 
 ---
 
-## This is PearUI+, Googleholic's version
+## Based on PearUI
 
-PearUI+ is based on [PearUI by Guru Swarupa](https://github.com/guruswarupa/PearUI), who made the original and deserves the credit and the stars. Everything in the original is here, plus:
+PearlUI+ is built on [PearUI by Guru Swarupa](https://github.com/guruswarupa/PearUI), who made the original and deserves the credit. Every PearUI release is merged in, so everything PearUI does, PearlUI+ does too.
 
-- **Liquid glass** for the menus, the Dock, search and Control Center.
+Please report problems with PearlUI+ [here](https://github.com/Googleholic/PearlUI-Plus/issues), not to the original project. The Microsoft Store and `winget install PearUI` give you the original PearUI, not PearlUI+.
+
+## What's added in PearlUI+
+
+- **Liquid glass** for the menus, the Dock, search and Control Center: clear glass that bends the light at its edges, not a grey blur.
 - **Search that does things:** convert, resize or zip the selected files, timers, units, emoji and your own actions.
-- **Finder** with tabs, columns, a preview pane, tags and batch rename.
+- **Finder** with tabs, columns, a preview pane, tags and batch rename, and your cloud drives in the sidebar.
 - **Workspaces:** focus modes with their own desktop, apps, wallpaper and Dock.
 - **Automatic tiling**, off until you turn it on.
 - **Live activities:** downloads, copies and renders show their progress in the menu bar.
@@ -54,28 +43,20 @@ PearUI+ is based on [PearUI by Guru Swarupa](https://github.com/guruswarupa/Pear
 - **A Claude Duet widget:** the chat itself, always open on your desktop.
 - **Hide apps from All Apps**, and a quicker, flash-free return when a monitor wakes.
 
-### Install this version
-
-1. Download **`PearUI-Setup`** from [**this version's latest release**](https://github.com/Googleholic/PearUI-Plus/releases/latest) and run it. Windows 10 or 11, 64-bit. No administrator rights needed.
-2. The installer isn't code-signed, so Windows may warn you: choose *More info → Run anyway*. With *Smart App Control* on, Windows blocks it completely.
-3. It finds its own updates and asks before installing one.
-
-Already have the original? This installs over it and keeps your settings. To go back, run the original's installer again.
-
-*Download the original* above, the Microsoft Store and `winget` give you the **original** PearUI, not this version. Please don't report problems with this version to the original project.
+Already have PearUI? The PearlUI+ installer installs over it and keeps your settings. To go back, run PearUI's installer again.
 
 ---
 
-## Why PearUI?
+## Why PearlUI+?
 
-Windows is powerful, but its desktop can feel cluttered. PearUI gives it a calmer, more focused look: one slim bar on top, a Dock at the bottom, one place to search, and one page for all your apps. It takes the look and feel of a Mac and the keyboard-driven, tweak-everything spirit of Linux, and keeps the Windows apps, games and drivers you rely on. It's built for people who like those worlds but need to stay on Windows.
+Windows is powerful, but its desktop can feel cluttered. PearlUI+ gives it a calmer, more focused look: one slim bar on top, a Dock at the bottom, one place to search, and one page for all your apps. It takes the look and feel of a Mac and the keyboard-driven, tweak-everything spirit of Linux, and keeps the Windows apps, games and drivers you rely on. It's built for people who like those worlds but need to stay on Windows.
 
 - **It sits on top of Windows.** Your files, apps, drivers, games and shortcuts all keep working.
 - **No system files are touched.** Turn any piece off in Settings, or uninstall and everything is put back.
 - **Native and light.** A real Windows app, with real blur and rounded corners, not a theme or a web page.
 - **Free and open source.** No account, no ads, no telemetry.
 
-> PearUI is an independent project. It is not affiliated with or endorsed by Apple. Mac and macOS are trademarks of Apple Inc.
+> PearlUI+, like PearUI, is an independent project. It is not affiliated with or endorsed by Apple. Mac and macOS are trademarks of Apple Inc.
 
 ---
 
@@ -102,13 +83,13 @@ The Dock holds your pinned and running apps. Icons grow as you hover, bounce whe
 
 Press **`Alt` + `Space`** (or **`Win` + `S`**) to find apps, files, settings pages and commands, or just type a sum.
 
-<img src="docs/screenshots/search-dark.png" alt="PearUI search: one box for apps, files, settings and quick math" width="560">
+<img src="docs/screenshots/search-dark.png" alt="PearlUI+ search: one box for apps, files, settings and quick math" width="560">
 
 ### All Apps
 
 Tap the **Windows key** for every installed app on one full-screen page, over a soft blur of your wallpaper. Type to search, swipe with two fingers to change page, and pinch to close.
 
-<img src="docs/screenshots/all-apps.png" alt="PearUI All Apps screen" width="860">
+<img src="docs/screenshots/all-apps.png" alt="PearlUI+ All Apps screen" width="860">
 
 **Folders:** drag one app onto another to make a folder, drop more apps on it, and drag them back out. Duplicate shortcuts for the same program are merged, so VLC shows up once.
 
@@ -118,7 +99,7 @@ Tap the **Windows key** for every installed app on one full-screen page, over a 
 
 Volume, brightness, dark mode, media controls, Stage Manager and screen mirroring, all one click away from the menu bar.
 
-<img src="docs/screenshots/control-center-dark.png" alt="PearUI Control Center" width="300">
+<img src="docs/screenshots/control-center-dark.png" alt="PearlUI+ Control Center" width="300">
 
 - **Wi‑Fi and Bluetooth:** left-click turns them on or off. **Right-click** to pick a network (it asks for the password if needed) or connect to a paired audio device.
 - **Dark Mode** switches the whole desktop, Windows included.
@@ -136,11 +117,11 @@ Select a file in File Explorer or on the desktop and press `Space` to look at it
 
 ### Finder for every folder
 
-Turn on **Open folders in Finder** in Settings → General, and folders and drives you open on the desktop or from other apps open in Finder instead of File Explorer. *Show in folder* in a browser opens it with the file selected. File Explorer is back when you turn it off or quit PearUI.
+Turn on **Open folders in Finder** in Settings → General, and folders and drives you open on the desktop or from other apps open in Finder instead of File Explorer. *Show in folder* in a browser opens it with the file selected. File Explorer is back when you turn it off or quit PearlUI+.
 
 ### Screenshots you can mark up
 
-Press **`Win` + `Shift` + `S`** and drag a box, click a window, or press `Enter` for the whole screen. The picture is copied and saved in your Screenshots folder, and a small preview sits in the corner for a few seconds: drag it into another app, or click it to add arrows, boxes, text, highlights and numbered steps, blur private details, or crop. *Done* saves over the original and copies the result. Snipping Tool has the shortcut back when PearUI isn't running, or when you turn this off in Settings → General.
+Press **`Win` + `Shift` + `S`** and drag a box, click a window, or press `Enter` for the whole screen. The picture is copied and saved in your Screenshots folder, and a small preview sits in the corner for a few seconds: drag it into another app, or click it to add arrows, boxes, text, highlights and numbered steps, blur private details, or crop. *Done* saves over the original and copies the result. Snipping Tool has the shortcut back when PearlUI+ isn't running, or when you turn this off in Settings → General.
 
 ### Copy text from the screen
 
@@ -192,22 +173,22 @@ The **Server** widget shows a Linux server's processor, memory, disk and stopped
 
 The **Claude Duet** widget is the [Claude Duet](https://claude.ai/duet) chat itself, always open on your desktop behind your windows: click in it and type. It is Claude's own web page, so you sign in there once and need a paid Claude plan in a supported country. Drag the strip at the top to move it; right-click the strip for the bigger size. While the widget is on, it uses about as much memory as a browser tab.
 
-### PearUI Terminal
+### PearlUI+ Terminal
 
-Press **`Win` + `T`** to show PearUI's own terminal, and press it again to hide it (your tabs keep running): a frosted-glass window that lets your wallpaper show through, with a Mac-style `user@pc folder %` prompt, tabs (`Ctrl` + `Shift` + `T`) and colors that follow light and dark mode. Choose how see-through it is in Settings.
+Press **`Win` + `T`** to show PearlUI+'s own terminal, and press it again to hide it (your tabs keep running): a frosted-glass window that lets your wallpaper show through, with a Mac-style `user@pc folder %` prompt, tabs (`Ctrl` + `Shift` + `T`) and colors that follow light and dark mode. Choose how see-through it is in Settings.
 
-<img src="docs/screenshots/terminal-info.png" alt="PearUI Terminal over the wallpaper, running the info command" width="780">
+<img src="docs/screenshots/terminal-info.png" alt="PearlUI+ Terminal over the wallpaper, running the info command" width="780">
 
 - **History that lasts:** every command is saved. Press the **Up arrow** in a new session to bring back what you typed days ago, or open the history panel (`Ctrl` + `Shift` + `H`) to search it and click a command to reuse it.
 - **A Linux-style shell by default.** It starts with Bash when it's installed (the installer's Linux commands option adds it), with a `user@pc ~ %` prompt. It also finds **zsh, fish, sh, dash, PowerShell, Nushell and WSL** on your PC. Use the shell button in the top-right corner (or `Ctrl` + `Shift` + `N`) to open a tab with any of them.
 - **It remembers your shell.** Type `zsh`, `fish`, `bash`, `pwsh`... at the prompt, or pick one from the menu, and the Terminal opens with that shell next time. You can also set it in Settings → General.
-- Type **`info`** for a system summary beside the PearUI pear, in the style of fastfetch and neofetch.
+- Type **`info`** for a system summary beside the PearlUI+ pear, in the style of fastfetch and neofetch.
 - Copy and paste, text selection, scrollback and zoom (`Ctrl` + `+` / `-`).
 - **Every key is yours to change** in Settings → Shortcuts: new tab, copy, paste, zoom, history and the rest, plus `Win` + `T` itself.
 
 The installer can also add the everyday Linux commands to Command Prompt and style Windows Terminal to match.
 
-<img src="docs/screenshots/terminal-tabs-history.png" alt="PearUI Terminal with the command history panel open, next to the wg winget shortcuts" width="780">
+<img src="docs/screenshots/terminal-tabs-history.png" alt="PearlUI+ Terminal with the command history panel open, next to the wg winget shortcuts" width="780">
 
 `ls`, `grep`, `cat`, `touch`, `head`, `tail`, `which`, `sed`, `awk`, `nano` and more work right in Command Prompt, with `ll`, `la`, `pwd` and `clear` as aliases. Windows' own commands keep priority, so nothing that relies on them breaks.
 
@@ -225,7 +206,7 @@ The **Performance** page in Settings lists optional background services and priv
 
 ### Frosted glass
 
-PearUI's own windows (Settings, About This PC, the Terminal and the welcome tour) are frosted glass, so your wallpaper shows through softly, in both the light and the dark theme.
+PearlUI+'s own windows (Settings, About This PC, the Terminal and the welcome tour) are frosted glass, so your wallpaper shows through softly, in both the light and the dark theme.
 
 <img src="docs/screenshots/settings-general.png" alt="Settings, General page" width="640">
 
@@ -245,7 +226,7 @@ Make keyboard shortcuts for almost anything, the way you would in a Linux window
 
 - **Windows:** tile the window to a half or a corner, center it, maximize, minimize, close, or send it to the next display.
 - **Apps:** open any app, file, folder or website, run a command, or **switch to an app if it's open and start it if it isn't**.
-- **PearUI and system:** search, All Apps, Terminal, Control Center, Mission Control, Stage Manager, dark mode, lock, screenshot, volume, media keys and brightness.
+- **PearlUI+ and system:** search, All Apps, Terminal, Control Center, Mission Control, Stage Manager, dark mode, lock, screenshot, volume, media keys and brightness.
 
 Shortcuts work in every app and stay quiet in full-screen games and videos. `Win` + `S` (search) and `Win` + `T` (Terminal) are just shortcuts you can change.
 
@@ -256,17 +237,17 @@ Shortcuts work in every app and stay quiet in full-screen games and videos. `Win
 - **Real blur and rounded corners**, with a clean fallback if Windows' *Transparency effects* is off.
 - **Your shortcuts still work:** `Win` + `E`, `Win` + `D`, `Win` + `Tab` and the rest are untouched. `Win` + `T` opens the Terminal.
 - **Starts first at sign-in**, at high priority, so your desktop is ready quickly, then drops back to normal priority once it has settled.
-- **Efficiency mode** (Settings → General) makes PearUI lighter on battery: it checks the network, battery and windows less often, refreshes widgets less often, skips window animations and asks Windows to run it on its most efficient cores. By default it follows Windows' Energy Saver; it can also be always on or off.
-- **The Windows taskbar** can be hidden while PearUI runs. It always comes back when PearUI quits, even after a crash.
+- **Efficiency mode** (Settings → General) makes PearlUI+ lighter on battery: it checks the network, battery and windows less often, refreshes widgets less often, skips window animations and asks Windows to run it on its most efficient cores. By default it follows Windows' Energy Saver; it can also be always on or off.
+- **The Windows taskbar** can be hidden while PearlUI+ runs. It always comes back when PearlUI+ quits, even after a crash.
 - **Stays out of the way** of games, movies and presentations: the Windows key and Hot Corners do nothing in a full-screen app.
 
 ---
 
 ## Get started
 
-1. Download **`PearUI-Setup`** from the [latest release](https://github.com/Googleholic/PearUI-Plus/releases/latest) and run it. No .NET and no administrator rights needed.
+1. Download **`PearUI-Setup`** (the PearlUI+ installer) from the [latest release](https://github.com/Googleholic/PearlUI-Plus/releases/latest) and run it. No .NET and no administrator rights needed.
 2. Pick what you'd like set up: start at sign-in, the Mac-style Terminal, Linux commands. The defaults are a good place to start.
-3. PearUI opens a short tour. Press **`Alt` + `Space`** to search, or tap the **Windows key** to see all your apps.
+3. PearlUI+ opens a short tour. Press **`Alt` + `Space`** to search, or tap the **Windows key** to see all your apps.
 
 To remove it, uninstall from *Settings → Apps*. The taskbar, Terminal settings, PATH and start-up entries are restored.
 
@@ -275,10 +256,10 @@ To remove it, uninstall from *Settings → Apps*. The taskbar, Terminal settings
 ## FAQ
 
 **How do I update?**
-PearUI checks for a new release a few times a day and offers to update with one click: it downloads the installer from this project's GitHub releases, verifies it, installs it and restarts. Your settings are kept. You can also use **Settings → About → Check for Updates**, or turn automatic checks off there.
+PearlUI+ checks for a new release a few times a day and offers to update with one click: it downloads the installer from this project's GitHub releases, verifies it, installs it and restarts. Your settings are kept. You can also use **Settings → About → Check for Updates**, or turn automatic checks off there.
 
 **Is it safe?**
-PearUI runs as a normal app with no administrator rights and doesn't change Windows system files. The few optional changes (Terminal, Linux commands, the Performance tweaks) are opt-in and reversible. The source is all here to read.
+PearlUI+ runs as a normal app with no administrator rights and doesn't change Windows system files. The few optional changes (Terminal, Linux commands, the Performance tweaks) are opt-in and reversible. The source is all here to read.
 
 **Will it slow my PC down?**
 It's a native app that starts quickly and stays light. The Performance page can also free memory and CPU by switching off background services you don't use.
@@ -287,7 +268,7 @@ It's a native app that starts quickly and stays light. The Performance page can 
 The installer isn't code-signed yet. Choose *More info → Run anyway*. If *Smart App Control* is on, it blocks unsigned programs completely: turn it off in Windows Security → App & browser control.
 
 **Does it replace File Explorer or the Start menu?**
-No. File Explorer stays. You can choose whether the Windows key opens PearUI's All Apps or the normal Start menu.
+No. File Explorer stays. You can choose whether the Windows key opens PearlUI+'s All Apps or the normal Start menu.
 
 **Does it work on Windows 10?**
 Yes, on Windows 10 and 11. Some visual effects look best on Windows 11.
@@ -306,29 +287,19 @@ Most classic Windows apps, yes. Apps built on Chrome-style engines (Chrome, Edge
 
 ## Join in
 
-PearUI is young and moving quickly, and help is very welcome.
+Help is very welcome.
 
-- ⭐ **Star the repo** to help others find it.
-- 🐛 **Report a bug** or 💡 **suggest an idea** through [Issues](https://github.com/guruswarupa/PearUI/issues/new/choose).
-- 🛠 **Send a pull request.** Start with [CONTRIBUTING.md](CONTRIBUTING.md), which covers building, the project layout and how to submit changes.
-- 📣 **Tell a friend** who wishes Windows looked a little calmer.
-
-### Star history
-
-<a href="https://star-history.com/#guruswarupa/PearUI&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=guruswarupa/PearUI&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=guruswarupa/PearUI&type=Date" />
-    <img alt="Star history chart for PearUI" src="https://api.star-history.com/svg?repos=guruswarupa/PearUI&type=Date" />
-  </picture>
-</a>
+- ⭐ **Star the repo** to help others find it, and give [PearUI](https://github.com/guruswarupa/PearUI) a star too.
+- 🐛 **Report a bug** or 💡 **suggest an idea** through [Issues](https://github.com/Googleholic/PearlUI-Plus/issues/new/choose).
+- 🛠 **Send a pull request.** Start with [CONTRIBUTING.md](CONTRIBUTING.md), which covers building, the project layout and how to submit changes. A fix that would help the original PearUI too is best sent to [PearUI](https://github.com/guruswarupa/PearUI), so both get it.
 
 Please read the [Code of Conduct](CODE_OF_CONDUCT.md) first, and see [SECURITY.md](SECURITY.md) if you've found a vulnerability.
 
 ## Privacy
 
-PearUI has no accounts, ads or telemetry, and keeps your data on your PC. See the [Privacy Policy](PRIVACY.md) for exactly what it stores and which network requests it makes.
+PearlUI+ has no accounts, ads or telemetry, and keeps your data on your PC. See the [Privacy Policy](PRIVACY.md) for exactly what it stores and which network requests it makes.
 
 ## License
 
-PearUI is released under the [MIT License](LICENSE). © 2026 Guru Swarupa.
+PearlUI+ is released under the [MIT License](LICENSE). It is based on PearUI, © 2026 Guru Swarupa, also under the MIT License.
+

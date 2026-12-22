@@ -1,21 +1,21 @@
-# PearUI+
-Jesse's own version of PearUI (a Mac-style menu bar, Dock, search and Control Center for Windows), based on PearUI by Guru Swarupa (MIT). For Jesse's PC.
+# PearlUI+
+Googleholic's own version of PearUI (a Mac-style menu bar, Dock, search and Control Center for Windows), based on PearUI by Guru Swarupa (MIT).
 
 ## Where things live
-- Code: F:\Dev\Development\Computer Applications\PearUI     GitHub: Googleholic/PearUI-Plus (private, `origin`)
+- Code: F:\Dev\Development\Computer Applications\PearUI     GitHub: Googleholic/PearlUI-Plus (public, `origin`)
 - Original project: guruswarupa/PearUI (`upstream`, fetch only). Old fork Googleholic/PearUI (`old-fork`), left as it is.
 - Builds: dist\publish (install), dist\release (installer). dist\backup = official 1.6.9, keep it.
 - Installed app: %LOCALAPPDATA%\PearUI\app. Settings: %APPDATA%\PearUI (not touched by installs).
 - Secrets: none.
 
 ## How to run, build, deploy
-- Build and install over the running app: `fork\install.ps1` (run it from the Terminal panel; the Claude app sees a stale copy of AppData).
+- Build and install over the running app: `fork\install.ps1` (on the owner's PC, run it from the Claude app's Terminal panel: the app sees a stale copy of AppData).
 - Bring in the original's newest release: `fork\update.ps1`, or merge `upstream/main` by hand when it clashes.
 - Tests: `dotnet test tests\PearUI.Tests`.
-- Installer for others: `fork\release.ps1 -Version x.y.z.n` (releases go to Googleholic/PearUI-Plus).
+- Installer for others: `fork\release.ps1 -Version x.y.z.n` (releases go to Googleholic/PearlUI-Plus).
 
 ## Rules and decisions
-- 22 Dec 2026: keep our own version as PearUI+ in its own repo; no pull requests to the original.
-- Only visible names say PearUI+. The exe, AppData folders, window titles and installer AppId stay PearUI, so settings, Dock and hooks keep working.
+- 22 Dec 2026: keep our own version as PearlUI+ in its own repo; no pull requests to the original.
+- Only visible names say PearlUI+. The exe, AppData folders, window titles and installer AppId stay PearUI, so settings, Dock and hooks keep working.
 - Keep the MIT licence and Guru Swarupa's copyright notice; say "based on PearUI".
 - Keep our changes in new files where possible, to keep upstream merges easy.

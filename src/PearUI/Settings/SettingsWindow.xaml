@@ -807,7 +807,7 @@
 
                 <!-- ================= About ================= -->
                 <StackPanel x:Name="PageAbout" Visibility="Collapsed">
-                    <TextBlock Text="About PearUI+" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Text="About PearlUI+" Style="{StaticResource SectionTitle}"/>
                     <Border Style="{StaticResource Card}" Padding="18">
                         <StackPanel>
                             <TextBlock x:Name="VersionText" FontSize="15" FontWeight="SemiBold"/>

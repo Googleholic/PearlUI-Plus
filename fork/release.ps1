@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File fork\release.ps1 -Version 1.6.9.1
 # The version is the original release this is based on, and a count of our own after it.
 # Needs what fork\install.ps1 needs, and Inno Setup 6.
-param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+\.\d+$')][string]$Version, [string]$Repo = 'Googleholic/PearUI-Plus')
+param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+\.\d+$')][string]$Version, [string]$Repo = 'Googleholic/PearlUI-Plus')
 
 $ErrorActionPreference = 'Stop'
 $root    = Split-Path -Parent $PSScriptRoot
@@ -24,6 +24,6 @@ if ($built -ne $Version) { throw "Asked for $Version but PearUI.exe is $built." 
 if (-not (Test-Path (Join-Path $publish 'PearGlass64.dll'))) { throw 'PearGlass64.dll is missing from the build.' }
 
 $owner = $Repo.Split('/')[0]
-& $iscc "/DAppVersion=$Version" "/DAppVersionNumeric=$Version" "/DSourceDir=$publish" "/DPublisher=$owner" "/DDisplayName=PearUI+" (Join-Path $root 'installer\PearUI.iss')
+& $iscc "/DAppVersion=$Version" "/DAppVersionNumeric=$Version" "/DSourceDir=$publish" "/DPublisher=$owner" "/DDisplayName=PearlUI+" (Join-Path $root 'installer\PearUI.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }
 Write-Host "Built dist\PearUI-Setup-$Version.exe" -ForegroundColor Green

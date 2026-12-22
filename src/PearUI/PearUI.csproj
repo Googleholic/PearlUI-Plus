@@ -17,8 +17,8 @@
     <!-- The version comes from the newest git tag (v1.2.0 -> 1.2.0), or from -p:Version=… (the release build passes the tag). -->
     <Version>0.0.0</Version>
     <!-- Identity shown by Windows (Task Manager → Startup apps, Properties → Details): name, publisher, icon. -->
-    <AssemblyTitle>PearUI+</AssemblyTitle>
-    <Product>PearUI+</Product>
+    <AssemblyTitle>PearlUI+</AssemblyTitle>
+    <Product>PearlUI+</Product>
     <Company>Guru Swarupa</Company>
     <Authors>Guru Swarupa</Authors>
     <Copyright>Copyright © Guru Swarupa</Copyright>

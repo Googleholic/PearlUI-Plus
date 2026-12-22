@@ -2,7 +2,7 @@
 
 ## Our pledge
 
-We want PearUI to be a friendly, welcoming project for everyone, whatever their experience, background, identity or opinions. We pledge to make taking part a harassment-free experience.
+We want PearlUI+ to be a friendly, welcoming project for everyone, whatever their experience, background, identity or opinions. We pledge to make taking part a harassment-free experience.
 
 ## What we expect
 
@@ -26,7 +26,7 @@ This applies in all project spaces: issues, pull requests, discussions and comme
 
 Project maintainers may edit or remove comments, issues and contributions that break this code, and may warn, temporarily restrict or permanently ban anyone whose behaviour they judge inappropriate.
 
-To report a problem, contact the maintainer privately through the email on their [GitHub profile](https://github.com/guruswarupa). Reports are kept confidential.
+To report a problem, contact the maintainer privately through the email on their [GitHub profile](https://github.com/Googleholic). Reports are kept confidential.
 
 ## Attribution
 

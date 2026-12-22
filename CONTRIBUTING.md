@@ -1,4 +1,4 @@
-# Contributing to PearUI
+# Contributing to PearlUI+
 
 Thanks for wanting to help. Bug reports, ideas, docs fixes and code are all welcome, and you don't need to ask first for small changes.
 
@@ -6,7 +6,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Co
 
 ## Ways to help
 
-- **Report a bug:** open an [issue](https://github.com/guruswarupa/PearUI/issues/new/choose) with your Windows version, what you did and what you expected. A screenshot helps a lot.
+- **Report a bug:** open an [issue](https://github.com/Googleholic/PearlUI-Plus/issues/new/choose) with your Windows version, what you did and what you expected. A screenshot helps a lot.
 - **Suggest a feature:** describe the problem you want solved, not just the solution.
 - **Pick up work:** issues labelled `good first issue` or `help wanted` are a good place to start. Comment on one so nobody doubles up.
 - **Improve the docs, screenshots or translations.**
@@ -18,8 +18,8 @@ For anything big (a new feature, a large refactor), please open an issue to talk
 You need Windows 10 or 11 and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 ```powershell
-git clone https://github.com/guruswarupa/PearUI.git
-cd PearUI
+git clone https://github.com/Googleholic/PearlUI-Plus.git
+cd PearlUI-Plus
 dotnet build src\PearUI\PearUI.csproj
 ```
 
@@ -30,7 +30,7 @@ src\PearUI\bin\Debug\net10.0-windows10.0.22621.0\PearUI.exe           # start (s
 src\PearUI\bin\Debug\net10.0-windows10.0.22621.0\PearUI.exe --quit    # stop the running copy cleanly
 ```
 
-Only one copy of PearUI runs at a time, so quit an installed copy first. Closing PearUI (tray icon → Quit, or `--quit`) brings back the Windows taskbar. If a debug session crashes, run `PearUI.exe --restore-taskbar`.
+Only one copy of PearlUI+ runs at a time, so quit an installed copy first. Closing PearlUI+ (tray icon → Quit, or `--quit`) brings back the Windows taskbar. If a debug session crashes, run `PearUI.exe --restore-taskbar`.
 
 To install your build like a user would (start-up task, Terminal and Linux-command setup):
 
@@ -50,7 +50,7 @@ src/PearUI/
   Core/             settings, window tracking, app catalog, system status, start-up task, taskbar, Terminal setup, performance tweaks
   Native/           Win32 interop: AppBar, blur, shell icons, Core Audio, hotkeys, file operations
   Shell/            glass window base, glass menus, Wi-Fi and Bluetooth menus, hot corners, Windows-key handling
-  Terminal/         PearUI Terminal: ConPTY shell host, VT emulator, renderer, tabs, saved history
+  Terminal/         PearlUI+ Terminal: ConPTY shell host, VT emulator, renderer, tabs, saved history
   MenuBar/ Dock/ Launcher/ ControlCenter/ AllApps/ StageManager/ Onboarding/ Settings/
   Themes/           light/dark/accent theme and shared control styles
 ```
@@ -68,15 +68,15 @@ src/PearUI/
 - C# 14 / .NET 10, nullable-friendly, 4-space indents, file-scoped namespaces.
 - Match the style of the file you're editing. Keep methods short and names descriptive.
 - Comments explain *why*, not *what*. Leave out commented-out code and debug logging.
-- Anything that touches the user's system (registry, services, files outside PearUI's folders) must be opt-in and reversible, and must be restored on uninstall or quit.
-- Don't add dependencies without discussing them first. PearUI is meant to stay small.
+- Anything that touches the user's system (registry, services, files outside PearlUI+'s folders) must be opt-in and reversible, and must be restored on uninstall or quit.
+- Don't add dependencies without discussing them first. PearlUI+ is meant to stay small.
 - Win32 calls belong in `Native/`. Windows-key, hooks and window-management code should never block the UI thread.
 
 ### Things to be careful with
 
 - **UI thread:** WPF windows must be touched on the dispatcher thread. Native callbacks (hooks, event hooks) arrive on other threads.
 - **DPI:** the Dock, menu bar and pop-ups work in device pixels at the window edge and DIPs inside. Test at 100% and 150%.
-- **Full-screen apps:** PearUI must stay out of the way of games and video. Respect `FullScreenGuard`.
+- **Full-screen apps:** PearlUI+ must stay out of the way of games and video. Respect `FullScreenGuard`.
 - **Elevated windows:** a normal process can't hook keys or drop files into administrator windows. That's a Windows limit, not a bug.
 
 ## Publishing a release (maintainers)
@@ -101,4 +101,4 @@ The funding links in Settings → Support, and GitHub's Sponsor button, both com
 
 ## Questions
 
-Open a [discussion or issue](https://github.com/guruswarupa/PearUI/issues). No question is too small.
+Open a [discussion or issue](https://github.com/Googleholic/PearlUI-Plus/issues). No question is too small.

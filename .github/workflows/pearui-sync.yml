@@ -1,6 +1,6 @@
 name: PearUI sync
 
-# Once a day (or by hand) this looks for a new PearUI release at guruswarupa/PearUI that main does not have yet.
+# Once a week (or by hand) this looks for a new PearUI release at guruswarupa/PearUI that main does not have yet.
 # If there is one, it is merged on a branch, built and tested, and one pull request is opened for it.
 # If it clashes with our changes, or touches .github/workflows (the built-in token may not push those), one issue is opened instead.
 # It never merges into main, makes a release or installs anything: that waits for the owner.
@@ -10,7 +10,7 @@ name: PearUI sync
 
 on:
   schedule:
-    - cron: '23 18 * * *'   # daily, 4:23 am AEST
+    - cron: '41 20 * * 0'   # weekly, Monday 7:41 am in Sydney in summer (6:41 am in winter)
   workflow_dispatch:
 
 permissions: {}

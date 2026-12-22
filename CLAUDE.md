@@ -10,7 +10,7 @@ Googleholic's own version of PearUI (a Mac-style menu bar, Dock, search and Cont
 
 ## How to run, build, deploy
 - Build and install over the running app: `fork\install.ps1` (on the owner's PC, run it from the Claude app's Terminal panel: the app sees a stale copy of AppData).
-- New PearUI releases: the daily `PearUI sync` workflow opens a pull request (or an issue when it clashes). Merge it only on the owner's yes, then `git pull` and run `fork\install.ps1`. By hand: `fork\update.ps1`.
+- New PearUI releases: the weekly (Monday morning) `PearUI sync` workflow opens a pull request (or an issue when it clashes). Merge it only on the owner's yes, then `git pull` and run `fork\install.ps1`. By hand: `fork\update.ps1`.
 - Tests: `dotnet test tests\PearUI.Tests`.
 - Installer for others: `fork\release.ps1 -Version x.y.z.n` (releases go to Googleholic/PearlUI-Plus).
 

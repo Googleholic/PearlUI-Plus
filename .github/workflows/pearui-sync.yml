@@ -1,0 +1,209 @@
+name: PearUI sync
+
+# Once a day (or by hand) this looks for a new PearUI release at guruswarupa/PearUI that main does not have yet.
+# If there is one, it is merged on a branch, built and tested, and one pull request is opened for it.
+# If it clashes with our changes, or touches .github/workflows (the built-in token may not push those), one issue is opened instead.
+# It never merges into main, makes a release or installs anything: that waits for the owner.
+#
+# PearUI's code is outside code: it is only built and tested in the "merge" job, which has read-only access and no secrets.
+# Only the "report" job can write, and it runs none of that code: it only moves the finished merge and opens the pull request.
+
+on:
+  schedule:
+    - cron: '23 18 * * *'   # daily, 4:23 am AEST
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pearui-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: guruswarupa/PearUI
+  LABEL: pearui-sync
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.look.outputs.tag }}
+      needed: ${{ steps.look.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for a new PearUI release
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          if ! [[ "$tag" =~ ^v[0-9A-Za-z.\-]+$ ]]; then echo "Unexpected tag name: $tag"; exit 1; fi
+          echo "Newest PearUI release: $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          git fetch --quiet --no-tags "https://github.com/$UPSTREAM.git" "refs/tags/$tag:refs/tags/$tag"
+          if git merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD; then
+            echo "main already has PearUI $tag. Nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "needed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          seen=$( { gh pr list --repo "$GITHUB_REPOSITORY" --state all --label "$LABEL" --limit 200 --json title --jq '.[].title';
+                    gh issue list --repo "$GITHUB_REPOSITORY" --state all --label "$LABEL" --limit 200 --json title --jq '.[].title'; } 2>/dev/null || true)
+          if grep -qF "PearUI $tag" <<< "$seen"; then
+            echo "A pull request or issue for PearUI $tag already exists. Nothing new opened." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "needed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "PearUI $tag is new: merging and testing it." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+
+  merge:
+    # Runs PearUI's code, so: read-only token, no secrets, no stored credentials.
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Merge the release on a branch
+        id: merge
+        run: |
+          set -uo pipefail
+          mkdir -p out
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --quiet --no-tags "https://github.com/$UPSTREAM.git" "refs/tags/$TAG:refs/tags/$TAG"
+          base=$(git merge-base HEAD "refs/tags/$TAG^{commit}")
+          git diff --name-only "$base" "refs/tags/$TAG^{commit}" -- .github/workflows > out/workflows.txt
+          git switch --quiet -c "pearui-sync/$TAG"
+          if git merge --no-ff --no-edit -m "Merge PearUI $TAG" "refs/tags/$TAG^{commit}" > out/merge.log 2>&1; then
+            if [ -s out/workflows.txt ]; then echo workflows > out/status.txt; else echo merged > out/status.txt; fi
+          else
+            git diff --name-only --diff-filter=U > out/conflicts.txt
+            git merge --abort
+            echo conflict > out/status.txt
+          fi
+          echo "status=$(cat out/status.txt)" >> "$GITHUB_OUTPUT"
+          cat out/status.txt
+      - uses: actions/setup-dotnet@v4
+        if: steps.merge.outputs.status == 'merged'
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        id: build
+        if: steps.merge.outputs.status == 'merged'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./native/PearHook/build.ps1
+          ./native/PearGlass/build.ps1
+          dotnet build src/PearUI/PearUI.csproj -c Release --nologo -v minimal 2>&1 | Tee-Object out/build.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Test
+        id: test
+        if: steps.merge.outputs.status == 'merged'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          dotnet test tests/PearUI.Tests -c Release --nologo 2>&1 | Tee-Object out/test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Pack the result
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p out
+          echo "${{ steps.build.outcome }}" > out/build.txt
+          echo "${{ steps.test.outcome }}" > out/test.txt
+          grep -E '(Passed|Failed)!' out/test.log 2>/dev/null | tail -1 > out/test-summary.txt || true
+          if [ "$(cat out/status.txt 2>/dev/null)" = merged ]; then git bundle create out/merge.bundle "pearui-sync/$TAG" ^origin/main; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sync-result
+          path: out/
+          retention-days: 14
+
+  report:
+    # Can write, but runs none of PearUI's code: it only pushes the finished merge and opens the pull request or issue.
+    needs: [check, merge]
+    if: always() && needs.check.outputs.needed == 'true' && needs.merge.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: sync-result
+          path: out
+      - name: Open one pull request or issue
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          gh label create "$LABEL" --repo "$repo" --color 4c8a3c --description "New PearUI release to merge" 2>/dev/null || true
+          seen=$( { gh pr list --repo "$repo" --state all --label "$LABEL" --limit 200 --json title --jq '.[].title';
+                    gh issue list --repo "$repo" --state all --label "$LABEL" --limit 200 --json title --jq '.[].title'; } 2>/dev/null || true)
+          if grep -qF "PearUI $TAG" <<< "$seen"; then echo "Already opened for PearUI $TAG."; exit 0; fi
+
+          status=$(cat out/status.txt 2>/dev/null || echo failed)
+          notes=$(gh api "repos/$UPSTREAM/releases/tags/$TAG" --jq .body 2>/dev/null || echo "(no release notes)")
+          url="https://github.com/$UPSTREAM/releases/tag/$TAG"
+          run="$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
+
+          if [ "$status" = merged ]; then
+            branch="pearui-sync/$TAG"
+            git fetch --quiet out/merge.bundle "$branch:refs/heads/$branch"
+            git push --quiet origin "refs/heads/$branch:refs/heads/$branch"
+            build=$(cat out/build.txt); test=$(cat out/test.txt); summary=$(cat out/test-summary.txt 2>/dev/null || true)
+            if [ "$build" = success ] && [ "$test" = success ]; then result="✅ Build and tests passed. ${summary}"; else result="❌ Build: ${build}. Tests: ${test}. ${summary} See the [run]($run)."; fi
+            {
+              echo "PearUI [$TAG]($url) merged cleanly with PearlUI+ on \`$branch\`."
+              echo; echo "**Test result:** $result"
+              echo; echo "Nothing is merged into main, released or installed until this is merged by hand."
+              echo; echo "## PearUI $TAG release notes"; echo; echo "$notes"
+            } > body.md
+            gh pr create --repo "$repo" --base main --head "$branch" --title "Update to PearUI $TAG" --body-file body.md --label "$LABEL"
+          else
+            if [ "$status" = workflows ]; then
+              why="It merges cleanly, but it changes GitHub workflow files, which this workflow's token may not push. Merge it by hand (\`fork/update.ps1\` or \`git merge $TAG\`)."
+              files=$(cat out/workflows.txt)
+            elif [ "$status" = conflict ]; then
+              why="It clashes with PearlUI+'s own changes in these files. Merge it by hand and sort them out."
+              files=$(cat out/conflicts.txt)
+            else
+              why="The merge job did not finish. See the [run]($run)."
+              files=""
+            fi
+            {
+              echo "PearUI [$TAG]($url) could not be turned into a pull request automatically."
+              echo; echo "$why"
+              if [ -n "$files" ]; then echo; while read -r f; do echo "- \`$f\`"; done <<< "$files"; fi
+              echo; echo "## PearUI $TAG release notes"; echo; echo "$notes"
+            } > body.md
+            gh issue create --repo "$repo" --title "PearUI $TAG needs a hand merge" --body-file body.md --label "$LABEL"
+          fi

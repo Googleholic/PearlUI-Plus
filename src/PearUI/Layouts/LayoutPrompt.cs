@@ -8,27 +8,22 @@ using PearUI.Shell;
 namespace PearUI.Layouts;
 
 /// <summary>Asks for a name.</summary>
-internal sealed class LayoutPrompt : OverlayWindow
+internal sealed class LayoutPrompt : GlassDialog
 {
-    public static void Ask(string question, string name, Action<string> then)
+    /// <param name="from">The window that asks; null for the desktop's menu and shortcuts.</param>
+    public static void Ask(Window from, string question, string name, Action<string> then)
     {
         var w = new LayoutPrompt(question, name, then);
-        ActionUi.ShowCentered(w);
+        w.ShowOver(from);
         w._name.Focus();
         w._name.SelectAll();
     }
 
     private readonly TextBox _name;
 
-    private LayoutPrompt(string question, string name, Action<string> then) : base(SurfaceKind.Popup, noActivate: false, liquid: true)
+    private LayoutPrompt(string question, string name, Action<string> then) : base("PearUI Window Layout", question, 340)
     {
-        Title = "PearUI Window Layout";
-        Width = 340;
-        SizeToContent = SizeToContent.Height;
-        FallbackCornerRadius = 22;
-        var panel = new StackPanel { Margin = new Thickness(20, 18, 20, 18) };
-        panel.Children.Add(new TextBlock { Text = question, FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
-        panel.Children.Add(ActionUi.Field(name, name, out _name));
+        Panel.Children.Add(ActionUi.Field(name, name, out _name));
         _name.MaxLength = 60;
         void Go()
         {
@@ -37,12 +32,11 @@ internal sealed class LayoutPrompt : OverlayWindow
             Close();
             then(typed);
         }
-        panel.Children.Add(ActionUi.Buttons((Loc.T("Save"), true, Go), (Loc.T("Cancel"), false, Close)));
-        Content = panel;
+        Panel.Children.Add(ActionUi.Buttons((Loc.T("Save"), true, Go), (Loc.T("Cancel"), false, Close)));
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { e.Handled = true; Close(); }
-            else if (e.Key == Key.Enter) { e.Handled = true; Go(); }
+            else if (e.Key == Key.Enter && e.OriginalSource is TextBox) { e.Handled = true; Go(); }
         };
     }
 }

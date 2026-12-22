@@ -372,7 +372,8 @@ public sealed class NotificationsPopup : BarPopup
         Build();
         _changed = () => Dispatcher.BeginInvoke(Fill);
         NotificationService.Instance.Changed += _changed;
-        Closed += (_, _) => NotificationService.Instance.Changed -= _changed;
+        NotificationDigest.RulesChanged += _changed;
+        Closed += (_, _) => { NotificationService.Instance.Changed -= _changed; NotificationDigest.RulesChanged -= _changed; };
     }
 
     private void Build()

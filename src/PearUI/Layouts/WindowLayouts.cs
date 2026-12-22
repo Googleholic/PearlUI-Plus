@@ -77,11 +77,12 @@ internal static class WindowLayouts
     }
 
     /// <summary>Asks for a name. The places are taken now, before the question is on the screen.</summary>
-    public static void SaveNew(bool onlyThisScreen)
+    /// <param name="from">The window the question goes over, if it was asked from one.</param>
+    public static void SaveNew(bool onlyThisScreen, System.Windows.Window from = null)
     {
         var windows = Capture(onlyThisScreen ? PointerScreen() : IntPtr.Zero);
         if (windows.Count == 0) { ShortcutToast.Show("", Loc.T("There are no windows to save.")); return; }
-        LayoutPrompt.Ask(Loc.T("Name this window layout"), LayoutLogic.FreeName(Loc.T("Layout"), All.Select(l => l.Name)), name =>
+        LayoutPrompt.Ask(from, Loc.T("Name this window layout"), LayoutLogic.FreeName(Loc.T("Layout"), All.Select(l => l.Name)), name =>
         {
             All.Add(new() { Name = LayoutLogic.FreeName(name, All.Select(l => l.Name)), Windows = windows });
             Keep();
@@ -101,7 +102,7 @@ internal static class WindowLayouts
         ShortcutToast.Show("", Loc.F("Saved: {0}", layout.Name));
     }
 
-    public static void Rename(WindowLayout layout) => LayoutPrompt.Ask(Loc.T("Name this window layout"), layout.Name, name =>
+    public static void Rename(WindowLayout layout, System.Windows.Window from) => LayoutPrompt.Ask(from, Loc.T("Name this window layout"), layout.Name, name =>
     {
         layout.Name = LayoutLogic.FreeName(name, All.Where(l => l != layout).Select(l => l.Name));
         Keep();

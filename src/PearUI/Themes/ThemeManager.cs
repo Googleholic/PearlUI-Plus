@@ -49,6 +49,7 @@ public static class ThemeManager
 
     public static void Initialize()
     {
+        Wheel.TurnOn();
         SystemEvents.UserPreferenceChanged += (_, e) =>
         {
             if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle)

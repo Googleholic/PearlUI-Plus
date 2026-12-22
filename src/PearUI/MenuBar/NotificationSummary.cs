@@ -90,24 +90,50 @@ namespace PearUI.MenuBar
             });
         }
 
-        /// <summary>The menu of a notification: what is to happen with this app's from now on.</summary>
+        /// <summary>A rule was made or changed from a notification's menu. Comes on the UI thread.</summary>
+        public static event Action RulesChanged;
+
+        private static readonly (string Text, NotificationMode Mode)[] Choices =
+        {
+            ("Show Banners", NotificationMode.Show), ("Only in the Summary", NotificationMode.Summary), ("Quiet (Only in the List)", NotificationMode.Quiet),
+        };
+
+        /// <summary>The app's rule in words, or null when its notifications show as usual.</summary>
+        public static string RuleText(string app) => ModeOf(app) is var mode && mode == NotificationMode.Show ? null : Loc.T(Choices.First(c => c.Mode == mode).Text);
+
+        private static void Choose(NotificationItem n, NotificationMode to)
+        {
+            SettingsStore.Current.NotificationRules = NotificationRules.With(SettingsStore.Current.NotificationRules, n.Aumid, n.AppName, to);
+            SettingsStore.Save(raiseEvent: false);
+            RulesChanged?.Invoke();
+        }
+
+        /// <summary>The menu of a notification, for its banner: what is to happen with this app's from now on.</summary>
         public static void ShowMenu(NotificationItem n)
         {
-            if (string.IsNullOrEmpty(n.Aumid)) return;   // one of PearUI's own
             var mode = ModeOf(n.Aumid);
-            GlassMenu.Entry Rule(string text, NotificationMode to) => new(text, Checked: mode == to, Action: () =>
-            {
-                SettingsStore.Current.NotificationRules = NotificationRules.With(SettingsStore.Current.NotificationRules, n.Aumid, n.AppName, to);
-                SettingsStore.Save();
-            });
             Win32.GetCursorPos(out var p);
-            new GlassMenu(new[]
+            new GlassMenu(Choices.Select(c => new GlassMenu.Entry(c.Text, Checked: mode == c.Mode, Action: () => Choose(n, c.Mode)))
+                .Prepend(new GlassMenu.Entry(n.AppName, Enabled: false))).ShowAt(p.X, p.Y);
+        }
+
+        /// <summary>The same menu for the list. A <see cref="GlassMenu"/> is a window that takes the focus, which closes the popup under it; this one leaves it open.</summary>
+        public static ContextMenu MenuInPopup(NotificationItem n)
+        {
+            var menu = new ContextMenu();
+            menu.Items.Add(new MenuItem { Header = new TextBlock { Text = n.AppName }, IsEnabled = false });
+            foreach (var (text, to) in Choices)
             {
-                new GlassMenu.Entry(n.AppName, Enabled: false),
-                Rule("Show Banners", NotificationMode.Show),
-                Rule("Only in the Summary", NotificationMode.Summary),
-                Rule("Quiet (Only in the List)", NotificationMode.Quiet),
-            }).ShowAt(p.X, p.Y);
+                var item = new MenuItem { Header = text, Tag = to };
+                item.Click += (_, _) => Choose(n, to);
+                menu.Items.Add(item);
+            }
+            menu.Opened += (_, _) =>
+            {
+                var mode = ModeOf(n.Aumid);
+                foreach (MenuItem item in menu.Items) item.IsChecked = item.Tag is NotificationMode own && own == mode;
+            };
+            return menu;
         }
 
         [StructLayout(LayoutKind.Sequential)] private struct LASTINPUTINFO { public int cbSize; public uint dwTime; }
@@ -196,8 +222,8 @@ namespace PearUI.MenuBar
                 PanelParts.Hint("Notifications with one of these words, separated by commas, pop up during Do Not Disturb too."),
                 rules,
                 PanelParts.Hint("Right-click a notification to choose what its app may do."));
-            all.Loaded += (_, _) => { SettingsStore.Changed += Later; Fill(); };
-            all.Unloaded += (_, _) => SettingsStore.Changed -= Later;
+            all.Loaded += (_, _) => { SettingsStore.Changed += Later; NotificationDigest.RulesChanged += Later; Fill(); };
+            all.Unloaded += (_, _) => { SettingsStore.Changed -= Later; NotificationDigest.RulesChanged -= Later; };
             return all;
         }
     }

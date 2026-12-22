@@ -28,12 +28,12 @@ internal static class LayoutsPanel
                 list.Children.Add(Row(layout.Name, about, Beside(
                     Button(Loc.T("Put Back"), async () => { var r = await WindowLayouts.Restore(layout); ShortcutToast.Show("", r.Message, longer: !r.Ok); }),
                     Button(Loc.T("Save Again"), () => WindowLayouts.SaveAgain(layout)),
-                    Button(Loc.T("Rename"), () => WindowLayouts.Rename(layout)),
+                    Button(Loc.T("Rename"), () => WindowLayouts.Rename(layout, Window.GetWindow(panel))),
                     Button(Loc.T("Remove"), () => WindowLayouts.Remove(layout)))));
                 list.Children.Add(Row(Loc.T("Start the apps that aren't open"), null, Switch(layout.StartMissing, Loc.T("Start the apps that aren't open"), on => WindowLayouts.StartMissing(layout, on))));
                 list.Children.Add(new Separator());
             }
-            list.Children.Add(Row(Loc.T("Save where the windows of this desktop are"), null, Button(Loc.T("Save…"), () => WindowLayouts.SaveNew(onlyThisScreen: false))));
+            list.Children.Add(Row(Loc.T("Save where the windows of this desktop are"), null, Button(Loc.T("Save…"), () => WindowLayouts.SaveNew(onlyThisScreen: false, Window.GetWindow(panel)))));
         }
 
         Keep(panel, Fill, a => WindowLayouts.Changed += a, a => WindowLayouts.Changed -= a);

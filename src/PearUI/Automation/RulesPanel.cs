@@ -24,14 +24,13 @@ internal static class RulesPanel
         panel.Children.Add(logLabel);
         panel.Children.Add(logCard);
 
-        void Edit(AutomationRule rule)
+        void Edit(AutomationRule rule) => RuleDialog.Ask(Window.GetWindow(panel), rule, made =>
         {
-            var dialog = new RuleDialog(rule) { Owner = Window.GetWindow(panel) };
-            if (dialog.ShowDialog() != true) return;
-            if (rule == null) AutomationHost.Rules.Add(dialog.Result);
-            else if (AutomationHost.Rules.IndexOf(rule) is >= 0 and var i) AutomationHost.Rules[i] = dialog.Result;
-            AutomationHost.Edited(dialog.Result);
-        }
+            if (rule == null) AutomationHost.Rules.Add(made);
+            else if (AutomationHost.Rules.IndexOf(rule) is >= 0 and var i) AutomationHost.Rules[i] = made;
+            else return;   // removed while it was being edited
+            AutomationHost.Edited(made);
+        });
 
         void Fill()
         {

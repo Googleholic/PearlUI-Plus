@@ -134,7 +134,15 @@ internal static class NotificationCards
         var card = new Border { CornerRadius = new CornerRadius(modern ? 16 : 12), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 2, 0, 2), Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = grid };
         card.MouseEnter += (_, _) => { card.SetResourceReference(Border.BackgroundProperty, "Brush.Hover"); x.Visibility = Visibility.Visible; if (!modern) time.Visibility = Visibility.Collapsed; };
         card.MouseLeave += (_, _) => { card.Background = Brushes.Transparent; x.Visibility = Visibility.Collapsed; if (!modern) time.Visibility = Visibility.Visible; };
-        card.MouseRightButtonUp += (_, e) => { e.Handled = true; NotificationDigest.ShowMenu(n); };
+        if (!string.IsNullOrEmpty(n.Aumid))   // not one of PearUI's own
+        {
+            if (swipe != null) card.MouseRightButtonUp += (_, e) => { e.Handled = true; NotificationDigest.ShowMenu(n); };
+            else
+            {
+                card.ContextMenu = NotificationDigest.MenuInPopup(n);
+                if (NotificationDigest.RuleText(n.Aumid) is { } rule) app.Text += " · " + rule;
+            }
+        }
         // ---- press, drag right to dismiss, release: a short press is a click ----
         var slide = new TranslateTransform();
         if (swipe == null) card.RenderTransform = slide;

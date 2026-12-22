@@ -28,6 +28,13 @@ internal static class AwayPanel
 
         void Say(string text) { state.Text = text ?? ""; state.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible; }
 
+        static Border Plate(Control box)
+        {
+            var plate = new Border { Child = box, Width = 240, Height = 34, CornerRadius = new CornerRadius(10), VerticalAlignment = VerticalAlignment.Center };
+            plate.SetResourceReference(Border.BackgroundProperty, "Brush.Hover");
+            return plate;
+        }
+
         void FillMain()
         {
             main.Children.Clear();
@@ -56,22 +63,22 @@ internal static class AwayPanel
             }
             else if (saved == false)
             {
-                var token = new PasswordBox { Width = 240, VerticalAlignment = VerticalAlignment.Center };
-                var chat = new TextBox { Width = 240, VerticalAlignment = VerticalAlignment.Center };
+                var token = new PasswordBox { VerticalAlignment = VerticalAlignment.Center };
+                var chat = new TextBox { VerticalAlignment = VerticalAlignment.Center };
                 foreach (Control box in new Control[] { token, chat })
                 {
                     box.Padding = new Thickness(8, 5, 8, 5);
                     box.BorderThickness = new Thickness(0);
-                    box.SetResourceReference(Control.BackgroundProperty, "Brush.Field");
+                    box.Background = System.Windows.Media.Brushes.Transparent;
                     box.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
                 }
                 token.SetResourceReference(PasswordBox.CaretBrushProperty, "Brush.Text");
                 chat.SetResourceReference(System.Windows.Controls.Primitives.TextBoxBase.CaretBrushProperty, "Brush.Text");
                 System.Windows.Automation.AutomationProperties.SetName(token, Loc.T("Bot token"));
                 System.Windows.Automation.AutomationProperties.SetName(chat, Loc.T("Chat number"));
-                main.Children.Add(Row(Loc.T("Bot token"), Loc.T("From @BotFather"), token));
+                main.Children.Add(Row(Loc.T("Bot token"), Loc.T("From @BotFather"), Plate(token)));
                 main.Children.Add(new Separator());
-                main.Children.Add(Row(Loc.T("Chat number"), Loc.T("Your own number in Telegram, or a group's (starts with a minus sign)"), chat));
+                main.Children.Add(Row(Loc.T("Chat number"), Loc.T("Your own number in Telegram, or a group's (starts with a minus sign)"), Plate(chat)));
                 main.Children.Add(new Separator());
                 main.Children.Add(Row("", null, Button(Loc.T("Save"), async () =>
                 {
@@ -94,14 +101,16 @@ internal static class AwayPanel
                 Switch(S.AwaySendText, Loc.T("Include the title and the text"), on => { S.AwaySendText = on; SettingsStore.Save(raiseEvent: false); })));
         }
 
-        void FillApps()
+        int filling = 0;
+        async void FillApps()
         {
-            apps.Children.Clear();
+            int mine = ++filling;
             var chosen = S.AwayApps ??= new();
-            var known = new List<AwayApp> { new() { Key = AwayAlerts.Own, Name = AwayAlerts.Own } };
-            known.AddRange(chosen.Where(a => a != null).Concat(NotificationService.Instance.Items.Select(n => new AwayApp { Key = AwayAlerts.KeyOf(n), Name = n.AppName }))
-                .Where(a => !string.IsNullOrEmpty(a.Key)).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase));
-            foreach (var app in known.DistinctBy(a => a.Key))
+            var known = chosen.Concat(NotificationService.Instance.Items.Select(n => new AwayApp { Key = AwayAlerts.KeyOf(n), Name = n.AppName })).Where(a => a?.Key != AwayAlerts.Own).ToList();
+            var named = await Task.Run(() => AwayLogic.Listed(known, AwayNames.Of));
+            if (mine != filling) return;   // asked again meanwhile
+            apps.Children.Clear();
+            foreach (var app in named.Prepend(new AwayApp { Key = AwayAlerts.Own, Name = AwayAlerts.Own }))
             {
                 if (apps.Children.Count > 0) apps.Children.Add(new Separator());
                 apps.Children.Add(Row(app.Name, app.Key == AwayAlerts.Own ? Loc.T("Its own alerts: a timer that is over, Claude waiting for you") : null, Switch(chosen.Any(a => a?.Key == app.Key), app.Name, on =>
@@ -117,7 +126,7 @@ internal static class AwayPanel
 
         FillMain();
         Say(AwayAlerts.Problem);
-        Keep(panel, FillApps, a => NotificationService.Instance.Changed += a, a => NotificationService.Instance.Changed -= a);
+        Keep(panel, FillApps, a => { NotificationService.Instance.Changed += a; AppCatalog.Instance.Loaded += a; }, a => { NotificationService.Instance.Changed -= a; AppCatalog.Instance.Loaded -= a; });
         Action problem = () => Say(AwayAlerts.Problem);
         panel.Loaded += async (_, _) =>
         {

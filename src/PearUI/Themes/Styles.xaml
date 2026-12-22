@@ -380,6 +380,37 @@
         </Setter>
     </Style>
 
+    <!-- Text fields on glass, like the drop-down lists: the Settings window gives them to every field in it. -->
+    <ControlTemplate x:Key="GlassFieldTemplate" TargetType="Control">
+        <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <Style x:Key="GlassField" TargetType="Control">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.Field}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Separator}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="8,5"/>
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Template" Value="{StaticResource GlassFieldTemplate}"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    </Style>
+    <Style x:Key="GlassTextBox" TargetType="TextBox" BasedOn="{StaticResource GlassField}">
+        <Setter Property="CaretBrush" Value="{DynamicResource Brush.Text}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+    <Style x:Key="GlassPasswordBox" TargetType="PasswordBox" BasedOn="{StaticResource GlassField}">
+        <Setter Property="CaretBrush" Value="{DynamicResource Brush.Text}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+
     <!-- Drop-down lists: a rounded field with a chevron, and a rounded floating list with soft selection. -->
     <Style x:Key="MacComboToggle" TargetType="ToggleButton">
         <Setter Property="OverridesDefaultStyle" Value="True"/>
@@ -447,7 +478,7 @@
                                           Content="{TemplateBinding SelectionBoxItem}"
                                           ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" x:Name="Chosen"/>
-                        <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" Margin="10,5,32,6" VerticalAlignment="Center"
+                        <TextBox x:Name="PART_EditableTextBox" Style="{x:Null}" Visibility="Collapsed" Margin="10,5,32,6" VerticalAlignment="Center"
                                  Foreground="{TemplateBinding Foreground}" CaretBrush="{TemplateBinding Foreground}">
                             <TextBox.Template>
                                 <ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost" Focusable="False"/></ControlTemplate>

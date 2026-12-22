@@ -38,6 +38,10 @@
         <Style TargetType="CheckBox" BasedOn="{StaticResource Switch}">
             <Setter Property="Margin" Value="0,9"/>
         </Style>
+        <!-- Every field in this window, also those of the panels that other parts of PearUI add to it. -->
+        <Style TargetType="TextBox" BasedOn="{StaticResource GlassTextBox}"/>
+        <Style TargetType="PasswordBox" BasedOn="{StaticResource GlassPasswordBox}"/>
+        <Style TargetType="ComboBox" BasedOn="{StaticResource MacCombo}"/>
         <Style TargetType="Separator">
             <Setter Property="Template">
                 <Setter.Value>
@@ -357,8 +361,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Server widget: server" VerticalAlignment="Center"/>
-                                <TextBox x:Name="ServerHostBox" Grid.Column="1" Width="260" Padding="6,3" VerticalAlignment="Center"
-                                         Background="{DynamicResource Brush.GlassCard}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Separator}"/>
+                                <TextBox x:Name="ServerHostBox" Grid.Column="1" Width="260" VerticalAlignment="Center"/>
                             </Grid>
                             <Grid Style="{StaticResource Row}">
                                 <Grid.ColumnDefinitions>
@@ -366,8 +369,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Server widget: page to open" VerticalAlignment="Center"/>
-                                <TextBox x:Name="ServerPageBox" Grid.Column="1" Width="260" Padding="6,3" VerticalAlignment="Center"
-                                         Background="{DynamicResource Brush.GlassCard}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Separator}"/>
+                                <TextBox x:Name="ServerPageBox" Grid.Column="1" Width="260" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,6" TextWrapping="Wrap"
                                        Text="Any Linux server you can reach with ssh and a key: a name from your ssh settings, user@address, or user@address:port. Connect to a new one once in Terminal first, so this PC knows it. The widget looks when it opens, once an hour and when you click it, only reads, and leaves nothing on the server."/>
@@ -378,8 +380,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Weather widget city" VerticalAlignment="Center"/>
-                                <TextBox x:Name="WeatherCityBox" Grid.Column="1" Width="200" Padding="6,3" VerticalAlignment="Center"
-                                         Background="{DynamicResource Brush.GlassCard}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Separator}"/>
+                                <TextBox x:Name="WeatherCityBox" Grid.Column="1" Width="200" VerticalAlignment="Center"/>
                             </Grid>
                             <Grid Style="{StaticResource Row}">
                                 <Grid.ColumnDefinitions>
@@ -479,8 +480,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Custom format" VerticalAlignment="Center"/>
-                                <TextBox x:Name="ClockFormatBox" Grid.Column="1" Width="200" Padding="6,3" VerticalAlignment="Center"
-                                         Background="{DynamicResource Brush.GlassCard}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Separator}"/>
+                                <TextBox x:Name="ClockFormatBox" Grid.Column="1" Width="200" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock x:Name="ClockFormatPreview" Style="{StaticResource Hint}"/>
                             <TextBlock Style="{StaticResource Hint}" Text="Optional. A .NET date and time format such as yyyy/MM/dd HH:mm or ddd MMM dd HH:mm:ss. Leave empty to use the options above."/>
@@ -612,7 +612,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <ComboBox x:Name="AllApps" IsEditable="True" IsTextSearchEnabled="True" DisplayMemberPath="Name"
-                                          Text="Choose an installed app…" Padding="6,4">
+                                          Text="Choose an installed app…" VerticalAlignment="Center" ScrollViewer.CanContentScroll="True">
                                     <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel>
                                 </ComboBox>
                                 <Button Grid.Column="1" Content="Add to Dock" Style="{StaticResource AccentButton}" Margin="6,0,0,0" Click="PinAdd_Click"/>
@@ -646,7 +646,7 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <PasswordBox x:Name="MacIconsKeyBox" FlowDirection="LeftToRight" Padding="6,5" VerticalAlignment="Center"/>
+                                <PasswordBox x:Name="MacIconsKeyBox" FlowDirection="LeftToRight" VerticalAlignment="Center"/>
                                 <Button Grid.Column="1" Content="Get a Key" Style="{StaticResource FlatButton}" Margin="8,0,0,0" Click="MacIconsKey_Click"/>
                             </Grid>
                             <Separator/>

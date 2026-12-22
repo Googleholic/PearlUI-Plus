@@ -422,7 +422,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         }
         double step = e.Key is Key.PageUp or Key.PageDown ? PageScroll.ViewportHeight * 0.9 : 64;
         if (e.Key is Key.Up or Key.PageUp) step = -step;
-        PageScroll.ScrollToVerticalOffset(PageScroll.VerticalOffset + step);
+        Wheel.Scroll(PageScroll, step);
         e.Handled = true;
     }
 
@@ -451,6 +451,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
                      ("Launcher", PageLauncher), ("Shortcuts", PageShortcuts), ("Performance", PagePerformance), ("Support", PageSupport), ("About", PageAbout),
                  })
             page.Visibility = name == tag ? Visibility.Visible : Visibility.Collapsed;
+        Wheel.To(PageScroll, 0);   // all pages share one scroller, which would keep the place of the last one
         if (tag == "Wallpaper" && WallpaperHost.Child == null)
         {
             WallpaperHost.Child = _wallpaperPicker = new Shell.WallpaperPicker(420);

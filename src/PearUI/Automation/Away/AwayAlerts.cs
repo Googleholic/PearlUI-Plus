@@ -79,7 +79,7 @@ internal static class AwayAlerts
     private static void Heard(string key, string app, string title, string body)
     {
         if (key == null || S.AwayApps?.Any(a => a?.Key == key) != true) return;
-        Waiting.Add(new(app, title, body, Now));
+        Waiting.Add(new(app, title, body, Now, key));
         if (Waiting.Count > MostWaiting) Waiting.RemoveAt(0);
         if (!Look.IsEnabled) Send();
     }
@@ -118,7 +118,8 @@ internal static class AwayAlerts
                     Problem = Loc.T("No bot is saved yet.");
                     return;
                 }
-                string text = AwayLogic.Message(alert, S.AwaySendText, app => Loc.F("{0} sent a notification to your PC.", app));
+                var named = alert.Key == Own ? alert : alert with { App = await Task.Run(() => AwayNames.Of(alert.Key, alert.App)) };
+                string text = AwayLogic.Message(named, S.AwaySendText, app => Loc.F("{0} sent a notification to your PC.", app));
                 if (left == 1) text += "\n\n" + Loc.T("That was the last one for this hour. Anything more waits on the PC.");
                 var reply = await TelegramSender.SendAsync(account.Token, account.Chat, text);
                 if (!_on) return;

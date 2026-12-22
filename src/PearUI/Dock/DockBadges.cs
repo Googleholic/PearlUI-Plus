@@ -41,6 +41,7 @@ internal sealed class DockBadges
         WindowTracker.Instance.ForegroundChanged += OnFront;
         _soon = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(700) };
         _soon.Tick += (_, _) => { _soon.Stop(); Poll(); };
+        MenuBar.NotificationDigest.RulesChanged += OnRules;
         SettingsStore.Changed += () => _soon.Dispatcher.BeginInvoke(() => { Listen(); Poll(); });   // badges may just have been switched on
         Listen();
         Poll();
@@ -114,6 +115,12 @@ internal sealed class DockBadges
         _unread.Add(n);
         if (_unread.Count > 300) _unread.RemoveAt(0);
         Changed?.Invoke();
+    }
+
+    /// <summary>An app that was just made quiet loses the count it had.</summary>
+    private void OnRules()
+    {
+        if (_unread.RemoveAll(n => MenuBar.NotificationDigest.ModeOf(n.Aumid) == MenuBar.NotificationMode.Quiet) > 0) Changed?.Invoke();
     }
 
     /// <summary>Dismissed from the list counts as read.</summary>

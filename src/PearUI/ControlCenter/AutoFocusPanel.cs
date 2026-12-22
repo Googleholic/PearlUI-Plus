@@ -15,7 +15,7 @@ internal static class AutoFocusPanel
         hint.SetResourceReference(FrameworkElement.StyleProperty, "Hint");
 
         var label2 = new TextBlock { Text = "Apps that count as a call when they use the microphone or camera", Margin = new Thickness(0, 10, 0, 6), TextWrapping = TextWrapping.Wrap };
-        var apps = new TextBox { Text = SettingsStore.Current.AutoFocusApps, Padding = new Thickness(6, 3, 6, 3), TextWrapping = TextWrapping.Wrap };
+        var apps = new TextBox { Text = SettingsStore.Current.AutoFocusApps, TextWrapping = TextWrapping.Wrap };
         void Commit()
         {
             string text = apps.Text.Trim();

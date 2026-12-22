@@ -52,7 +52,7 @@ internal static class PanelParts
 
     public static TextBox Box(string value, Action<string> set)
     {
-        var box = new TextBox { Text = value ?? "", Padding = new Thickness(6, 3, 6, 3) };
+        var box = new TextBox { Text = value ?? "" };
         string saved = box.Text;
         void Commit()
         {

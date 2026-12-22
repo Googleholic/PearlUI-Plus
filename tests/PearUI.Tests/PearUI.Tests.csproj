@@ -98,6 +98,7 @@
     <Compile Include="..\..\src\PearUI\Shell\Look\ZipList.cs" Link="Linked\Look\ZipList.cs" />
     <Compile Include="..\..\src\PearUI\Shell\Look\CubeLut.cs" Link="Linked\Look\CubeLut.cs" />
     <Compile Include="..\..\src\PearUI\ShareRegion\ShareGeometry.cs" Link="Linked\ShareGeometry.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\DialogSpot.cs" Link="Linked\DialogSpot.cs" />
     <Compile Include="..\..\src\PearUI\Tiling\TileOrigins.cs" Link="Linked\Tiling\TileOrigins.cs" />
     <Compile Include="..\..\src\PearUI\Tiling\TileSpots.cs" Link="Linked\Tiling\TileSpots.cs" />
     <Compile Include="..\..\src\PearUI\Actions\FreeName.cs" Link="Linked\FreeName.cs" />
@@ -196,6 +197,7 @@
     <Compile Include="..\..\src\PearUI\Actions\ClaudeApp.cs" Link="Linked\ClaudeApp.cs" />
     <Compile Include="..\..\src\PearUI\Launcher\BookmarkFile.cs" Link="Linked\BookmarkFile.cs" />
     <Compile Include="..\..\src\PearUI\Launcher\PlaceChoice.cs" Link="Linked\PlaceChoice.cs" />
+    <Compile Include="..\..\src\PearUI\Themes\WheelMath.cs" Link="Linked\WheelMath.cs" />
   </ItemGroup>
 
 </Project>

@@ -25,7 +25,7 @@ namespace PearUI.Automation.Away
         public string Name { get; set; } = "";
     }
 
-    internal sealed record AwayAlert(string App, string Title, string Body, TimeSpan At);
+    internal sealed record AwayAlert(string App, string Title, string Body, TimeSpan At, string Key = null);
 
     internal enum AwayMove { Wait, Send, Drop }
 
@@ -47,6 +47,27 @@ namespace PearUI.Automation.Away
             if (since > arrived) return AwayMove.Drop;
             return now - since >= after ? AwayMove.Send : AwayMove.Wait;
         }
+
+        /// <summary>What is shown for an app that has no other name: the end of its id ("mail" for "com.example.mail").</summary>
+        public static string EndOfId(string key)
+        {
+            string end = (key ?? "").Split('!', '\\').Last().Split('.').Last();
+            return string.IsNullOrWhiteSpace(end) ? key ?? "" : end;
+        }
+
+        /// <summary>The app's own name: from the installed apps, from what Windows has registered, or as it was <paramref name="given"/>; its id when there is none.</summary>
+        public static string NameOf(string key, string given, Func<string, string> installed, Func<string, string> registered)
+        {
+            if (string.IsNullOrEmpty(key)) return given ?? "";
+            foreach (var look in new[] { installed, registered })
+                if (look(key) is { } name && !string.IsNullOrWhiteSpace(name)) return name.Trim();
+            return string.IsNullOrWhiteSpace(given) ? EndOfId(key) : given;
+        }
+
+        /// <summary>Each app once, under its name, in the order of the names.</summary>
+        public static List<AwayApp> Listed(IEnumerable<AwayApp> apps, Func<string, string, string> nameOf) => apps
+            .Where(a => !string.IsNullOrEmpty(a?.Key)).DistinctBy(a => a.Key).Select(a => new AwayApp { Key = a.Key, Name = nameOf(a.Key, a.Name) })
+            .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
         /// <summary>The message. No formatting, so nothing in a notification can be taken for a command or a hidden link.</summary>
         public static string Message(AwayAlert a, bool withText, Func<string, string> onlyApp)

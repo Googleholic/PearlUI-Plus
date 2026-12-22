@@ -40,4 +40,26 @@ public class InputSourceLabelTests
     [InlineData(0x09, false)]
     [InlineData(0x07, false)]
     public void Only_cjk_layouts_have_a_mode_switch(int language, bool expected) => Assert.Equal(expected, InputSourceLabel.HasModeSwitch(language));
+
+    [Theory]
+    [InlineData("Microsoft Pinyin", true, true, false, "拼")]
+    [InlineData("Microsoft Pinyin", false, true, false, "拼A")]
+    [InlineData("小狼毫", true, true, false, "狼")]
+    [InlineData("小狼毫", false, true, false, "狼A")]
+    [InlineData("搜狗拼音输入法", true, true, false, "搜")]
+    [InlineData("Baidu Pinyin", true, true, false, "百")]
+    [InlineData("Microsoft Pinyin", true, false, false, "中")]
+    [InlineData("Microsoft Pinyin", false, false, false, "英")]
+    [InlineData("小狼毫", true, true, true, "⇪狼")]
+    [InlineData("小狼毫", false, true, true, "⇪狼A")]
+    public void Chinese_profiles_disambiguate_when_multiple_installed(string name, bool native, bool multiple, bool caps, string expected) =>
+        Assert.Equal(expected, InputSourceLabel.ForProfile(InputSourceLabel.LangChinese, 0x0804, native, "zh", name, multiple, caps));
+
+    [Theory]
+    [InlineData(0x0409, true, false, "US")]
+    [InlineData(0x0809, true, false, "UK")]
+    [InlineData(0x0409, false, false, "EN")]
+    [InlineData(0x0409, true, true, "⇪US")]
+    public void English_layouts_disambiguate_by_region_when_multiple_installed(int langId, bool multiple, bool caps, string expected) =>
+        Assert.Equal(expected, InputSourceLabel.ForProfile(0x09, langId, false, "en", "", multiple, caps));
 }

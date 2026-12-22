@@ -184,6 +184,8 @@ public partial class AppSettings
     public List<string> HiddenApps { get; set; } = new();
     /// <summary>The order you gave the apps in the background-apps flyout.</summary>
     public List<string> BackgroundAppsOrder { get; set; } = new();
+    /// <summary>Background apps pinned to the menu bar as an icon of their own (the key is BackgroundAppService.KeyOf).</summary>
+    public List<string> PinnedBackgroundApps { get; set; } = new();
     public string AllAppsHotkey { get; set; } = "Alt+F1";
 
     // Desktop: Stage Manager & Hot Corners

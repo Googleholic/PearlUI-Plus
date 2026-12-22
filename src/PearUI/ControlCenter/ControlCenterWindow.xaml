@@ -167,14 +167,14 @@
                 <Border Style="{StaticResource Card}" Padding="10,8">
                     <StackPanel VerticalAlignment="Center">
                         <ToggleButton x:Name="WifiToggle" Style="{StaticResource RowToggle}" Tag="&#xE701;" Click="Wifi_Click"
-                                      ToolTip="Turn Wi‑Fi on or off">
+                                      ToolTip="Turn Wi‑Fi on or off (right-click to choose network)">
                             <StackPanel>
                                 <TextBlock Text="Wi‑Fi" Style="{StaticResource TileTitle}"/>
                                 <TextBlock x:Name="WifiName" Text="…" Style="{StaticResource TileSub}"/>
                             </StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="BluetoothToggle" Style="{StaticResource RowToggle}" Tag="&#xE702;" Click="Bluetooth_Click"
-                                      ToolTip="Turn Bluetooth on or off">
+                                      ToolTip="Turn Bluetooth on or off (right-click for devices)">
                             <StackPanel>
                                 <TextBlock Text="Bluetooth" Style="{StaticResource TileTitle}"/>
                                 <TextBlock x:Name="BluetoothSub" Text="…" Style="{StaticResource TileSub}"/>

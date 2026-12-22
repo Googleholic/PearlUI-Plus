@@ -60,14 +60,40 @@ public partial class MenuBarWindow
         it.Button.PreviewMouseMove += (_, e) => DragMove(it, e);
         it.Button.PreviewMouseLeftButtonUp += (_, e) => DragEnd(it, e);
         it.Button.LostMouseCapture += (_, _) => { if (_dragMoved && _dragCandidate == it) DragEnd(it, null); };
-        it.Button.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; OpenMenu(it.Button, ItemMenu(it)); };
+        if (it.Key == "input")
+        {
+            // Only the input chip needs this: defer opening past the right-click message cycle and debounce duplicate right-button-up
+            // events (a Precision Touchpad two-finger tap can fire twice ~60ms apart, immediately closing the menu it just opened).
+            it.Button.PreviewMouseRightButtonDown += (_, e) => e.Handled = true;
+            it.Button.ContextMenuOpening += (_, e) => e.Handled = true;
+            it.Button.PreviewMouseRightButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                long now = Environment.TickCount64;
+                if (now - _lastRightClickTick < 200) return;
+                _lastRightClickTick = now;
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => OpenMenu(it.Button, ItemMenu(it)));
+            };
+        }
+        else it.Button.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; OpenMenu(it.Button, ItemMenu(it)); };
     }
 
-    private List<GlassMenu.Entry> ItemMenu(StatusItem item) => Menu(
-        Item("Move Left", () => MoveBy(item, -1)),
-        Item("Move Right", () => MoveBy(item, 1)),
-        null,
-        Item("Hide in Menu Bar", () => Hide(item.Key)));
+    private long _lastRightClickTick;
+
+    private List<GlassMenu.Entry> ItemMenu(StatusItem item)
+    {
+        var entries = new List<GlassMenu.Entry>();
+        if (item.Key == "input")
+        {
+            entries.AddRange(BuildInputMenuEntries());
+            entries.Add(null);
+        }
+        entries.Add(Item("Move Left", () => MoveBy(item, -1)));
+        entries.Add(Item("Move Right", () => MoveBy(item, 1)));
+        entries.Add(null);
+        entries.Add(Item("Hide in Menu Bar", () => Hide(item.Key)));
+        return entries;
+    }
 
     private List<StatusItem> Visible() => _statusItems.Where(i => RightPanel.Children.Contains(i.Button)).OrderBy(i => RightPanel.Children.IndexOf(i.Button)).ToList();
 

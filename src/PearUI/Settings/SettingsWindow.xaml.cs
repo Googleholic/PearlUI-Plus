@@ -57,7 +57,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         SizeChanged += (_, _) => FitWallpaper();
         Shell.PearLogo.ApplyWindowIcon(this);
         _saveDebounce.Tick += (_, _) => { _saveDebounce.Stop(); SettingsStore.Save(); };
-        VersionText.Text = "PearUI " + (typeof(App).Assembly.GetName().Version?.ToString(3) ?? "");
+        VersionText.Text = "PearUI+ " + (typeof(App).Assembly.GetName().Version?.ToString(3) ?? "");
         AccentBox.ItemsSource = ThemeManager.AccentNames.ToList();
         PinnedList.ItemsSource = _pins;
 

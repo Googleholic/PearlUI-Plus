@@ -21,7 +21,7 @@
 
 [Setup]
 AppId={{7B1F6D2E-4C1A-4E7B-9A63-5E0C2D4F8A11}
-AppName=PearUI
+AppName={#DisplayName}
 AppVersion={#AppVersion}
 AppVerName={#DisplayName} {#AppVersion}
 AppPublisher={#Publisher}

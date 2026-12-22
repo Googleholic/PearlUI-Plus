@@ -1,4 +1,4 @@
-Googleholic's version of [PearUI by Guru Swarupa](https://github.com/guruswarupa/PearUI), based on their 1.6.9.
+PearUI+, Googleholic's version of [PearUI by Guru Swarupa](https://github.com/guruswarupa/PearUI), based on their 1.6.9.
 
 - **Liquid glass** for the menus, the Dock, search and Control Center.
 - **Search that does things:** convert, resize or zip the selected files, timers, units, emoji and your own actions.

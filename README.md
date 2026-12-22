@@ -2,7 +2,7 @@
 
 <img src="docs/icon.png" alt="PearUI icon" width="120" height="120">
 
-# PearUI
+# PearUI+
 
 ### The best of Mac, Linux and Windows, on your Windows PC.
 
@@ -38,9 +38,9 @@ winget install PearUI
 
 ---
 
-## This is Googleholic's version
+## This is PearUI+, Googleholic's version
 
-A fork of [PearUI by Guru Swarupa](https://github.com/guruswarupa/PearUI), who made the original and deserves the credit and the stars. Everything in the original is here, plus:
+PearUI+ is based on [PearUI by Guru Swarupa](https://github.com/guruswarupa/PearUI), who made the original and deserves the credit and the stars. Everything in the original is here, plus:
 
 - **Liquid glass** for the menus, the Dock, search and Control Center.
 - **Search that does things:** convert, resize or zip the selected files, timers, units, emoji and your own actions.
@@ -56,7 +56,7 @@ A fork of [PearUI by Guru Swarupa](https://github.com/guruswarupa/PearUI), who m
 
 ### Install this version
 
-1. Download **`PearUI-Setup`** from [**this version's latest release**](https://github.com/Googleholic/PearUI/releases/latest) and run it. Windows 10 or 11, 64-bit. No administrator rights needed.
+1. Download **`PearUI-Setup`** from [**this version's latest release**](https://github.com/Googleholic/PearUI-Plus/releases/latest) and run it. Windows 10 or 11, 64-bit. No administrator rights needed.
 2. The installer isn't code-signed, so Windows may warn you: choose *More info → Run anyway*. With *Smart App Control* on, Windows blocks it completely.
 3. It finds its own updates and asks before installing one.
 
@@ -264,7 +264,7 @@ Shortcuts work in every app and stay quiet in full-screen games and videos. `Win
 
 ## Get started
 
-1. Download **`PearUI-Setup`** from the [latest release](https://github.com/Googleholic/PearUI/releases/latest) and run it. No .NET and no administrator rights needed.
+1. Download **`PearUI-Setup`** from the [latest release](https://github.com/Googleholic/PearUI-Plus/releases/latest) and run it. No .NET and no administrator rights needed.
 2. Pick what you'd like set up: start at sign-in, the Mac-style Terminal, Linux commands. The defaults are a good place to start.
 3. PearUI opens a short tour. Press **`Alt` + `Space`** to search, or tap the **Windows key** to see all your apps.
 

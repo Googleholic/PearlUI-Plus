@@ -807,10 +807,11 @@
 
                 <!-- ================= About ================= -->
                 <StackPanel x:Name="PageAbout" Visibility="Collapsed">
-                    <TextBlock Text="About PearUI" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Text="About PearUI+" Style="{StaticResource SectionTitle}"/>
                     <Border Style="{StaticResource Card}" Padding="18">
                         <StackPanel>
                             <TextBlock x:Name="VersionText" FontSize="15" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0" Text="Googleholic's version, based on PearUI by Guru Swarupa (MIT licence)."/>
                             <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,14"
                                        Text="The best of Mac, Linux and Windows on your Windows PC: a menu bar, Dock, search and Control Center from the Mac, and shortcuts and a shell from Linux. PearUI runs alongside File Explorer and never modifies system files."/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">

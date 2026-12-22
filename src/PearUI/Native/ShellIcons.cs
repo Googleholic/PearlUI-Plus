@@ -87,7 +87,23 @@ public static class ShellIcons
         return 256;
     }
 
-    public static void InvalidateAll() => Cache.Clear();
+    // By size, not by number: an icon is 64 KB at 128 pixels and 256 KB at 256. What is on the screen keeps its picture when the cache is
+    // emptied; the rest comes back from the disk.
+    private const long MostBytes = 48L * 1024 * 1024;
+    private static long _bytes;
+
+    private static void Keep(string key, ImageSource image)
+    {
+        long size = image is BitmapSource b ? (long)b.PixelWidth * b.PixelHeight * 4 : 0;
+        if (Interlocked.Add(ref _bytes, size) > MostBytes) { InvalidateAll(); Interlocked.Add(ref _bytes, size); }
+        Cache[key] = image;
+    }
+
+    public static void InvalidateAll()
+    {
+        Cache.Clear();
+        Interlocked.Exchange(ref _bytes, 0);
+    }
 
     /// <summary>With "Big Sur style" on: the icon sits on a soft rounded-square tile, like macOS 11 and later.</summary>
     /// <summary>Set by the Dock: whether the Recycle Bin has something in it (WhiteSur has a full-bin picture).</summary>
@@ -126,7 +142,7 @@ public static class ShellIcons
                     }
             if (x1 < x0 || y1 < y0) return icon;
             int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
-            int S = Math.Max(Math.Max(w, h), 256);
+            const int S = 256;   // the most that is ever shown: a picked icon of 1024 pixels would take 4 MB
             double scale = S * IconFill / Math.Max(cw, ch);
             double dw = cw * scale, dh = ch * scale;
             var crop = new CroppedBitmap(bgra, new System.Windows.Int32Rect(x0, y0, cw, ch));
@@ -217,7 +233,6 @@ public static class ShellIcons
         if (useCache && Cache.TryGetValue(key, out var cached)) return Task.FromResult(cached);
         EnsureWorkers();
         string flightKey = useCache ? key : key + "|nocache";
-        if (Cache.Count > MostKept) Cache.Clear();   // what is on the screen keeps its picture; the rest comes back from the disk
         return InFlight.GetOrAdd(flightKey, k =>
         {
             var tcs = new TaskCompletionSource<ImageSource>();
@@ -263,7 +278,6 @@ public static class ShellIcons
     private static readonly string DiskDir = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PearUI", "icons2");
 
-    private const int MostKept = 2000;
     private const int DaysGood = 5;
 
     /// <summary>Deletes saved icons that are too old to be used again, and half-written ones. Once per start, when everything else is done.</summary>
@@ -341,7 +355,7 @@ public static class ShellIcons
                 var fr = dec.Frames.OrderByDescending(f => f.PixelWidth * f.PixelHeight).First();   // an .ico holds several sizes: take the largest
                 fr.Freeze();
                 var even = Normalize(fr);   // picked icons come with different margins: bring them to one size
-                if (useCache) Cache[key] = even;
+                if (useCache) Keep(key, even);
                 return even;
             }
             catch { }   // unreadable: fall back to the app's own icon
@@ -349,7 +363,7 @@ public static class ShellIcons
 
         bool isIco = parsingName.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(parsingName);
         ImageSource img = null;
-        if (useCache && !isIco && !lenient && (img = ReadDisk(key)) != null) { img = BigSur(parsingName, img); Cache[key] = img; return img; }
+        if (useCache && !isIco && !lenient && (img = ReadDisk(key)) != null) { img = BigSur(parsingName, img); Keep(key, img); return img; }
 
         try
         {
@@ -378,7 +392,7 @@ public static class ShellIcons
         {
             if (!isIco && !lenient) WriteDisk(key, img);   // the plain icon is what is kept on disk
             img = BigSur(parsingName, img);
-            Cache[key] = img;
+            Keep(key, img);
         }
         else if (img != null) img = BigSur(parsingName, img);
         return img;
@@ -495,7 +509,7 @@ public static class ShellIcons
         ImageSource img = null;
         try { img = Load(path, size, SIIGBF_BIGGERSIZEOK); } catch { }
         img ??= Get(path, size);
-        if (img != null) Cache[key] = img;
+        if (img != null) Keep(key, img);
         return img;
     }
 
@@ -518,7 +532,7 @@ public static class ShellIcons
             {
                 var bs = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(hbm, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
                 bs.Freeze();
-                Cache[key] = bs;
+                Keep(key, bs);
                 return bs;
             }
             finally { Win32.DeleteObject(hbm); }

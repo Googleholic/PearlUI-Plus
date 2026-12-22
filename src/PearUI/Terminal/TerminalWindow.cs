@@ -406,7 +406,7 @@ public sealed class TerminalWindow : Window
         var shell = ShellCatalog.Find(id);
         if (shell == null) return;
         ShellCatalog.SaveDefault(id);
-        Shell.ShortcutToast.Show("", $"Terminal will start with {shell.Name} next time");
+        Shell.ShortcutToast.Show("", Loc.F("Terminal will start with {0} next time", shell.Name));
     }
 
     // ================= tabs =================

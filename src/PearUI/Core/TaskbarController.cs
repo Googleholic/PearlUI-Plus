@@ -62,6 +62,7 @@ public static class TaskbarController
     private static Win32.WinEventDelegate _proc;   // kept: Windows calls it
     private static IntPtr _hook;
     private static uint _explorer;
+    private static int _looks;
 
     private static void Watch()
     {
@@ -101,8 +102,9 @@ public static class TaskbarController
                 if (_hook != IntPtr.Zero) Win32.UnhookWinEvent(_hook);
                 _hook = Win32.SetWinEventHook(Win32.EVENT_OBJECT_SHOW, Win32.EVENT_OBJECT_SHOW, IntPtr.Zero, _proc, pid, 0, Win32.WINEVENT_OUTOFCONTEXT);
                 _explorer = pid;
+                _looks = 0;
             }
-            KeepAutoHide();
+            if (_looks++ % 5 == 0) KeepAutoHide();   // Explorer has to answer this one, so not every second
         }
         foreach (var h in TaskbarWindows()) HideNow(h);
     }

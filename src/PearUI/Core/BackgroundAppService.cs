@@ -71,7 +71,7 @@ public sealed class BackgroundAppService
     {
         bool asked = true;
         long lastFull = 0;
-        int settling = 0;
+        long again = 0;   // when to look once more; 0: no need
         string windows = null;
         IReadOnlyList<AppEntry> installed = null;
         while (true)
@@ -81,11 +81,13 @@ public sealed class BackgroundAppService
                 var running = WindowTracker.Instance.Apps;
                 bool full = asked || Environment.TickCount64 - lastFull > 60_000;
                 if (full) lastFull = Environment.TickCount64;
-                // A program that just started makes its tray icon a little later: look a few more times.
-                if (ProcessScan.Update(full)) settling = 3; else if (settling > 0) settling--;
+                // A program that just started makes its tray icon a little later: look once more then.
+                bool news = ProcessScan.Update(full);
+                bool late = again != 0 && Environment.TickCount64 >= again;
+                if (news) again = Environment.TickCount64 + 10_000; else if (late) again = 0;
                 string open = string.Join("|", running.Select(r => r.Key));
                 var apps = AppCatalog.Instance.Apps;
-                if (!full && settling == 0 && open == windows && ReferenceEquals(apps, installed)) { asked = await _now.WaitAsync(4000); continue; }
+                if (!full && !news && !late && open == windows && ReferenceEquals(apps, installed)) { asked = await _now.WaitAsync(4000); continue; }
                 (windows, installed) = (open, apps);
 
                 var snap = new WindowTracker.ProcessSnapshot();

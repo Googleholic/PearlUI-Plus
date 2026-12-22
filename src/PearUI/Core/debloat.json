@@ -119,8 +119,31 @@
                              "undoStart":  "demand"
                          }
                      ],
-        "undoCommand":  "powershell -NoProfile -Command \"try { Set-MpPreference -SubmitSamplesConsent 1 -ErrorAction Stop } catch {}; [Environment]::SetEnvironmentVariable(\u0027POWERSHELL_TELEMETRY_OPTOUT\u0027,\u0027\u0027,\u0027Machine\u0027)\"",
-        "applyCommand":  "powershell -NoProfile -Command \"try { Set-MpPreference -SubmitSamplesConsent 2 -ErrorAction Stop } catch {}; [Environment]::SetEnvironmentVariable(\u0027POWERSHELL_TELEMETRY_OPTOUT\u0027,\u00271\u0027,\u0027Machine\u0027)\""
+        "undoCommand":  "powershell -NoProfile -Command \"[Environment]::SetEnvironmentVariable(\u0027POWERSHELL_TELEMETRY_OPTOUT\u0027,\u0027\u0027,\u0027Machine\u0027)\"",
+        "applyCommand":  "powershell -NoProfile -Command \"[Environment]::SetEnvironmentVariable(\u0027POWERSHELL_TELEMETRY_OPTOUT\u0027,\u00271\u0027,\u0027Machine\u0027)\""
+    },
+    {
+        "id":  "defendersamples",
+        "title":  "Microsoft Defender file samples",
+        "description":  "Stops Microsoft Defender from sending suspicious files on this PC to Microsoft for a closer look. New threats may be recognised later. Defender itself stays on.",
+        "registry":  [
+
+                     ],
+        "state":  [
+                      {
+                          "hive":  "HKLM",
+                          "path":  "SOFTWARE\\Microsoft\\Windows Defender\\Spynet",
+                          "name":  "SubmitSamplesConsent",
+                          "kind":  "dword",
+                          "apply":  2,
+                          "undo":  1
+                      }
+                  ],
+        "services":  [
+
+                     ],
+        "applyCommand":  "powershell -NoProfile -Command \"Set-MpPreference -SubmitSamplesConsent 2 -ErrorAction Stop\"",
+        "undoCommand":  "powershell -NoProfile -Command \"Set-MpPreference -SubmitSamplesConsent 1 -ErrorAction Stop\""
     },
     {
         "id":  "activity",

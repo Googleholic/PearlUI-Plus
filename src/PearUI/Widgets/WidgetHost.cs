@@ -538,10 +538,9 @@ public sealed class WidgetHost
             foreach (var w in _windows)
                 if (!w.IsClosed && w.Raised) w.SendToBottom();
         }
-        LookSoon();
-
         // The title of the window in front changing raises this too: only look again when the window itself changed.
         if (fg == _lastForeground && !_fullScreen) return;
+        LookSoon();
         _lastForeground = fg;
         CheckFullScreen();
     }

@@ -271,6 +271,14 @@ public static class SettingsStore
     /// <summary>Waits until everything saved is in the file. Before PearUI closes: <see cref="Save"/> itself writes a moment later, on another thread.</summary>
     public static void Flush() => ToFile.Flush();
 
+    /// <summary>Puts other settings in the file, and saves nothing from here on: PearUI has to start again to use them. (<see cref="Load"/> undoes that.)</summary>
+    public static void ReplaceFile(string text)
+    {
+        _maySave = false;
+        Flush();
+        SafeFile.Write(FilePath, text);
+    }
+
     public static void Load()
     {
         Flush();

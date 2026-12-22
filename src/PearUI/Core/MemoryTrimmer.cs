@@ -22,7 +22,7 @@ public static class MemoryTrimmer
     public static void Start()
     {
         if (_timer != null) return;
-        _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
+        _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
         _timer.Tick += (_, _) => { if (Policy.ShouldTrim(Running.Elapsed, Idle())) TrimNow(); };
         _timer.Start();
     }

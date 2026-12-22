@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Enumeration;
 using System.Runtime.InteropServices;
+using PearUI.Native;
 
 namespace PearUI.Launcher;
 
@@ -17,11 +18,11 @@ internal sealed class FileIndex : IDisposable
 
     private readonly object _gate = new();
     private readonly string[] _leaveAlone;
-    private readonly int _settle;
+    private readonly TimeSpan _pause;
     private readonly HashSet<string> _changed = new(StringComparer.OrdinalIgnoreCase);
     private volatile FileIndexStore _store;
-    private FileSystemWatcher _watcher;
-    private bool _building, _applying, _missed;
+    private QuietWatcher _watcher;
+    private bool _building, _missed;
     private DateTime _built;
     private volatile bool _closed;
 
@@ -36,12 +37,12 @@ internal sealed class FileIndex : IDisposable
     /// <summary>Building has started or ended. On any thread.</summary>
     public event Action Changed;
 
-    /// <param name="settle">How long to wait for more changes before they are taken in, in milliseconds.</param>
-    public FileIndex(string root, IEnumerable<string> leaveAlone, int settle = 1500)
+    /// <param name="pause">How often changes are taken in at most, in milliseconds. On a busy drive there are hundreds a second, day and night.</param>
+    public FileIndex(string root, IEnumerable<string> leaveAlone, int pause = 5000)
     {
         Root = root;
         _leaveAlone = leaveAlone.ToArray();
-        _settle = settle;
+        _pause = TimeSpan.FromMilliseconds(pause);
         _store = new FileIndexStore(root);
     }
 
@@ -71,15 +72,15 @@ internal sealed class FileIndex : IDisposable
             var store = Ready ? new FileIndexStore(Root) : _store;
             Walk(store, 0, Root);
             if (_closed) return;
+            store.Trim();
             _store = store;
             Ready = true;
         }
         catch { Missed(); }   // the drive went away
         finally
         {
-            lock (_gate) { _building = false; _built = DateTime.UtcNow; }
+            CatchUp();
             Changed?.Invoke();
-            Apply();
         }
     }
 
@@ -141,79 +142,66 @@ internal sealed class FileIndex : IDisposable
     private void Watch()
     {
         lock (_gate) if (_watcher != null || _closed) return;
-        FileSystemWatcher w = null;
+        QuietWatcher w = null;
         try
         {
-            w = new FileSystemWatcher(Root) { IncludeSubdirectories = true, InternalBufferSize = 64 * 1024, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName };
-            w.Created += (_, e) => Note(e.FullPath);
-            w.Deleted += (_, e) => Note(e.FullPath);
-            w.Renamed += (_, e) => { Note(e.OldFullPath); Note(e.FullPath); };
-            w.Error += (_, e) =>
-            {
-                Missed();
-                if (e.GetException() is InternalBufferOverflowException) return;   // more at once than Windows can tell: it goes on watching
-                Unwatch();
-            };
-            w.EnableRaisingEvents = true;
+            w = new QuietWatcher(Root, true, NotifyFilters.FileName | NotifyFilters.DirectoryName, _pause, Note, Missed, () => { Missed(); Unwatch(); });
             lock (_gate)
             {
                 if (!_closed) { _watcher = w; Watched = true; w = null; }
             }
         }
-        catch { Watched = false; }
-        try { w?.Dispose(); } catch { }
+        catch { Watched = false; }   // not every kind of drive can tell
+        w?.Dispose();
     }
 
     private void Unwatch()
     {
-        FileSystemWatcher w;
+        QuietWatcher w;
         lock (_gate) { (w, _watcher) = (_watcher, null); Watched = false; }
-        if (w != null) Task.Run(() => { try { w.Dispose(); } catch { } });
+        w?.Dispose();
     }
 
-    private void Note(string path)
+    /// <summary>Takes in what changed, on the watcher's own thread: a drive that hangs holds up nothing else. While the drive is gone through, it is kept for later.</summary>
+    private void Note(IReadOnlyCollection<string> paths)
     {
-        if (_closed || FileNoise.Inside(Root, path) || FileNoise.LeftAlone(path, _leaveAlone)) return;
+        var kept = new List<string>();
+        foreach (string p in paths) if (!FileNoise.Inside(Root, p) && !FileNoise.LeftAlone(p, _leaveAlone)) kept.Add(p);
+        if (kept.Count == 0 || _closed) return;
         lock (_gate)
         {
-            if (_changed.Count >= MostWaiting) { _missed = true; return; }
-            _changed.Add(path);
+            if (_building)
+            {
+                if (_changed.Count + kept.Count > MostWaiting) _missed = true; else _changed.UnionWith(kept);
+                return;
+            }
         }
-        Apply();
+        Take(kept);
     }
 
-    /// <summary>Takes in what changed, a moment later and all at once. One at a time, and not while the drive is gone through.</summary>
-    private void Apply()
-    {
-        lock (_gate)
-        {
-            if (_closed || _applying || _building || _changed.Count == 0) return;
-            _applying = true;
-        }
-        _ = Later();
-    }
-
-    private async Task Later()
+    private void Take(IEnumerable<string> paths)
     {
         try
         {
-            await Task.Delay(_settle).ConfigureAwait(false);
-            string[] paths;
-            lock (_gate)
-            {
-                if (_building) return;   // Build asks again when it is done
-                paths = _changed.ToArray();
-                _changed.Clear();
-            }
-            // A thread of its own: a drive that hangs holds up nothing else.
-            await Task.Factory.StartNew(() => { foreach (string p in paths.OrderBy(p => p.Length)) if (!_closed) Check(p); }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
+            foreach (string p in paths.OrderBy(p => p.Length)) { if (_closed) return; Check(p); }
             if (_store.Gone > MostGone) Missed();
         }
         catch { Missed(); }
-        finally
+    }
+
+    /// <summary>The end of going through the drive: what changed meanwhile, until nothing is left. Only then does the watcher take changes in itself.</summary>
+    private void CatchUp()
+    {
+        while (true)
         {
-            lock (_gate) _applying = false;
-            Apply();
+            string[] waiting;
+            lock (_gate)
+            {
+                if (_changed.Count == 0 || _closed) { _building = false; _built = DateTime.UtcNow; return; }
+                waiting = _changed.ToArray();
+                _changed.Clear();
+            }
+            Take(waiting);
         }
     }
 

@@ -1,7 +1,7 @@
 namespace PearUI.Core;
 
 /// <summary>The checks PearUI repeats while idle, which Efficiency mode spaces out.</summary>
-public enum Poll { MenuBarStatus, WindowTracker, DockEdge, HotCorners }
+public enum Poll { MenuBarStatus, WindowTracker, DockEdge, HotCorners, FullScreen }
 
 /// <summary>
 /// What Efficiency mode changes, kept free of WPF (and linked into the tests). Modes: "Off", "Auto" (follows Windows'
@@ -19,7 +19,8 @@ public static class EfficiencyPolicy
     public static TimeSpan Normal(Poll poll) => poll switch
     {
         Poll.MenuBarStatus => TimeSpan.FromSeconds(3),
-        Poll.WindowTracker => TimeSpan.FromSeconds(1.5),
+        Poll.WindowTracker => TimeSpan.FromSeconds(5),        // a safety net: window events arrive at once
+        Poll.FullScreen => TimeSpan.FromSeconds(1),           // the same: it looks more often by itself while something happens
         Poll.DockEdge => TimeSpan.FromMilliseconds(100),
         _ => TimeSpan.FromMilliseconds(60),
     };
@@ -27,7 +28,8 @@ public static class EfficiencyPolicy
     private static TimeSpan Efficient(Poll poll) => poll switch
     {
         Poll.MenuBarStatus => TimeSpan.FromSeconds(15),   // battery, network, volume, microphone and camera
-        Poll.WindowTracker => TimeSpan.FromSeconds(5),    // a safety net: window events still arrive at once
+        Poll.WindowTracker => TimeSpan.FromSeconds(10),
+        Poll.FullScreen => TimeSpan.FromSeconds(2),
         Poll.DockEdge => TimeSpan.FromMilliseconds(250),  // auto-hide Dock still answers the pointer within a quarter second
         _ => TimeSpan.FromMilliseconds(150),              // hot corners wait 180 ms anyway
     };

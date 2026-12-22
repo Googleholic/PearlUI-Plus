@@ -142,6 +142,10 @@ internal sealed class ServerWidget : WidgetContent
         if (Uri.TryCreate(page, UriKind.Absolute, out var u) && u.Scheme is "https" or "http") Launch.Open(u.AbsoluteUri);
     }
 
+    /// <summary>The user's own commands. Choosing one only opens its card, which asks first.</summary>
+    public override List<PearUI.Shell.GlassMenu.Entry> MenuEntries() =>
+        ServerRunner.Ready.Select(c => new PearUI.Shell.GlassMenu.Entry(c.Name.Trim() + "…", Action: () => ServerCommandCard.Ask(c))).ToList();
+
     public override void Dispose() => _closed = true;
 
     private static Brush Frozen(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }

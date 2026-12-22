@@ -56,6 +56,19 @@ internal sealed partial class FinderWindow
             menu.Items.Insert(at, new Separator());
         }
         if (sel.Count == 0 && _undo.Count > 0) menu.Items.Insert(0, Choice("Undo Rename", Undo, "Ctrl+Z"));
+        // A folder, a drive's card, or the folder on show.
+        if (sel.Count == 0 && !IsVirtual || sel.Count == 1 && sel[0].IsDir)
+        {
+            string of = sel.Count == 1 ? sel[0].Path : _path;
+            menu.Items.Insert(At("Show in File Explorer"), Choice("Show What Takes Up Space", () => DriveUse.Show(of)));
+            if (Same(of, DownloadsFolder.Path)) menu.Items.Insert(At("Show What Takes Up Space") + 1, Choice("Tidy Downloads…", TidyWindow.Open));
+        }
+
+        if (sel.Count == 0 && GitChoices().ToList() is { Count: > 0 } git)
+        {
+            int at = At("Show in File Explorer") + 1;
+            foreach (var item in git) menu.Items.Insert(at++, item);
+        }
 
         // Where a session starts must be a real folder: the one selected, or the one on show.
         if (AskClaude.Offered && !IsVirtual)

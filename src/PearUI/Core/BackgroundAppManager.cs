@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Text.RegularExpressions;
 using PearUI.Native;
 
 namespace PearUI.Core;
@@ -19,11 +18,13 @@ public static class BackgroundAppManager
     /// <summary>Windows' own tray helpers that live in the Windows folder but that the user would expect in the list.</summary>
     private static readonly HashSet<string> SystemAllow = new(StringComparer.OrdinalIgnoreCase) { "SecurityHealthSystray.exe" };
 
-    private static readonly HashSet<string> NeverList = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> NeverList = new(StringComparer.OrdinalIgnoreCase)
     {
         "explorer.exe", "dotnet.exe", "PearUI.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe",
         "OpenConsole.exe", "git.exe", "bash.exe", "node.exe", "python.exe", "pythonw.exe", "claude.exe",
     };
+
+    private static readonly string[] HelperNames = { "crash", "helper", "broker", "webview", "setup", "install" };
 
     /// <summary>
     /// First, installed apps (the Start menu list) that are running with no window, which can be opened again. Then every
@@ -97,7 +98,6 @@ public static class BackgroundAppManager
     private static List<BackgroundApp> FindOther(List<BackgroundApp> listed, IReadOnlyList<RunningApp> running)
     {
         var found = new Dictionary<string, BackgroundApp>(StringComparer.OrdinalIgnoreCase);
-        uint session = (uint)Process.GetCurrentProcess().SessionId;
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
         string own = Environment.ProcessPath;
 
@@ -115,14 +115,14 @@ public static class BackgroundAppManager
         {
             try
             {
-                if (p.Session != session || pid == Environment.ProcessId) continue;
+                if (!p.Mine || pid == Environment.ProcessId) continue;
                 string path = p.Path;
                 if (found.ContainsKey(path)) continue;
                 string file = Path.GetFileName(path);
 
                 if (path.StartsWith(windows, StringComparison.OrdinalIgnoreCase) && !SystemAllow.Contains(file)) continue;   // Windows itself
-                if (path.Equals(own, StringComparison.OrdinalIgnoreCase) || NeverList.Contains(file)) continue;
-                if (Regex.IsMatch(file, @"crash|helper|broker|webview|setup|install", RegexOptions.IgnoreCase)) continue;
+                if (path.Equals(own, StringComparison.OrdinalIgnoreCase)) continue;
+                if (HelperNames.Any(n => file.Contains(n, StringComparison.OrdinalIgnoreCase))) continue;
                 if (path.Contains(@"\Git\usr\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\Git\mingw", StringComparison.OrdinalIgnoreCase)) continue; // Git's command-line tools
                 if (windowedExes.Contains(path) || listedExes.Contains(path)) continue;
 

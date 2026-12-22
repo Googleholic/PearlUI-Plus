@@ -31,6 +31,8 @@ public sealed class ClipboardPopup : BarPopup
     private ClipKind? _filter; // null = All
     private bool _closed;
     private int _hot = -1;
+    private readonly PasteOrder<ClipEntry> _chosen = new();   // with Ctrl+click or Ctrl+Space
+    private readonly StackPanel _chosenRows = new() { Visibility = Visibility.Collapsed };
 
     public ClipboardPopup(IntPtr target) : base(380)
     {
@@ -64,6 +66,12 @@ public sealed class ClipboardPopup : BarPopup
         sep.SetResourceReference(Border.BackgroundProperty, "Brush.Separator");
 
         var footer = new StackPanel { Margin = new Thickness(0, 0, 0, 5) };
+        if (SettingsStore.Current.PasteInOrder)
+        {
+            _chosenRows.Children.Add(MakeRow("Paste in Order", "Enter", PasteChosen, isAction: true));
+            _chosenRows.Children.Add(MakeRow("Paste as One", null, PasteJoined, isAction: true));
+            footer.Children.Add(_chosenRows);
+        }
         footer.Children.Add(MakeRow("Clear History (keeps pinned)", null, () => { ClipboardHistory.Instance.Clear(); Rebuild(); }, isAction: true));
 
         var root = new StackPanel();
@@ -216,7 +224,7 @@ public sealed class ClipboardPopup : BarPopup
                 line.SetResourceReference(Border.BackgroundProperty, "Brush.Separator");
                 _list.Children.Add(line);
             }
-            var row = MakeClipRow(entry, i < 9 ? $"Ctrl+{i + 1}" : null);
+            var row = MakeClipRow(entry, _chosen.PlaceOf(entry) is > 0 and var place ? Loc.F("No. {0}", place) : i < 9 ? $"Ctrl+{i + 1}" : null);
             _rows.Add((row, entry));
             _list.Children.Add(row);
         }
@@ -268,6 +276,7 @@ public sealed class ClipboardPopup : BarPopup
         grid.Children.Add(g);
         grid.Children.Add(buttons);
 
+        void Click() { if (Choosing) Choose(entry); else Paste(entry); }
         var row = new ClipRow(() => Paste(entry))
         {
             Child = grid, CornerRadius = new CornerRadius(5), Margin = new Thickness(5, 0, 5, 0),
@@ -281,8 +290,34 @@ public sealed class ClipboardPopup : BarPopup
         });
         row.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Brush.Text");
         row.MouseEnter += (_, _) => { int i = _rows.FindIndex(x => x.Row == row); if (i >= 0) SetHot(i); };
-        row.MouseLeftButtonUp += (_, _) => Paste(entry);
+        row.MouseLeftButtonUp += (_, _) => Click();
         return row;
+    }
+
+    // ---------- several at once ----------
+    private static bool Choosing => SettingsStore.Current.PasteInOrder && (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+
+    private void Choose(ClipEntry entry)
+    {
+        _chosen.Toggle(entry);
+        int hot = _hot;
+        Rebuild();
+        SetHot(Math.Min(hot, _rows.Count - 1));
+        _chosenRows.Visibility = _chosen.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Fit();
+    }
+
+    /// <summary>One after the other, with each Ctrl+V.</summary>
+    private void PasteChosen()
+    {
+        CloseMenu();
+        PasteQueue.Start(_chosen, _target);
+    }
+
+    private void PasteJoined()
+    {
+        string text = PasteOrder<ClipEntry>.Join(_chosen.Items.Where(e => !e.IsImage).Select(e => e.Text));
+        if (text.Length > 0) Paste(new ClipEntry { Text = text });
     }
 
     /// <summary>A thumbnail (decoded off the UI thread, small) and "Image 1920x1080".</summary>
@@ -414,6 +449,8 @@ public sealed class ClipboardPopup : BarPopup
         }
         switch (e.Key)
         {
+            case Key.Space when Choosing && _hot >= 0 && _hot < _rows.Count: Choose(_rows[_hot].Entry); break;
+            case Key.Enter when _chosen.Count > 0: PasteChosen(); break;
             case Key.Down when _rows.Count > 0: if (_hot + 1 >= _rows.Count) AddRows(Batch); SetHot(Math.Min(_hot + 1, _rows.Count - 1)); break;
             case Key.Up when _rows.Count > 0: SetHot(Math.Max(_hot - 1, 0)); break;
             case Key.Enter when _hot >= 0 && _hot < _rows.Count: Paste(_rows[_hot].Entry); break;

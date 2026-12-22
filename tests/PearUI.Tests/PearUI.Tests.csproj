@@ -11,6 +11,7 @@
     <IsPackable>false</IsPackable>
     <NoWarn>$(NoWarn);CA1416</NoWarn> <!-- FolderDefault uses the registry: these tests only run on Windows -->
     <IsTestProject>true</IsTestProject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- QuietWatcher, tried on a folder of its own -->
     <DefineConstants>$(DefineConstants);PEARUI_TESTS</DefineConstants> <!-- the linked Updater may ask a server on this PC -->
   </PropertyGroup>
 
@@ -85,6 +86,18 @@
     <Compile Include="..\..\src\PearUI\Tiling\TileLayout.cs" Link="Linked\Tiling\TileLayout.cs" />
     <Compile Include="..\..\src\PearUI\Tiling\ITileHost.cs" Link="Linked\Tiling\ITileHost.cs" />
     <Compile Include="..\..\src\PearUI\Tiling\TileManager.cs" Link="Linked\Tiling\TileManager.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileManager.Looking.cs" Link="Linked\Tiling\TileManager.Looking.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileManager.Placing.cs" Link="Linked\Tiling\TileManager.Placing.cs" />
+    <Compile Include="..\..\src\PearUI\Tiling\TileManager.Displays.cs" Link="Linked\Tiling\TileManager.Displays.cs" />
+    <Compile Include="..\..\src\PearUI\Automation\Rules.cs" Link="Linked\Automation\Rules.cs" />
+    <Compile Include="..\..\src\PearUI\Automation\Away\AwayLogic.cs" Link="Linked\Automation\Away\AwayLogic.cs" />
+    <Compile Include="..\..\src\PearUI\Layouts\LayoutLogic.cs" Link="Linked\Layouts\LayoutLogic.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\Look\LookDoc.cs" Link="Linked\Look\LookDoc.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\Look\Markdown.cs" Link="Linked\Look\Markdown.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\Look\OfficeText.cs" Link="Linked\Look\OfficeText.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\Look\ZipList.cs" Link="Linked\Look\ZipList.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\Look\CubeLut.cs" Link="Linked\Look\CubeLut.cs" />
+    <Compile Include="..\..\src\PearUI\ShareRegion\ShareGeometry.cs" Link="Linked\ShareGeometry.cs" />
     <Compile Include="..\..\src\PearUI\Tiling\TileOrigins.cs" Link="Linked\Tiling\TileOrigins.cs" />
     <Compile Include="..\..\src\PearUI\Tiling\TileSpots.cs" Link="Linked\Tiling\TileSpots.cs" />
     <Compile Include="..\..\src\PearUI\Actions\FreeName.cs" Link="Linked\FreeName.cs" />
@@ -101,10 +114,17 @@
     <Compile Include="..\..\src\PearUI\Finder\RenamePlan.cs" Link="Linked\RenamePlan.cs" />
     <Compile Include="..\..\src\PearUI\Finder\RenameJournal.cs" Link="Linked\RenameJournal.cs" />
     <Compile Include="..\..\src\PearUI\Finder\CloudFiles.cs" Link="Linked\CloudFiles.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\FolderSizes.cs" Link="Linked\FolderSizes.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\FinderGit.cs" Link="Linked\FinderGit.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\DownloadsTidy.cs" Link="Linked\DownloadsTidy.cs" />
     <Compile Include="..\..\src\PearUI\Screenshots\ShotModel.cs" Link="Linked\ShotModel.cs" />
+    <Compile Include="..\..\src\PearUI\Screenshots\ShotArea.cs" Link="Linked\ShotArea.cs" />
     <Compile Include="..\..\src\PearUI\Shell\ReelViewDetails.cs" Link="Linked\ReelViewDetails.cs" />
     <Compile Include="..\..\src\PearUI\Shell\ReelViewArgs.cs" Link="Linked\ReelViewArgs.cs" />
     <Compile Include="..\..\src\PearUI\Shell\ReelViewSafeArea.cs" Link="Linked\ReelViewSafeArea.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\ReelClip.cs" Link="Linked\ReelClip.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\ReelArgs.cs" Link="Linked\ReelArgs.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\ReelTrim.cs" Link="Linked\ReelTrim.cs" />
     <Compile Include="..\..\src\PearUI\Finder\WebMark.cs" Link="Linked\WebMark.cs" />
     <Compile Include="..\..\src\PearUI\ActivityMonitor\QuitRules.cs" Link="Linked\QuitRules.cs" />
     <Compile Include="..\..\src\PearUI\ActivityMonitor\Readings.cs" Link="Linked\Readings.cs" />
@@ -147,11 +167,35 @@
     <Compile Include="..\..\src\PearUI\Core\LocKo.cs" Link="Linked\Loc\LocKo.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocNl.cs" Link="Linked\Loc\LocNl.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocPl.cs" Link="Linked\Loc\LocPl.cs" />
+    <Compile Include="..\..\src\PearUI\Core\DebloatCommand.cs" Link="Linked\DebloatCommand.cs" />
+    <EmbeddedResource Include="..\..\src\PearUI\Core\debloat.json" LogicalName="debloat.json" />
+    <Compile Include="..\..\src\PearUI\Core\SettingsBackup.cs" Link="Linked\SettingsBackup.cs" />
+    <Compile Include="..\..\src\PearUI\Native\QuietWatcher.cs" Link="Linked\QuietWatcher.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocPtBr.cs" Link="Linked\Loc\LocPtBr.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocRu.cs" Link="Linked\Loc\LocRu.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocTr.cs" Link="Linked\Loc\LocTr.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocVi.cs" Link="Linked\Loc\LocVi.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocZh.cs" Link="Linked\Loc\LocZh.cs" />
+  </ItemGroup>
+
+  <!-- Menu bar, Dock and widgets. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\PearUI\MenuBar\ClockPace.cs" Link="Linked\ClockPace.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\BannerPlacement.cs" Link="Linked\BannerPlacement.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\ClaudeUsage\SessionBurst.cs" Link="Linked\SessionBurst.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\PasteOrder.cs" Link="Linked\PasteOrder.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\JsonValue.cs" Link="Linked\JsonValue.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\NotificationRules.cs" Link="Linked\NotificationRules.cs" />
+    <Compile Include="..\..\src\PearUI\Widgets\ServerCommand.cs" Link="Linked\ServerCommand.cs" />
+  </ItemGroup>
+
+  <!-- Search: answers, bookmarks, snippets, the Claude app. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\PearUI\Actions\Answers.cs" Link="Linked\Answers.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\SnippetText.cs" Link="Linked\SnippetText.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\ClaudeApp.cs" Link="Linked\ClaudeApp.cs" />
+    <Compile Include="..\..\src\PearUI\Launcher\BookmarkFile.cs" Link="Linked\BookmarkFile.cs" />
+    <Compile Include="..\..\src\PearUI\Launcher\PlaceChoice.cs" Link="Linked\PlaceChoice.cs" />
   </ItemGroup>
 
 </Project>

@@ -19,18 +19,64 @@ namespace PearUI.Screenshots;
 internal sealed class ShotCapture : Window
 {
     private static readonly List<ShotCapture> Open = new();
+    private static readonly ShotAreas Areas = new();
 
     /// <summary>A screenshot the way Settings → General says: PearUI's own, or Windows' Snipping Tool.</summary>
     public static void Start()
     {
         if (!SettingsStore.Current.ScreenshotTool) { Win32.PressKeys(Win32.VK_LWIN, 0x10 /*Shift*/, (byte)'S'); return; }
+        Begin();
+    }
+
+    /// <summary>The same after three seconds, so that a menu can be open in the picture. Again while it counts: stops it.</summary>
+    public static void StartLater()
+    {
+        if (ShotCountdown.Stop()) return;
+        Cancel();
+        ShotCountdown.Start(() => { DwmFlush(); Begin(); });   // it is off the screen first
+    }
+
+    /// <summary>The area that was taken last on the monitor with the pointer, straight away; without one, an ordinary screenshot.</summary>
+    public static void RepeatLast()
+    {
+        ShotCountdown.Stop();
+        Cancel();
+        if (LastArea(Forms.Screen.FromPoint(Forms.Cursor.Position)) is not var (screen, part)) { Begin(); return; }
+        try
+        {
+            ClearTheWay();
+            using var shot = TextGrab.Photograph(new System.Drawing.Rectangle(screen.Bounds.X + (int)part.X, screen.Bounds.Y + (int)part.Y, (int)part.W, (int)part.H));
+            ShotPin.Look();
+            Deliver(ShotStore.FromGdi(shot), screen);
+        }
+        catch (Exception ex) { ErrorLog.Note(ex); ShotPin.Look(); ShortcutToast.Show(Loc.T("Screenshot"), ex.Message); }
+    }
+
+    private static (Forms.Screen Screen, Area Part)? LastArea(Forms.Screen first)
+    {
+        var screens = Forms.Screen.AllScreens.OrderByDescending(s => s.DeviceName == first.DeviceName).ToList();
+        return Areas.Pick(screens.Select(s => (s.DeviceName, (double)s.Bounds.Width, (double)s.Bounds.Height)).ToList()) is { } last
+            ? (screens.First(s => s.DeviceName == last.Monitor), last.Part) : null;
+    }
+
+    /// <summary>The last one's preview and the pinned pictures are not part of the next one.</summary>
+    private static void ClearTheWay()
+    {
+        bool any = ShotPreview.CloseAll();
+        if (ShotPin.HideForShot() | any) DwmFlush();
+    }
+
+    private static void Begin()
+    {
+        ShotCountdown.Stop();
         if (Open.Count > 0) { Cancel(); return; }
         try
         {
-            if (ShotPreview.CloseAll()) DwmFlush();   // the last one's preview is not part of this picture
+            ClearTheWay();
             // Every screen is photographed, and the windows noted, before the first window of this covers them.
             var windows = WindowsOnScreen();
             var shots = Forms.Screen.AllScreens.Select(s => (Screen: s, Shot: TextGrab.Photograph(s.Bounds))).ToList();
+            ShotPin.Look();
             foreach (var (screen, shot) in shots) Open.Add(new ShotCapture(screen, shot, windows));
             foreach (var w in Open) w.Show();
             var here = Open.FirstOrDefault(w => w._screen.Bounds.Contains(Forms.Cursor.Position)) ?? Open[0];
@@ -38,7 +84,7 @@ internal sealed class ShotCapture : Window
             Win32.ActivateWindow(here.Handle);
             here.Point(Mouse.GetPosition(here));
         }
-        catch (Exception ex) { ErrorLog.Note(ex); Cancel(); ShortcutToast.Show(Loc.T("Screenshot"), ex.Message); }
+        catch (Exception ex) { ErrorLog.Note(ex); Cancel(); ShotPin.Look(); ShortcutToast.Show(Loc.T("Screenshot"), ex.Message); }
     }
 
     private static void Cancel()
@@ -71,7 +117,8 @@ internal sealed class ShotCapture : Window
     private readonly List<Area> _windows;
     private readonly RectangleGeometry _all = new(), _hole = new();
     private readonly Border _box = new() { BorderThickness = new Thickness(1.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
-    private readonly Border _size, _hint;
+    private readonly Border _size;
+    private readonly StackPanel _bar = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 70, 0, 0) };
     private readonly TextBlock _sizeText = new() { Foreground = Brushes.White, FontSize = 12 };
     private Point? _from;
     private bool _dragging;
@@ -101,9 +148,23 @@ internal sealed class ShotCapture : Window
             Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x20, 0x20, 0x24)), CornerRadius = new CornerRadius(radius), Padding = padding,
             VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Child = child,
         };
-        _hint = Pill(new TextBlock { Text = Loc.T("Drag a box, or click a window  ·  Enter for the whole screen  ·  Esc to cancel"), Foreground = Brushes.White, FontSize = 14 }, 17, new Thickness(18, 8, 18, 9));
-        _hint.HorizontalAlignment = HorizontalAlignment.Center;
-        _hint.Margin = new Thickness(0, 70, 0, 0);
+        var hint = Pill(new TextBlock { Text = Loc.T("Drag a box, or click a window  ·  Enter for the whole screen  ·  Esc to cancel"), Foreground = Brushes.White, FontSize = 14 }, 17, new Thickness(18, 8, 18, 9));
+        var more = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+        void Choice(string text, Key key, Action click)
+        {
+            var b = Pill(new TextBlock { Text = Loc.T(text) + " (" + key + ")", Foreground = Brushes.White, FontSize = 13 }, 15, new Thickness(14, 6, 14, 7));
+            b.IsHitTestVisible = true;
+            b.Cursor = Cursors.Hand;
+            b.Margin = new Thickness(4, 0, 4, 0);
+            System.Windows.Automation.AutomationProperties.SetName(b, Loc.T(text));
+            b.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            b.MouseLeftButtonUp += (_, e) => { if (_from != null) return; e.Handled = true; click(); };
+            more.Children.Add(b);
+        }
+        if (LastArea(screen) != null) Choice("Last area", Key.R, TakeLast);
+        Choice("3-second delay", Key.D, StartLater);
+        _bar.Children.Add(hint);
+        _bar.Children.Add(more);
         _size = Pill(_sizeText, 7, new Thickness(8, 3, 8, 4));
         _size.HorizontalAlignment = HorizontalAlignment.Left;
         _size.Visibility = Visibility.Collapsed;
@@ -113,7 +174,7 @@ internal sealed class ShotCapture : Window
         root.Children.Add(new System.Windows.Shapes.Path { Fill = new SolidColorBrush(Color.FromArgb(0x59, 0, 0, 0)), Data = new CombinedGeometry(GeometryCombineMode.Exclude, _all, _hole) });
         root.Children.Add(_box);
         root.Children.Add(_size);
-        root.Children.Add(_hint);
+        root.Children.Add(_bar);
         Content = root;
 
         SizeChanged += (_, _) => _all.Rect = new Rect(0, 0, ActualWidth, ActualHeight);
@@ -128,19 +189,29 @@ internal sealed class ShotCapture : Window
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { e.Handled = true; Cancel(); }
+            else if (e.Key == Key.R && _from == null) { e.Handled = true; UnderPointer.TakeLast(); }
+            else if (e.Key == Key.D && _from == null) { e.Handled = true; StartLater(); }
             else if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                var here = Open.FirstOrDefault(w => w._screen.Bounds.Contains(Forms.Cursor.Position)) ?? this;
+                var here = UnderPointer;
                 here.Take(new Area(0, 0, here._shot.Width, here._shot.Height));
             }
         };
         MouseRightButtonUp += (_, _) => Cancel();
-        MouseLeftButtonDown += (_, e) => { _from = e.GetPosition(this); _dragging = false; _hint.Visibility = Visibility.Collapsed; CaptureMouse(); };
+        MouseLeftButtonDown += (_, e) => { _from = e.GetPosition(this); _dragging = false; _bar.Visibility = Visibility.Collapsed; CaptureMouse(); };
         MouseMove += (_, e) => Move(e.GetPosition(this));
         MouseLeave += (_, _) => { if (_from == null) Show(null, false); };
         MouseLeftButtonUp += (_, e) => Finish(e.GetPosition(this));
         Closed += (_, _) => _shot.Dispose();
+    }
+
+    private ShotCapture UnderPointer => Open.FirstOrDefault(w => w._screen.Bounds.Contains(Forms.Cursor.Position)) ?? this;
+
+    /// <summary>The last area, out of the pictures that were taken when this opened.</summary>
+    private void TakeLast()
+    {
+        if (LastArea(_screen) is var (screen, part) && Open.FirstOrDefault(w => w._screen.DeviceName == screen.DeviceName) is { } there) there.Take(part);
     }
 
     private void Cover()
@@ -201,14 +272,20 @@ internal sealed class ShotCapture : Window
         Take(part);
     }
 
-    private async void Take(Area part)
+    private void Take(Area part)
     {
         BitmapSource picture;
-        var screen = _screen;
-        double scale = Win32.GetScaleForScreen(screen);
         using (var piece = _shot.Clone(new System.Drawing.Rectangle((int)part.X, (int)part.Y, (int)part.W, (int)part.H), System.Drawing.Imaging.PixelFormat.Format32bppRgb))
             picture = ShotStore.FromGdi(piece);
+        Areas.Remember(_screen.DeviceName, part, _shot.Width, _shot.Height);
         Cancel();
+        Deliver(picture, _screen);
+    }
+
+    /// <summary>Saves and copies it, and shows the preview.</summary>
+    private static async void Deliver(BitmapSource picture, Forms.Screen screen)
+    {
+        double scale = Win32.GetScaleForScreen(screen);
         var png = ShotStore.PngAsync(picture);   // once, for the file and the clipboard
         var saving = ShotStore.SaveAsync(picture, null, png);
         ShotPreview.Show(picture, saving, screen, scale);

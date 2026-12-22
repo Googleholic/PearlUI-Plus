@@ -134,6 +134,7 @@ internal static class NotificationCards
         var card = new Border { CornerRadius = new CornerRadius(modern ? 16 : 12), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 2, 0, 2), Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = grid };
         card.MouseEnter += (_, _) => { card.SetResourceReference(Border.BackgroundProperty, "Brush.Hover"); x.Visibility = Visibility.Visible; if (!modern) time.Visibility = Visibility.Collapsed; };
         card.MouseLeave += (_, _) => { card.Background = Brushes.Transparent; x.Visibility = Visibility.Collapsed; if (!modern) time.Visibility = Visibility.Visible; };
+        card.MouseRightButtonUp += (_, e) => { e.Handled = true; NotificationDigest.ShowMenu(n); };
         // ---- press, drag right to dismiss, release: a short press is a click ----
         var slide = new TranslateTransform();
         if (swipe == null) card.RenderTransform = slide;
@@ -194,6 +195,7 @@ internal static class NotificationBanners
         public bool Hovered;
         public DateTime Until = DateTime.UtcNow.AddSeconds(7);
         public double BaseLeft;   // where it rests (DIPs)
+        public string Place;   // a later one with the same name takes over from it
 
         private ImageBrush _blur;
 
@@ -299,7 +301,29 @@ internal static class NotificationBanners
     {
         foreach (var b in Open.ToList())
             if (!b.Hovered && DateTime.UtcNow > b.Until) Remove(b, false);
-        if (Open.Count == 0) Tick.Stop();
+        if (Open.Count == 0) { Tick.Stop(); return; }
+        // A popup of the bar opened, grew or went: the banners make room for it, or come back.
+        if (!Open.Any(b => b.Hovered) && !Popups().SequenceEqual(_madeRoomFor)) Layout(null);
+    }
+
+    private static List<BannerPlacement.Box> _madeRoomFor = new();
+
+    /// <summary>The menus and popups of PearUI that are open now.</summary>
+    private static List<BannerPlacement.Box> Popups()
+    {
+        var found = new List<BannerPlacement.Box>();
+        foreach (var p in OverlayWindow.LivePopups)
+            if (p is not Banner && p.IsVisible && Win32.GetWindowRect(p.Handle, out var r)) found.Add(new(r.Left, r.Top, r.Right, r.Bottom));
+        return found;
+    }
+
+    /// <summary>Like <see cref="ShowOwn"/>, but the last one with the same name goes, so there is never more than one of a kind.</summary>
+    internal static void ShowInPlace(string place, string title, string body, Action clicked = null)
+    {
+        foreach (var old in Open.Where(b => b.Place == place).ToList()) Remove(old, false);
+        var before = Open.FirstOrDefault();
+        ShowOwn(title, body, clicked);
+        if (Open.FirstOrDefault() is { } shown && shown != before) shown.Place = place;
     }
 
     public static void Stop()
@@ -314,7 +338,7 @@ internal static class NotificationBanners
 
     private static void Show(NotificationItem n)
     {
-        if (SystemStatus.GetDoNotDisturb() || !SettingsStore.Current.CustomNotifications) return;   // Focus: nothing pops up (it is still in the list)
+        if (!SettingsStore.Current.CustomNotifications || !NotificationDigest.Take(n, SystemStatus.GetDoNotDisturb())) return;   // Focus or a rule: nothing pops up (it is still in the list)
         if (GameDetector.IsGameInFront()) return;   // never over a game; it stays in the list
         var now = DateTime.UtcNow;
         foreach (var key in Recent.Where(p => (now - p.Value).TotalSeconds > 3).Select(p => p.Key).ToList()) Recent.Remove(key);
@@ -336,10 +360,13 @@ internal static class NotificationBanners
         Layout(newest: b);
     }
 
+    internal static event Action<string, string> OwnShown;   // title and body, on the UI thread, also when no banner is shown
+
     /// <summary>A banner of PearUI's own (a timer that is over). It shows whatever the notification settings are: the user asked for it.</summary>
     /// <param name="clicked">What a click does besides closing it.</param>
     internal static void ShowOwn(string title, string body, Action clicked = null)
     {
+        OwnShown?.Invoke(title, body);
         if (GameDetector.IsGameInFront()) return;
         var n = new NotificationItem { AppName = "PearUI", IconSource = Environment.ProcessPath, Title = title, Body = body ?? "", Arrived = DateTime.Now };
         var b = new Banner(n, (banner, click) =>
@@ -353,10 +380,9 @@ internal static class NotificationBanners
         b.Show();
         b.UpdateLayout();
         Layout(newest: b);
-        if (_started) { Tick.Start(); return; }   // otherwise nothing is watching the clock
-        var end = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        end.Tick += (_, _) => { end.Stop(); Remove(b, false); };
-        end.Start();
+        Tick.Tick -= OnTick;   // not there yet when other apps' notifications are off
+        Tick.Tick += OnTick;
+        Tick.Start();
     }
 
     /// <summary>Dragging a banner to the right: it follows the pointer and fades; let go past a short distance and it flies off, otherwise it springs back.</summary>
@@ -403,23 +429,26 @@ internal static class NotificationBanners
         Layout(null);
     }
 
-    /// <summary>Stacks the banners under the menu bar at the right edge; the newest one slides in.</summary>
+    /// <summary>Stacks the banners under the menu bar at the right edge, beside or below a popup that is open there; the newest one slides in.</summary>
     private static void Layout(Banner newest)
     {
         var screen = Forms.Screen.PrimaryScreen;
         var wa = screen.WorkingArea;
         double s = Win32.GetScaleForScreen(screen);
         int gap = (int)(8 * s);
-        int y = wa.Top + gap;
         foreach (var b in Open)
-        {
             if (b.Content is FrameworkElement fe)
             {
                 fe.Measure(new Size(b.Width, double.PositiveInfinity));
                 b.Height = Math.Ceiling(fe.DesiredSize.Height);
             }
+        _madeRoomFor = Popups();
+        var (right, y) = Open.Count == 0 ? default : BannerPlacement.Place(new(wa.Left, wa.Top, wa.Right, wa.Bottom), Open.Max(b => (int)Math.Ceiling(b.Width * s)),
+            Open.Sum(b => (int)Math.Ceiling(b.Height * s)) + gap * (Open.Count - 1), (int)(12 * s), gap, _madeRoomFor);
+        foreach (var b in Open)
+        {
             int w = (int)Math.Ceiling(b.Width * s), h = (int)Math.Ceiling(b.Height * s);
-            int x = wa.Right - w - (int)(12 * s);
+            int x = right - w;
             b.PlacePx(x, y, w, h);
             b.BaseLeft = x / s;
             if (b == newest)

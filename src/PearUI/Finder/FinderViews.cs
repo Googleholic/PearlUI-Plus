@@ -114,6 +114,9 @@ internal sealed partial class FinderWindow
         DockPanel.SetDock(_tabBar, System.Windows.Controls.Dock.Top);
         DockPanel.SetDock(_previewPane, System.Windows.Controls.Dock.Right);
         body.Children.Add(_tabBar);
+        var tidy = BuildTidyStrip();
+        DockPanel.SetDock(tidy, System.Windows.Controls.Dock.Top);
+        body.Children.Add(tidy);
         body.Children.Add(_previewPane);
         body.Children.Add(files);
 
@@ -217,6 +220,7 @@ internal sealed partial class FinderWindow
             UpdatePreview();
         }
         PaintViewButtons();
+        ShowSizes();
     }
 
     private static ScrollViewer ScrollOf(DependencyObject d)

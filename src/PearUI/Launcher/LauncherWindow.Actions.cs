@@ -16,6 +16,7 @@ public partial class LauncherWindow
     private void LookInFront()
     {
         SearchActions.Warm();
+        SearchBookmarks.Wake();
         FrontSelection mine = null;
         mine = _front = FrontSelection.Look(() => Dispatcher.BeginInvoke(() =>
         {

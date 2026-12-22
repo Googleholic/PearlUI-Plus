@@ -36,6 +36,8 @@ internal static class SearchActions
         front ??= FrontSelection.None;
         var direct = new List<SearchResult>();
         Conversion(direct, query);
+        SearchAnswers.AddTo(direct, query);
+        SearchBookmarks.AddTo(direct, query);
         Emoji(direct, query);
         Timer(direct, query);
         Quit(direct, query);
@@ -253,7 +255,7 @@ internal static class SearchActions
 
             SearchResult Row(string subtitle, Action run, string fill = null, Question confirm = null, string icon = null) => new()
             {
-                Title = a.Name, Subtitle = subtitle, Category = Loc.T("My Action"), Glyph = icon == null ? UserActions.Glyph(a.Kind) : null, IconSource = icon, Score = score, Execute = run, Fill = fill, Confirm = confirm,
+                Title = a.Name, Subtitle = subtitle, Category = Loc.T(a.Kind == UserActionKind.Text ? "Snippet" : "My Action"), Glyph = icon == null ? UserActions.Glyph(a.Kind) : null, IconSource = icon, Score = score, Execute = run, Fill = fill, Confirm = confirm,
             };
             if (!a.Enabled)
             {
@@ -271,7 +273,7 @@ internal static class SearchActions
             else
             {
                 string words = typed ?? "", about = UserActions.Describe(a);
-                to.Add(Row(words.Length > 0 ? words : about, () => UserActions.Run(a, words), null,
+                to.Add(Row(words.Length > 0 ? words : about, () => UserActions.Run(a, words, front.Window), null,
                     ActionTemplate.AsksFirst(a) ? new(a.Name + "?", words.Length > 0 ? about + "\n" + words : about, Loc.T("Run")) : null,
                     a.Kind == UserActionKind.Open ? IconOf(a.Target) : null));
             }

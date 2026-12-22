@@ -186,6 +186,8 @@ internal sealed partial class FinderWindow
         if (c.FocusWhenLoaded || follow || focused && !c.List.IsKeyboardFocusWithin) { c.FocusWhenLoaded = false; if (IsActive) FocusList(c.List); }
         if (follow || had && c.List.SelectedItems.Count == 0 && at == _col) FollowSelection(c);
         UpdateCount();
+        ShowGit();
+        SuggestTidy();
     }
 
     private void Quietly(Action act)
@@ -327,7 +329,8 @@ internal sealed partial class FinderWindow
         "<Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/><ColumnDefinition Width='14'/></Grid.ColumnDefinitions>" +
         Slot(18, 16) +
         "<TextBlock Grid.Column='1' Text='{Binding Name}' Margin='5,0,6,0' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>" +
-        "<Image Grid.Column='2' Source='{Binding TagDots}' Height='10' Margin='0,0,5,0' VerticalAlignment='Center'/>" +
+        "<StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Center'><Image Source='{Binding TagDots}' Height='10' Margin='0,0,5,0'/>" +
+        "<Image Source='{Binding GitSign}' ToolTip='{Binding GitTip}' Visibility='{Binding GitVisibility}' Height='9' Margin='0,0,5,0'/></StackPanel>" +
         "<TextBlock Grid.Column='3' Text='&#xE76C;' FontFamily='{DynamicResource Font.Icons}' FontSize='9' Opacity='0.5' VerticalAlignment='Center' Visibility='{Binding ChevronVisibility}'/>" +
         "</Grid></DataTemplate>");
 

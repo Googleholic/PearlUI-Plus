@@ -228,7 +228,7 @@ internal static unsafe class LiquidLens
             var item = GraphicsCaptureItem.CreateFromVisual(_holder);
             _frames = Direct3D11CaptureFramePool.CreateFreeThreaded(_drawDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, new Windows.Graphics.SizeInt32 { Width = _width, Height = _height });
             _session = _frames.CreateCaptureSession(item);
-            _resting = true;
+            _pace = 0;
             Rest(false);
             _frames.FrameArrived += OnFrame;
             _session.StartCapture();
@@ -237,19 +237,24 @@ internal static unsafe class LiquidLens
         /// <summary>Glass that is always on screen: look less often while nothing behind it moves. A menu is open too briefly for that to matter.</summary>
         public bool StaysOpen;
         private bool _resting;
+        private long _pace;
         private int _streak;
         private long _lastChange;
+
+        // In units of 100 ns. Glass that stays open follows a video or scrolling text behind it at 30 pictures a second, which looks the same through frosted glass.
+        private const long EveryRefresh = 10_000, Steady = 330_000, Resting = 1_500_000;
 
         /// <summary>Windows takes a picture at every refresh of the screen, also of a still one; resting, that is a few times a second.</summary>
         private void Rest(bool rest)
         {
             if (!rest) _lastChange = Environment.TickCount64;
-            if (rest == _resting || _session == null) return;
-            _resting = rest;
+            long pace = rest ? Resting : StaysOpen ? Steady : EveryRefresh;
+            if (pace == _pace || _session == null) return;
+            (_pace, _resting) = (pace, rest);
             // Without this it is 60 pictures a second at most (Windows 11 24H2 and later can do more).
             var iid = new Guid("67C0EA62-1F85-5061-925A-239BE0AC09CB");   // IGraphicsCaptureSession5
             if (Marshal.QueryInterface(((IWinRTObject)_session).NativeObject.ThisPtr, in iid, out IntPtr s) < 0) return;
-            ((delegate* unmanaged[Stdcall]<IntPtr, long, int>)(*(void***)s)[7])(s, rest ? 1_000_000 : 10_000);   // put_MinUpdateInterval: 100 ms or 1 ms
+            ((delegate* unmanaged[Stdcall]<IntPtr, long, int>)(*(void***)s)[7])(s, pace);   // put_MinUpdateInterval
             Marshal.Release(s);
         }
 

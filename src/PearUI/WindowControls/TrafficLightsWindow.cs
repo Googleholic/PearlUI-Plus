@@ -69,9 +69,10 @@ public sealed class TrafficLightsWindow : OverlayWindow
         {
             WindowTracker.Instance.ForegroundChanged += Follow;
             WindowTracker.Instance.ForegroundMoved += OnMoved;
-            _handoff.Start();
             Follow();
         };
+        // Only while the dots are there, and less often once their window has had time to get its own.
+        IsVisibleChanged += (_, _) => { if (IsVisible) { _handoff.Interval = Soon; _shownAt = Environment.TickCount64; _handoff.Start(); } else _handoff.Stop(); };
         Closed += (_, _) =>
         {
             WindowTracker.Instance.ForegroundChanged -= Follow;
@@ -86,6 +87,7 @@ public sealed class TrafficLightsWindow : OverlayWindow
         _handoff.Tick += (_, _) =>
         {
             if (!IsVisible) return;
+            if (_handoff.Interval == Soon && Environment.TickCount64 - _shownAt > 4000) _handoff.Interval = TimeSpan.FromSeconds(1);
             // The target can close (or stop being the foreground) without a foreground-changed event: re-check, so
             // the dots never stay behind at the old window's place.
             if (WindowTracker.Instance.ForegroundWindow != _target || !Win32.IsWindow(_target)
@@ -123,7 +125,9 @@ public sealed class TrafficLightsWindow : OverlayWindow
     private int _buttonPx;
     // Title bars fade to their active color; sample again once that settles.
     private readonly System.Windows.Threading.DispatcherTimer _resample = new() { Interval = TimeSpan.FromMilliseconds(300) };
-    private readonly System.Windows.Threading.DispatcherTimer _handoff = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly System.Windows.Threading.DispatcherTimer _handoff = new() { Interval = Soon };
+    private static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(300);
+    private long _shownAt;
 
     private void HideOverlays()
     {
@@ -284,6 +288,7 @@ public sealed class TrafficLightsWindow : OverlayWindow
             _resample.Stop();
             _resample.Start();
         }
+        if (targetChanged && _handoff.IsEnabled) { _handoff.Interval = Soon; _shownAt = Environment.TickCount64; }
         _sampledFor = _target;
         int w = (int)Math.Ceiling(W * s);
         int x = _layout == Layout.Right ? r.Right - w - (int)(4 * s) : r.Left + 1;

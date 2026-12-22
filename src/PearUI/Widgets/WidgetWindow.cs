@@ -184,7 +184,9 @@ internal sealed class WidgetWindow : OverlayWindow
         e.Handled = true;
         string id = Placement.Id;
         string size = WidgetLayout.NormalizeSize(Placement.Size);
-        var menu = new GlassMenu(new[]
+        var own = Body.MenuEntries();
+        if (own.Count > 0) own.Add(null);
+        var menu = new GlassMenu(own.Concat(new[]
         {
             new GlassMenu.Entry("Small", Action: () => WidgetHost.Instance.Resize(id, "Small"), Checked: size == "Small"),
             new GlassMenu.Entry("Medium", Action: () => WidgetHost.Instance.Resize(id, "Medium"), Checked: size == "Medium"),
@@ -192,7 +194,7 @@ internal sealed class WidgetWindow : OverlayWindow
             new GlassMenu.Entry(WidgetHost.EditWidgetsText, Action: () => App.Instance.ShowSettings("Desktop")),
             null,
             new GlassMenu.Entry("Remove", Action: () => WidgetHost.Instance.Remove(id)),
-        });
+        }));
         Win32.GetCursorPos(out var p);
         menu.ShowAt(p.X, p.Y);
     }

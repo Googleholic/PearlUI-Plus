@@ -36,6 +36,10 @@ Desktop widgets (clock, calendar, battery and system stats) read what they show 
 
 PearlUI+ never records from your camera or microphone and does not read your contacts or location. It only checks whether a camera or microphone is in use (and by which app) to show the menu bar indicators and, if you turn it on, for Focus during calls, and it can switch them off for you when you ask. The calendar feature reads only the calendar links you add yourself.
 
+Features added later keep what they need on your PC. Window layouts save window titles as plain text in `settings.json`. Rules, notification rules, snippets, your own server commands and the address of a web value are stored as plain text in `settings.json` too, so do not put a secret in them. Settings backups stay on the PC for two weeks and hold your settings as they are, keys included; an export names apps and folders and holds passwords and keys only if you tick the box. Bookmarks in search are read from your browsers' bookmark files, read-only, and kept in memory. Tidy Downloads keeps undo records with file paths in the data folder. Sharing part of the screen neither saves nor sends the picture.
+
+Three features, all off until you set them up, send something: **Telegram alerts** send notifications from the apps you pick to your own bot through `https://api.telegram.org` when the PC is idle or locked (only the app's name unless you include the title and text, which Telegram's servers can then read; the bot token is encrypted by Windows for your account); **a value from a web address** makes a plain request to the address you give, hourly and on click, with no cookies; **server commands** run only the commands you wrote, over ssh, after you press Run.
+
 ## Network requests
 
 PearlUI+ contacts the internet only in these cases. It sends no account information, no device identifier and no list of your apps, windows or files.

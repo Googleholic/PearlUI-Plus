@@ -19,6 +19,8 @@ public sealed class HotCorners : IDisposable
     private string _current;           // corner the pointer is in
     private DateTime _enteredAt;
     private bool _fired;
+    private bool _any;                  // a corner has an action
+    private long _movedAt;
 
     private ScreenRect[] _screens;      // monitor bounds, read again only when the displays change
     private int _lastX = int.MinValue, _lastY = int.MinValue;
@@ -40,9 +42,18 @@ public sealed class HotCorners : IDisposable
         if (!_timer.Dispatcher.CheckAccess()) { _timer.Dispatcher.BeginInvoke(Use); return; }
         var s = SettingsStore.Current;
         bool any = !_disposed && new[] { s.HotCornerTopLeft, s.HotCornerTopRight, s.HotCornerBottomLeft, s.HotCornerBottomRight }.Any(a => !string.IsNullOrEmpty(a) && a != "None");
-        if (any == _timer.IsEnabled) return;
-        if (any) _timer.Start();
-        else { _timer.Stop(); _current = null; _fired = false; }
+        if (any == _any) return;
+        _any = any;
+        if (any) { PointerWatch.Start(Wake); Wake(); }
+        else { PointerWatch.Stop(Wake); _timer.Stop(); _current = null; _fired = false; }
+    }
+
+    /// <summary>The pointer moves: follow it closely until it lies still again.</summary>
+    private void Wake()
+    {
+        if (!_any || _timer.IsEnabled) return;
+        _movedAt = Environment.TickCount64;
+        _timer.Start();
     }
 
     private bool _disposed;
@@ -59,7 +70,12 @@ public sealed class HotCorners : IDisposable
         // Most ticks end here: the pointer has not moved, and no corner is waiting for its dwell or re-arm.
         bool moved = p.X != _lastX || p.Y != _lastY;
         _lastX = p.X; _lastY = p.Y;
-        if (!moved && _current == null) return;
+        if (moved) _movedAt = Environment.TickCount64;
+        else if (_current == null || _fired)   // nothing is waiting for the pointer to stay where it is
+        {
+            if (Environment.TickCount64 - _movedAt > 500) _timer.Stop();   // PointerWatch starts it again
+            return;
+        }
 
         _screens ??= ReadScreens();
         var (corner, screen) = HotCornerGeometry.CornerAt(p.X, p.Y, _screens, CornerPx);
@@ -102,6 +118,8 @@ public sealed class HotCorners : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _any = false;
+        PointerWatch.Stop(Wake);
         _timer.Stop();
         SettingsStore.Changed -= Use;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;

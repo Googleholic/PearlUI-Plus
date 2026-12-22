@@ -31,10 +31,23 @@ internal sealed class ClaudeSessionsService
 
     public IReadOnlyList<ClaudeSession> Sessions => _tracker.Sessions;
     public int Working => _tracker.Working;
-    public bool AnyNeedsYou => _tracker.AnyNeedsYou;
-    public bool NeedsYou(ClaudeSession session) => _tracker.NeedsYou(session.Pid);
+    public bool AnyNeedsYou => _tracker.AnyNeedsYou && _tracker.Sessions.Any(NeedsYou);
+    public bool NeedsYou(ClaudeSession session) => _tracker.NeedsYou(session.Pid) && !ClaudeMutes.Has(session);
 
-    private ClaudeSessionsService() => _look.Tick += (_, _) => { _look.Stop(); _ = LookAsync(); };
+    private readonly SessionBurst _burst = new();
+    private readonly DispatcherTimer _tell = new();   // only while something waits to be told
+
+    private ClaudeSessionsService()
+    {
+        _look.Tick += (_, _) => { _look.Stop(); _ = LookAsync(); };
+        _tell.Tick += (_, _) => { _tell.Stop(); Tell(); };
+    }
+
+    public void Mute(ClaudeSession session, bool muted)
+    {
+        ClaudeMutes.Set(session, muted);
+        Changed?.Invoke();
+    }
 
     public void Start()
     {
@@ -50,6 +63,8 @@ internal sealed class ClaudeSessionsService
         if (!_on) return;
         _on = false;
         _look.Stop();
+        _tell.Stop();
+        _burst.Forget();
         _files?.Dispose();
         _files = null;
         foreach (var p in _processes.Values) p.Dispose();
@@ -113,8 +128,9 @@ internal sealed class ClaudeSessionsService
             var news = _tracker.Look(found, DateTimeOffset.Now, out bool unsettled);
             again |= unsettled;
             FollowProcesses();
+            ClaudeMutes.Keep(_tracker.Sessions);
             Changed?.Invoke();
-            if (news.Count > 0) Tell(news);
+            if (news.Count > 0) { _burst.Add(news); Tell(); }
         }
         catch (Exception quiet) { ErrorLog.Note(quiet); }
         finally
@@ -158,15 +174,26 @@ internal sealed class ClaudeSessionsService
         }
     }
 
-    /// <summary>One banner however many there are. Not over a game or in Focus, as with other apps' banners: the bar still shows it.</summary>
-    private static void Tell(List<ClaudeSession> news)
+    /// <summary>One banner for a burst, in the place of the last one. Not over a game or in Focus, as with other apps' banners: the bar still shows it.</summary>
+    private void Tell()
     {
-        if (!SettingsStore.Current.ClaudeSessionBanners || SystemStatus.GetDoNotDisturb() || GameDetector.IsGameInFront()) return;
-        bool asks = news.Any(s => s.State == SessionState.Waiting);
-        string title = Loc.T(asks ? "Claude needs you" : "Claude has finished");
-        string body = news.Count > 1 ? string.Join(", ", news.Select(s => s.Name))
-            : Loc.F(asks ? "{0} is waiting for your answer." : "{0} has stopped working.", news[0].Name);
-        NotificationBanners.ShowOwn(title, body, asks ? MenuBarWindow.ShowClaudeUsage : null);
+        var now = DateTimeOffset.Now;
+        if (_burst.Wait(now) is not { } wait) return;
+        if (wait > TimeSpan.Zero)
+        {
+            _tell.Stop();
+            _tell.Interval = wait;
+            _tell.Start();
+            return;
+        }
+        var news = _burst.Take(now, NeedsYou);
+        if (news.Count == 0 || !SettingsStore.Current.ClaudeSessionBanners || SystemStatus.GetDoNotDisturb() || GameDetector.IsGameInFront()) return;
+        int asking = news.Count(s => s.State == SessionState.Waiting);
+        string title = news.Count == 1 ? Loc.T(asking > 0 ? "Claude needs you" : "Claude has finished")
+            : asking > 0 ? Loc.F("Claude needs you ({0})", asking) : Loc.F("Claude has finished ({0})", news.Count);
+        string body = news.Count > 1 ? string.Join(", ", news.Take(4).Select(s => s.Name)) + (news.Count > 4 ? "…" : "")
+            : Loc.F(asking > 0 ? "{0} is waiting for your answer." : "{0} has stopped working.", news[0].Name);
+        NotificationBanners.ShowInPlace("claude", title, body, asking > 0 || news.Count > 1 ? MenuBarWindow.ShowClaudeUsage : null);
     }
 
     /// <summary>Its mark goes, and its window comes to the front if it is clear which one that is.</summary>

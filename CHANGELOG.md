@@ -16,10 +16,31 @@ PearlUI+ changes are listed first. Below them is the changelog of the original P
 - **Shortcuts for one app**, and shortcuts that do up to 10 things in order.
 - **Reel view in Quick Look:** a video's details, stepping through its frames, saving one as a picture, its loudness, and the places Instagram covers on a 9:16 video. Needs ffmpeg.
 - **THIRD-PARTY-NOTICES.txt**, the licences of everything inside, comes with the app.
+- **"When this happens, do that" rules** in Settings → Shortcuts: an app opens or quits, a display or Wi-Fi network changes, the PC locks, unlocks or wakes, a time of day, a call or the VPN runs any shortcut action. Nothing runs until you make a rule.
+- **Alerts to your own Telegram bot while you are away** (off by default): notifications from the apps you pick, at most 20 an hour.
+- **Named window layouts:** save where your windows are and put them back, from the desktop's right-click menu or a shortcut.
+- **Share part of the screen:** a chosen area of a wide display in an ordinary window that meeting apps can share.
+- **Quick Look for more files:** Markdown, Word, Excel and PowerPoint text, zip contents and `.cube` looks.
+- **Paste several in order:** choose entries in the clipboard history with Ctrl+click, then each Ctrl+V pastes the next.
+- **Notification rules:** per app, banners, summary only or quiet, and a summary after Do Not Disturb or time away (off by default).
+- **Peek at a window from the Dock** (off by default), **a value from your own web address in the menu bar** (off until set up) and **your own server commands** in the Server widget (off, none built in, each asks before it runs).
+- **Shortcut menus** in the menu bar for DaVinci Resolve, Outlook (classic) and the Claude app.
+- **Folder sizes** (off by default) and **What Takes Up Space** in Finder, **Git status** on folders that are repositories, and **Tidy Downloads**, which suggests and moves but never deletes, with undo.
+- **Bookmarks in search** (Chrome, Edge, Brave, Vivaldi, Opera, Chromium) and more instant answers: percentages, GST/VAT, days until a date, times in other cities.
+- **Text snippets** as your own search actions, with the date, time, clipboard and a cursor position.
+- **Screenshots:** pin one on top, take the last area again, and a 3-second delay.
+- **Video file actions** when ffmpeg is installed: crop to 9:16, trim, set loudness, contact sheet and join clips, always as a new file.
+- **Settings backup:** a copy on each day the settings changed, kept two weeks, with Restore, and export and import with a preview. Passwords and keys are left out of an export unless you tick the box.
 
 ### Changed
 - **All 16 translations are complete.** They are machine-written and have not been reviewed by native speakers.
 - **Less work in the background.** The volume, wallpaper, Recycle Bin, installed apps and folders on show follow Windows' own notices instead of being asked for every few seconds, and widgets that are hidden by windows stop updating.
+- **Less work at rest.** The file index takes changes in batches every 5 seconds and uses about half the memory, the clock wakes on the minute, safety-net timers are slower, and the glass waits for the graphics card instead of asking it.
+- **Cloud and network drives are off in search until you switch them on** in Settings → Search. If you had one on, switch it on again.
+- **Banners sit beside or below an open menu bar pop-up**, and Claude session banners that arrive together fold into one. A session can be muted from its row.
+- **Start Claude Here finds the Claude app however it was installed.**
+- **The Windows telemetry debloat command works** (it silently did nothing before). Sending file samples from Microsoft Defender is now its own item and changes only when you tick it.
+- **The icon cache is limited to 48 MB.**
 - **Fewer hitches.** Slow drives, the clipboard, screenshots, the terminal's shells and Stage Manager's pictures are handled away from the part that draws the screen.
 - **The terminal's history leaves out lines with a password, token or key**, only your account can read it, and it can be turned off.
 - **Activity Monitor's Quit only asks**; Force Quit never ends a part of Windows or PearlUI+.

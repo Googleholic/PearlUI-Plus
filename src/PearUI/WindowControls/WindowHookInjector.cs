@@ -237,6 +237,9 @@ public sealed class WindowHookInjector : IDisposable
             bool shown = ev == Win32.EVENT_OBJECT_SHOW;
             HookNewWindow(hwnd, shown);
             if (!shown) return;
+            // Tooltips, menus and notices of programs without our hook show all the time: nothing to come back for.
+            uint tid = Win32.GetWindowThreadProcessId(hwnd, out _);
+            if (!_hooks.ContainsKey(tid) && Win32.GetClass(hwnd) != "ApplicationFrameWindow") return;
             // The window may still be a small placeholder when it shows: look again once it has its real size.
             foreach (int ms in new[] { 120, 300 })
             {

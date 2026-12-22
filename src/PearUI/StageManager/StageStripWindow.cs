@@ -37,6 +37,8 @@ public sealed class StageStripWindow : OverlayWindow
     private DateTime _lastSnapshots = DateTime.MinValue;
     private bool _hasCards;
     private int _tickCount;
+    private long _busyUntil;
+    private static readonly TimeSpan Near = TimeSpan.FromMilliseconds(60), Slow = TimeSpan.FromSeconds(1);
 
     public StageStripWindow(StageManager manager) : base(SurfaceKind.Transparent, noActivate: true)
     {
@@ -50,6 +52,9 @@ public sealed class StageStripWindow : OverlayWindow
         Closed += (_, _) =>
         {
             _tick.Stop();
+            PointerWatch.Stop(Wake);
+            WindowTracker.Instance.ForegroundChanged -= Wake;
+            WindowTracker.Instance.ForegroundMoved -= OnFrontMoved;
             CompositionTarget.Rendering -= OnThumbFrame;
             foreach (var c in _cards.Values) DropThumb(c);
             _manager.StripChanged -= OnStripChanged;
@@ -67,7 +72,20 @@ public sealed class StageStripWindow : OverlayWindow
         _manager.StripChanged += OnStripChanged;
         _tick.Tick += (_, _) => Tick();
         _tick.Start();
+        PointerWatch.Start(Wake);
+        WindowTracker.Instance.ForegroundChanged += Wake;
+        WindowTracker.Instance.ForegroundMoved += OnFrontMoved;
         Rebuild();
+        Wake();
+    }
+
+    private void OnFrontMoved(IntPtr hwnd) => Wake();
+
+    /// <summary>The pointer or the window in front moved: look closely for a moment. Otherwise once a second is enough.</summary>
+    private void Wake()
+    {
+        _busyUntil = Environment.TickCount64 + 700;
+        if (_tick.Interval != Near) _tick.Interval = Near;
     }
 
     private void Place()
@@ -82,6 +100,7 @@ public sealed class StageStripWindow : OverlayWindow
     {
         Place();
         Rebuild();
+        Wake();
     });
 
     // ===================== visibility =====================
@@ -89,6 +108,7 @@ public sealed class StageStripWindow : OverlayWindow
 
     private void Tick()
     {
+        if (_tick.Interval != Slow && Environment.TickCount64 > _busyUntil && !_revealedByEdge) _tick.Interval = Slow;
         // No window of ours over a game, even a see-through one.
         {
             bool game = GameDetector.IsGameInFront();
@@ -101,7 +121,7 @@ public sealed class StageStripWindow : OverlayWindow
         }
         if (_suspendedForGame) { _tickCount++; return; }
 
-        if (++_tickCount % 8 == 0) _hasCards = _manager.StripWindows.Count > 0; // 0.5 s; changes also refresh it in Rebuild
+        if (++_tickCount % 8 == 0 || _tick.Interval == Slow) _hasCards = _manager.StripWindows.Count > 0; // 0.5 s; changes also refresh it in Rebuild
         if (!_hasCards) { SetShown(false); return; }
 
         Win32.GetCursorPos(out var p);

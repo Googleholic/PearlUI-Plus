@@ -265,7 +265,7 @@ internal sealed class AboutThisPcWindow : OverlayWindow
         var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         string os = p.OsName.Replace(" Pro", "").Replace(" Home", "").Replace(" Enterprise", "").Replace(" Education", "").Trim();
         right.Children.Add(new TextBlock { Text = os, FontSize = 34, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis });
-        right.Children.Add(new TextBlock { Text = $"Version {p.OsVersion}".Trim() + (p.OsBuild.Length > 0 ? $"  (build {p.OsBuild})" : ""), FontSize = 12.5, Opacity = 0.75, Margin = new Thickness(0, 2, 0, 14) });
+        right.Children.Add(new TextBlock { Text = (p.OsBuild.Length > 0 ? Loc.F("Version {0}  (build {1})", p.OsVersion, p.OsBuild) : Loc.F("Version {0}", p.OsVersion)).Trim(), FontSize = 12.5, Opacity = 0.75, Margin = new Thickness(0, 2, 0, 14) });
 
         string gpu = string.Join(" + ", p.Gpus.Select(g => Tidy(g.Name)));
         var facts = new Grid();
@@ -292,7 +292,7 @@ internal sealed class AboutThisPcWindow : OverlayWindow
         }
         var firstDisk = p.Disks.FirstOrDefault();
         Fact("Model", (p.Model + (p.Manufacturer.Length > 0 ? $" ({p.Manufacturer})" : "")).Trim());
-        Fact("Processor", $"{Tidy(p.CpuName)}" + (p.CpuCores > 0 ? $" · {p.CpuCores} cores, {p.CpuThreads} threads" : ""), HardwareIcons.Cpu(22));
+        Fact("Processor", $"{Tidy(p.CpuName)}" + (p.CpuCores > 0 ? " · " + Loc.F("{0} cores, {1} threads", p.CpuCores, p.CpuThreads) : ""), HardwareIcons.Cpu(22));
         Fact("Memory", p.RamSummary, HardwareIcons.Ram(22));
         Fact("Startup Disk", StartupDisk(), firstDisk != null ? DiskIcon(firstDisk, 22) : HardwareIcons.Ssd(22));
         Fact("Graphics", gpu, HardwareIcons.Gpu(22));
@@ -331,7 +331,7 @@ internal sealed class AboutThisPcWindow : OverlayWindow
         var p = _info;
         string adapter = Tidy(System.Text.RegularExpressions.Regex.Replace(p.WifiAdapter ?? "", @"^Wi-Fi \(|\)$", ""));
         if (adapter.Length == 0 && p.WifiOn == null) return "";
-        string state = p.WifiOn == false ? "Off" : p.WifiNetwork?.Length > 0 ? $"Connected to {p.WifiNetwork}" : "On";
+        string state = p.WifiOn == false ? Loc.T("Off") : p.WifiNetwork?.Length > 0 ? Loc.F("Connected to {0}", p.WifiNetwork) : Loc.T("On");
         return adapter.Length > 0 ? $"{adapter} · {state}" : state;
     }
 
@@ -339,7 +339,7 @@ internal sealed class AboutThisPcWindow : OverlayWindow
     {
         var p = _info;
         if (p.BluetoothAdapter == null) return "";
-        string state = p.BluetoothOn == false ? "Off" : p.BluetoothOn == true ? "On" : "";
+        string state = p.BluetoothOn == false ? Loc.T("Off") : p.BluetoothOn == true ? Loc.T("On") : "";
         return (Tidy(p.BluetoothAdapter) + (state.Length > 0 ? " · " + state : "")).Trim();
     }
 

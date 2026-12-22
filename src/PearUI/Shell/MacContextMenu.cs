@@ -282,6 +282,8 @@ public sealed class MacContextMenu : IDisposable
         {
             list.Add(null);
             list.Add(new GlassMenu.Entry("Add Widget", Sub: WidgetMenu));
+            list.Add(new GlassMenu.Entry("Window Layouts", Sub: Layouts.WindowLayouts.Entries));
+            list.Add(Item(ShareRegion.ShareWindow.MenuText, ShareRegion.ShareWindow.Toggle));
             list.Add(Item(Widgets.WidgetHost.EditWidgetsText, () => App.Instance.ShowSettings("Desktop")));
             list.Add(null);
             list.Add(Item("Change Wallpaper…", () => Launch.Settings("personalization-background")));

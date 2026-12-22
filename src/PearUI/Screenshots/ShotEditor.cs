@@ -172,7 +172,7 @@ internal sealed partial class ShotEditor : Window
         var right = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { Push("Copy Text", "FlatButton", () => _ = TextGrab.CopyTextAsync(ShotStore.ToGdi(Finished()))), Push("Copy", "FlatButton", () => _ = CopyAsync()), Push("Save As…", "FlatButton", () => _ = SaveAsAsync()), _done },
+            Children = { Push("Pin", "FlatButton", () => ShotPin.Pin(Finished(), System.Windows.Forms.Screen.FromHandle(Handle))), Push("Copy Text", "FlatButton", () => _ = TextGrab.CopyTextAsync(ShotStore.ToGdi(Finished()))), Push("Copy", "FlatButton", () => _ = CopyAsync()), Push("Save As…", "FlatButton", () => _ = SaveAsAsync()), _done },
         };
         var bottom = new Grid { Height = 50, Margin = new Thickness(12, 0, 12, 0) };
         left.VerticalAlignment = right.VerticalAlignment = VerticalAlignment.Center;

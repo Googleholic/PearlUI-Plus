@@ -28,6 +28,8 @@
          releases memory back to Windows sooner. PearUI is a long-running background process, so footprint matters. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
+    <!-- Windows' own thread pool: .NET's keeps its threads looking for work for a while after each small job, which at rest was most of what PearUI did. -->
+    <UseWindowsThreadPool>true</UseWindowsThreadPool>
   </PropertyGroup>
 
   <ItemGroup>

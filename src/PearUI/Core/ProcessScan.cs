@@ -9,7 +9,10 @@ namespace PearUI.Core;
 /// </summary>
 public static class ProcessScan
 {
-    public sealed record Entry(string Path, string Family, uint Session);
+    /// <param name="Mine">Runs for this user, and is not one of the command-line tools that never count: those come and go all day.</param>
+    public sealed record Entry(string Path, string Family, bool Mine);
+
+    private static readonly uint Session = ProcessIdToSessionId((uint)Environment.ProcessId, out uint s) ? s : uint.MaxValue;
 
     [DllImport("kernel32.dll", EntryPoint = "K32EnumProcesses")] private static extern bool EnumProcesses([Out] uint[] ids, int bytes, out int needed);
     [DllImport("kernel32.dll")] private static extern bool ProcessIdToSessionId(uint pid, out uint session);
@@ -19,7 +22,7 @@ public static class ProcessScan
 
     public static IEnumerable<KeyValuePair<uint, Entry>> Programs => Known.Where(k => k.Value != null);
 
-    /// <summary>Looks again; true when a program started or its last process ended.</summary>
+    /// <summary>Looks again; true when a program that counts started or its last process ended.</summary>
     /// <param name="full">Ask about every process again (a process id can be given to another program).</param>
     public static bool Update(bool full)
     {
@@ -44,10 +47,11 @@ public static class ProcessScan
         foreach (uint id in added)
         {
             string path = id == 0 ? null : Win32.GetProcessPath(id);
-            Known[id] = path == null ? null : new Entry(path, WindowTracker.PackageFamilyFromPath(path), ProcessIdToSessionId(id, out uint s) ? s : uint.MaxValue);
+            Known[id] = path == null ? null : new Entry(path, WindowTracker.PackageFamilyFromPath(path), 
+                ProcessIdToSessionId(id, out uint s) && s == Session && !BackgroundAppManager.NeverList.Contains(System.IO.Path.GetFileName(path)));
         }
         return !Paths().SetEquals(before);
     }
 
-    private static HashSet<string> Paths() => new(Programs.Select(k => k.Value.Path), StringComparer.OrdinalIgnoreCase);
+    private static HashSet<string> Paths() => new(Programs.Where(k => k.Value.Mine).Select(k => k.Value.Path), StringComparer.OrdinalIgnoreCase);
 }

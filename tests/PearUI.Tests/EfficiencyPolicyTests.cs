@@ -20,9 +20,10 @@ public class EfficiencyPolicyTests
 
     [Theory]
     [InlineData(Poll.MenuBarStatus, 3000)]
-    [InlineData(Poll.WindowTracker, 1500)]
+    [InlineData(Poll.WindowTracker, 5000)]
     [InlineData(Poll.DockEdge, 100)]
     [InlineData(Poll.HotCorners, 60)]
+    [InlineData(Poll.FullScreen, 1000)]
     public void Normal_mode_keeps_every_interval(Poll poll, int ms) =>
         Assert.Equal(TimeSpan.FromMilliseconds(ms), EfficiencyPolicy.Interval(poll, active: false));
 

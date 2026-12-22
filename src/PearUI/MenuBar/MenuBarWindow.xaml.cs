@@ -39,8 +39,8 @@ public partial class MenuBarWindow : OverlayWindow
         ClearBar.Attach(this, screen);
         LogoPath.Data = PearLogo.CreateGeometry();
 
-        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _clockTimer.Tick += (_, _) => { if (IsVisible) UpdateClock(); };
+        _clockTimer = new DispatcherTimer();
+        _clockTimer.Tick += (_, _) => { if (IsVisible) UpdateClock(); else _clockTimer.Stop(); };
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _statusTimer.Tick += (_, _) => { if (IsVisible) UpdateStatus(); };
         // Nothing is read while the bar is away (a game, auto-hide); it is brought up to date as it comes back.
@@ -55,6 +55,8 @@ public partial class MenuBarWindow : OverlayWindow
         LogoButton.MouseEnter += Title_MouseEnter;
         AppNameButton.MouseEnter += Title_MouseEnter;
         SizeChanged += (_, _) => { FitMedia(); PlaceClock(SettingsStore.Current); };
+        RightPanel.SizeChanged += (_, _) => PlaceClockSoon();
+        ClockText.SizeChanged += (_, _) => PlaceClockSoon();
         Loaded += OnLoaded;
         Closed += OnClosed;
     }
@@ -75,16 +77,17 @@ public partial class MenuBarWindow : OverlayWindow
             _slide = 1;
             _edgeTimer.Tick += (_, _) => EdgeTick();
             _edgeTimer.Start();
+            PointerWatch.Start(WakeEdge);
         }
         _appBar.Attach();
         ClipboardHistory.Instance.Start();
 
         WindowTracker.Instance.ForegroundChanged += OnForegroundChanged;
-        WindowTracker.Instance.ForegroundChanged += ReassertOnTop;
+        SettingsStore.Changed += OnClockSettings;
         OnForegroundChanged();
+        StatusFeed.Start();
         UpdateClock();
         UpdateStatus();
-        _clockTimer.Start();
         _statusTimer.Interval = Efficiency.Interval(Poll.MenuBarStatus);
         _statusTimer.Start();
         Efficiency.Changed += OnEfficiencyChanged;
@@ -103,7 +106,7 @@ public partial class MenuBarWindow : OverlayWindow
     {
         Efficiency.Changed -= OnEfficiencyChanged;
         WindowTracker.Instance.ForegroundChanged -= OnForegroundChanged;
-        WindowTracker.Instance.ForegroundChanged -= ReassertOnTop;
+        SettingsStore.Changed -= OnClockSettings;
         _clockTimer.Stop();
         _statusTimer.Stop();
         FullScreenWatch.Remove(QuickFullScreenCheck);
@@ -112,6 +115,7 @@ public partial class MenuBarWindow : OverlayWindow
         _preview?.Close();
         GameDetector.AboutToActivate -= OnGameAboutToActivate;
         _edgeTimer.Stop();
+        PointerWatch.Stop(WakeEdge);
         CompositionTarget.Rendering -= OnSlideFrame;
         SystemStatus.MediaChanged -= OnMediaChanged;
         SoundWatch.Changed -= OnSoundChanged;
@@ -121,397 +125,23 @@ public partial class MenuBarWindow : OverlayWindow
         _appBar?.Dispose();
     }
 
-    /// <summary>
-    /// "Show desktop" (Win+D) and similar make Windows treat the desktop as a full-screen window and push app bars to the
-    /// bottom of the stacking order, which hides the bar behind the wallpaper. Put it back on top (a few times, because
-    /// Windows does this a moment after the notification).
-    /// </summary>
-    private void ReassertOnTop()
-    {
-        // The same four timers every time: this is also raised by each change of a window's title.
-        _onTopTimers ??= new[] { 1, 80, 300, 800 }.Select(delay =>
-        {
-            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(delay) };
-            t.Tick += (_, _) =>
-            {
-                t.Stop();
-                if (!IsVisible || _autoHidden) return;
-                Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
-            };
-            return t;
-        }).ToArray();
-        foreach (var t in _onTopTimers) { t.Stop(); t.Start(); }   // all four after the last change
-    }
-
-    private DispatcherTimer[] _onTopTimers;
-
-    private void CheckFullScreen()
-    {
-        ReassertOnTop();
-        QuickFullScreenCheck();
-    }
-
-    // ===================== auto-hide =====================
-    private readonly DispatcherTimer _edgeTimer = new() { Interval = TimeSpan.FromMilliseconds(40) };
-    private double _slide = 1;            // 1 = fully shown, 0 = fully tucked above the screen
-    private bool _autoHidden;             // true while hidden by auto-hide
-    private DateTime _lastNeeded = DateTime.UtcNow, _edgeSince = DateTime.MaxValue;
-    private double _slideFrom, _slideTo;
-    private DateTime _slideStart;
-    private bool _sliding;
-
-    private void OnGameAboutToActivate()
-    {
-        _lastFullScreen = DateTime.UtcNow;   // stays released until the game is up (or never came)
-        _appBar?.Suspend();
-    }
-
-    /// <summary>Hides the bar while a game or full-screen app is in front, and brings it back after a calm moment.</summary>
-    private DateTime _lastFullScreen = DateTime.MinValue;
-
-    private void QuickFullScreenCheck()
-    {
-        bool full = FullScreenWatch.On(MonitorRect);
-        if (full)
-        {
-            _lastFullScreen = DateTime.UtcNow;
-            _appBar?.Suspend();   // the game gets the whole display
-            if (IsVisible) Hide();
-            return;
-        }
-
-        // Return only after the game has been gone a moment: focus flickers around game launches and switches.
-        if ((DateTime.UtcNow - _lastFullScreen).TotalMilliseconds <= 700) return;
-        _appBar?.Resume();
-        if (!IsVisible && !_autoHidden) { Show(); _appBar?.UpdatePosition(); }
-    }
-
-    private void EdgeTick()
-    {
-        var mon = _screen.Bounds;
-        Win32.GetCursorPos(out var p);
-        bool onScreen = p.X >= mon.Left && p.X < mon.Right && p.Y >= mon.Top && p.Y < mon.Bottom;
-        int barPx = (int)Math.Ceiling(BarHeight * Win32.GetScaleForScreen(_screen));
-        bool atEdge = onScreen && p.Y <= mon.Top + 1;
-        bool overBar = onScreen && p.Y < mon.Top + barPx + 4;
-        bool busy = _openMenu != null || _popup != null || App.Instance.ControlCenterOpen || Mouse.LeftButton == MouseButtonState.Pressed;
-
-        if (_autoHidden)
-        {
-            // Staying at the top edge brings it back. The delay and the ignored corners are set in Settings → Menu Bar.
-            var s = SettingsStore.Current;
-            int cornerPx = (int)Math.Ceiling(s.MenuBarCornerIgnoreWidth * Win32.GetScaleForScreen(_screen));
-            bool inIgnoredCorner = p.X < mon.Left + cornerPx || p.X >= mon.Right - cornerPx;
-            if (atEdge && !inIgnoredCorner) { if (_edgeSince == DateTime.MaxValue) _edgeSince = DateTime.UtcNow; }
-            else _edgeSince = DateTime.MaxValue;
-            if (_edgeSince != DateTime.MaxValue && (DateTime.UtcNow - _edgeSince).TotalMilliseconds >= s.MenuBarRevealDelayMs && !GameFullScreen())
-                SetAutoHidden(false);
-        }
-        else
-        {
-            if (overBar || busy) _lastNeeded = DateTime.UtcNow;
-            else if ((DateTime.UtcNow - _lastNeeded).TotalMilliseconds > 700) SetAutoHidden(true);
-        }
-    }
-
-    /// <summary>
-    /// With the menu bar not reserving space, a maximized app covers the whole monitor, which the usual full-screen
-    /// check would mistake for a game. Only a frameless window the size of the monitor counts here.
-    /// </summary>
-    private bool GameFullScreen()
-    {
-        IntPtr fg = Win32.GetForegroundWindow();
-        if (fg == IntPtr.Zero || fg == Win32.GetShellWindow()) return false;
-        Win32.GetWindowThreadProcessId(fg, out uint pid);
-        if (pid == (uint)Environment.ProcessId) return false;   // PearUI's own screens (All Apps covers the whole monitor) are not a game
-        long style = Win32.GetWindowLongPtr(fg, Win32.GWL_STYLE).ToInt64();
-        if (((style & 0x00C00000L) != 0 || (style & 0x00040000L) != 0) && !GameDetector.IsGameProcess(fg)) return false; // title bar or resize frame = a normal window, unless it is a game
-        Win32.GetWindowRect(fg, out var r);
-        var m = MonitorRect;
-        return r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
-    }
-
-    private void SetAutoHidden(bool hide)
-    {
-        if (_autoHidden == hide) return;
-        _autoHidden = hide;
-        _edgeSince = DateTime.MaxValue;
-        _lastNeeded = DateTime.UtcNow;
-        if (!hide && !IsVisible) Show();
-        _slideFrom = _slide;
-        _slideTo = hide ? 0 : 1;
-        _slideStart = DateTime.UtcNow;
-        if (!_sliding) { _sliding = true; CompositionTarget.Rendering += OnSlideFrame; }
-    }
-
-    private void OnSlideFrame(object sender, EventArgs e)
-    {
-        double ms = _slideTo == 0 ? 260 : 200;
-        double t = Math.Clamp((DateTime.UtcNow - _slideStart).TotalMilliseconds / ms, 0, 1);
-        double eased = _slideTo == 0 ? t * t * t : 1 - Math.Pow(1 - t, 3); // ease in to hide, ease out to show
-        _slide = _slideFrom + (_slideTo - _slideFrom) * eased;
-        _appBar?.UpdatePosition();
-        if (t >= 1)
-        {
-            _sliding = false;
-            CompositionTarget.Rendering -= OnSlideFrame;
-            if (_autoHidden) Hide(); // fully tucked away: nothing left to catch clicks at the top edge
-        }
-    }
-
     // ===================== foreground app =====================
+    private (IntPtr Window, string App) _frontSeen = (-1, null);
+
     private void OnForegroundChanged()
     {
         var app = WindowTracker.Instance.ForegroundApp;
+        // The title of the window in front raises this too, and some change theirs all the time: nothing here depends on it.
+        var front = (WindowTracker.Instance.ForegroundWindow, app?.Key);
+        if (front == _frontSeen) return;
+        _frontSeen = front;
+        ReassertOnTop();
         AppNameText.Text = app?.Name ?? Loc.T("Desktop");
         if (InputButton.Visibility == Visibility.Visible) { InputSource.SnapshotTsf(forceRefresh: true); RefreshInputSource(); }
         MenuTitles.Visibility = app != null ? Visibility.Visible : Visibility.Collapsed;
         UpdateMenuProfile(app);   // a browser, File Explorer or VS Code get menus that suit them
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(FitMedia));
     }
-
-    // ===================== clock & status =====================
-    private string _clockTemplate;
-    private string _widestDigit;
-
-    private void UpdateClock()
-    {
-        var s = SettingsStore.Current;
-        var now = DateTime.Now;
-        ClockText.Text = FormatClock(s, now, reserveWidth: false);
-        ReserveClockWidth(s, now);
-        PlaceClock(s);
-    }
-
-    private static string FormatClock(AppSettings settings, DateTime now, bool reserveWidth)
-    {
-        var culture = CultureInfo.CurrentCulture;
-        string custom = settings.ClockFormat?.Trim();
-        if (!string.IsNullOrEmpty(custom))
-        {
-            try { return now.ToString(custom.Length == 1 ? "%" + custom : custom, culture); }
-            catch (FormatException) { }   // an invalid format falls back to the options below
-        }
-        string hourFormat = settings.Clock24Hour ? "HH" : reserveWidth ? "hh" : "h";
-        string minuteFormat = settings.ClockShowSeconds ? ":mm:ss" : ":mm";
-        string designatorFormat = settings.Clock24Hour ? "" : " tt";
-        string time = now.ToString(hourFormat + minuteFormat + designatorFormat, culture);
-
-        // Give the time a left-to-right context so a Hebrew date cannot separate the digits from AM/PM.
-        if (culture.TextInfo.IsRightToLeft) time = "\u200E" + time;
-        if (!settings.ClockShowDate) return time;
-
-        string date = now.ToString(reserveWidth ? "ddd dd MMM" : "ddd d MMM", culture);
-        return date + "   " + time;
-    }
-
-    /// <summary>The clock's width in the middle of the bar (its text plus 6 DIPs of padding each side), used in both
-    /// places so the fit check gives the same answer before and after the clock moves.</summary>
-    private double CenteredClockWidth => ClockText.ActualWidth + 12;
-
-    /// <summary>
-    /// With ClockCentered on, the clock sits in the middle of the bar (as in elementary OS) while the status items leave
-    /// it room, and the app menus are clipped a gap before it. Otherwise, or while the items don't leave room, it stays
-    /// at the right end. Runs with every tick and on resize, and moves the clock only when its place changes.
-    /// </summary>
-    private void PlaceClock(AppSettings s)
-    {
-        bool inCenter = CenterHost.Child == ClockButton;
-        double clock = CenteredClockWidth;
-        double right = RightPanel.ActualWidth + RightPanel.Margin.Left + RightPanel.Margin.Right;
-        if (!inCenter) right -= ClockButton.ActualWidth + ClockButton.Margin.Left + ClockButton.Margin.Right;
-        bool center = s.ClockCentered && ClockText.ActualWidth > 0 && ClockPlacement.FitsCentered(ActualWidth, right, clock);
-
-        if (center != inCenter)
-        {
-            if (center) { RightPanel.Children.Remove(ClockButton); CenterHost.Child = ClockButton; }
-            else { CenterHost.Child = null; RightPanel.Children.Add(ClockButton); }
-            ClockButton.Padding = center ? new Thickness(6, 0, 6, 0) : new Thickness(0, 0, 6, 0);
-            ClockButton.Margin = center ? new Thickness(0, 3, 0, 3) : new Thickness(0, 3, 1, 3);
-            ClockText.TextAlignment = center ? TextAlignment.Center : TextAlignment.Right;
-        }
-
-        double limit = center ? ClockPlacement.LeftLimit(ActualWidth, clock, LeftPanel.Margin.Left) : double.PositiveInfinity;
-        if (LeftPanel.MaxWidth != limit)
-        {
-            LeftPanel.MaxWidth = limit;
-            // a capped panel left on Stretch would sit centred in its column
-            LeftPanel.HorizontalAlignment = center ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        }
-    }
-
-    /// <summary>
-    /// Digits differ in width, so a ticking clock would nudge every item to its left on each change. Reserve the
-    /// width of the widest possible reading (two-digit day and hour, widest digit everywhere) and right-align the text.
-    /// </summary>
-    private void ReserveClockWidth(AppSettings s, DateTime now)
-    {
-        string text = FormatClock(s, now, reserveWidth: true);
-
-        _widestDigit ??= WidestDigit();
-        string template = System.Text.RegularExpressions.Regex.Replace(text, "[0-9]", _widestDigit);
-        if (template == _clockTemplate) return;
-        _clockTemplate = template;
-
-        var ft = new FormattedText(template, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(ClockText.FontFamily, ClockText.FontStyle, ClockText.FontWeight, ClockText.FontStretch),
-            ClockText.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        ClockText.MinWidth = Math.Ceiling(ft.WidthIncludingTrailingWhitespace) + 1;
-    }
-
-    private string WidestDigit()
-    {
-        string best = "0";
-        double bestWidth = 0;
-        for (char c = '0'; c <= '9'; c++)
-        {
-            var ft = new FormattedText(new string(c, 8), CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                new Typeface(ClockText.FontFamily, ClockText.FontStyle, ClockText.FontWeight, ClockText.FontStretch),
-                ClockText.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-            if (ft.WidthIncludingTrailingWhitespace > bestWidth) { bestWidth = ft.WidthIncludingTrailingWhitespace; best = c.ToString(); }
-        }
-        return best;
-    }
-
-    private async void UpdateStatus()
-    {
-        var s = SettingsStore.Current;
-        ClipboardButton.Visibility = s.ClipboardHistory ? Visibility.Visible : Visibility.Collapsed;
-        UpdateExternalItems();
-
-        // More items: notifications, disks, brightness, and the microphone and camera while they are in use.
-        NotificationsButton.Visibility = s.MenuBarShowNotifications ? Visibility.Visible : Visibility.Collapsed;
-        NotificationsGlyph.Text = SystemStatus.GetDoNotDisturb() ? "\uE7ED" : "\uEA8F";   // a bell, crossed out while Do Not Disturb is on
-        DisksButton.Visibility = s.MenuBarShowDisks ? Visibility.Visible : Visibility.Collapsed;
-        InputButton.Visibility = s.MenuBarShowInputSource ? Visibility.Visible : Visibility.Collapsed;
-        if (s.MenuBarShowInputSource) { if (!_inputTimer.IsEnabled) { _inputTimer.Start(); RefreshInputSource(); } }
-        else _inputTimer.Stop();
-        BrightnessButton.Visibility = s.MenuBarShowBrightness ? Visibility.Visible : Visibility.Collapsed;
-        UpdatePrivacy(s);
-
-        // Battery
-        var bat = SystemStatus.GetBattery();
-        BatteryButton.Visibility = bat.HasBattery ? Visibility.Visible : Visibility.Collapsed;
-        if (bat.HasBattery)
-        {
-            int idx = Math.Clamp(bat.Percent / 10, 0, 10);
-            BatteryGlyph.Text = ((char)((bat.Charging || bat.PluggedIn ? 0xEBAB : 0xEBA0) + idx)).ToString();
-            BatteryPercent.Text = s.ShowBatteryPercent ? bat.Percent + "%" : "";
-            BatteryPercent.Visibility = s.ShowBatteryPercent ? Visibility.Visible : Visibility.Collapsed;
-            BatteryButton.ToolTip = $"Battery {bat.Percent}%" + (bat.Charging ? " (charging)" : bat.PluggedIn ? " (plugged in)" : "");
-        }
-
-        // Network
-        var net = SystemStatus.GetNetworkCached();
-        WifiGlyph.Text = net.Connected && !net.IsWifi ? "" : "";
-        WifiGlyph.Opacity = net.Connected ? 1 : 0.35;
-        WifiButton.ToolTip = net.Connected ? (net.Name ?? Loc.T("Connected")) : Loc.T("Not connected");
-
-        // Bluetooth (only shown while the radio is on)
-        BluetoothButton.Visibility = await SystemStatus.GetBluetoothOnCachedAsync() == true
-            ? Visibility.Visible : Visibility.Collapsed;
-
-        await UpdateVolumeAsync();
-
-        await UpdateMediaAsync();
-        UpdateOverflowButton();
-    }
-
-    private async Task UpdateVolumeAsync()
-    {
-        var (v, mute) = StatusFeed.VolumeAndMute;
-        if (v < 0 && !SoundWatch.Working) { await Task.Delay(150); (v, mute) = AudioVolume.GetVolumeAndMute(); }   // Windows briefly has no answer while it reshuffles audio devices: ask again
-        // Once the sound item has shown, it stays: while Windows has no answer (headphones connecting, devices switching) it keeps its last look.
-        // It is only hidden on a PC that has never had a sound device.
-        if (v >= 0) { _volumeSeen = true; VolumeButton.Visibility = Visibility.Visible; }
-        else if (!_volumeSeen) VolumeButton.Visibility = Visibility.Collapsed;
-        if (v >= 0) VolumeGlyph.Text = mute ? "" : v <= 0.001 ? "" : v < 0.34 ? "" : v < 0.67 ? "" : "";
-        if (v >= 0) VolumeButton.ToolTip = mute ? "Muted" : $"Volume {(int)Math.Round(v * 100)}%";
-    }
-
-    /// <summary>The volume or the mute switch of the sound or the microphones just changed: shown at once.</summary>
-    private void OnSoundChanged() => Dispatcher.BeginInvoke(async () =>
-    {
-        if (!IsVisible) return;
-        try { UpdatePrivacy(SettingsStore.Current); await UpdateVolumeAsync(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
-    });
-
-    /// <summary>
-    /// The song's name is only shown while there is room for it. When the app menus on the left and the items on the right
-    /// would run into each other, only the play or pause icon is left.
-    /// </summary>
-    private void FitMedia()
-    {
-        try
-        {
-            FitActivities();
-            if (MediaButton.Visibility != Visibility.Visible || ActualWidth <= 0) return;
-            MediaText.Visibility = Visibility.Visible;   // measure with the name in place
-            var inf = new Size(double.PositiveInfinity, double.PositiveInfinity);
-            LeftPanel.Measure(inf);
-            RightPanel.Measure(inf);
-            bool crowded;
-            if (SettingsStore.Current.ClockCentered)
-            {
-                // the song's name gives way first, so the clock can stay in the middle
-                double right = RightPanel.DesiredSize.Width;
-                if (RightPanel.Children.Contains(ClockButton)) right -= ClockButton.DesiredSize.Width;
-                crowded = !ClockPlacement.FitsCentered(ActualWidth, right, CenteredClockWidth);
-            }
-            else crowded = LeftPanel.DesiredSize.Width + RightPanel.DesiredSize.Width + 40 > ActualWidth;
-            MediaText.Visibility = crowded ? Visibility.Collapsed : Visibility.Visible;
-            MediaGlyph.Margin = crowded ? new Thickness(0) : new Thickness(0, 0, 6, 0);
-        }
-        catch (Exception quiet) { ErrorLog.Note(quiet); }
-    }
-
-    private bool _volumeSeen;
-
-    private static readonly Brush MicInUse = Frozen(0xFF, 0x9F, 0x0A), CameraInUse = Frozen(0x30, 0xD1, 0x58);   // orange and green, as on a Mac
-
-    private static Brush Frozen(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
-
-    /// <summary>The microphone shows orange while an app records (and stays while it is muted), the camera green while one uses it.</summary>
-    private void UpdatePrivacy(AppSettings s)
-    {
-        if (!s.MenuBarShowPrivacy) { MicButton.Visibility = CameraButton.Visibility = Visibility.Collapsed; return; }
-        var mic = StatusFeed.MicUsers;
-        bool muted = StatusFeed.MicMute || PrivacyUsage.AccessOff("microphone");
-        MicButton.Visibility = Visibility.Visible;   // always there, so the mute switch can be reached
-        if (mic.Count > 0) MicGlyph.Foreground = MicInUse; else MicGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
-        MicGlyph.Text = muted ? "\uF781" : "\uE720";   // a slashed microphone while muted
-        MicGlyph.Opacity = 1;
-        MicButton.ToolTip = (muted ? "Microphone muted" : "Microphone") + (mic.Count > 0 ? " · in use by " + string.Join(", ", mic) : "");
-
-        var cam = StatusFeed.CameraUsers;
-        bool camOff = PrivacyUsage.AccessOff("webcam");
-        CameraButton.Visibility = Visibility.Visible;
-        if (cam.Count > 0) CameraGlyph.Foreground = CameraInUse; else CameraGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
-        CameraSlash.Visibility = camOff ? Visibility.Visible : Visibility.Collapsed;
-        CameraGlyph.Opacity = 1;
-        CameraButton.ToolTip = (camOff ? "Camera off for all apps" : "Camera") + (cam.Count > 0 ? " · in use by " + string.Join(", ", cam) : "");
-    }
-
-    /// <summary>Now-playing item; also runs the instant a track or play state changes.</summary>
-    private async Task UpdateMediaAsync()
-    {
-        var media = await SystemStatus.GetMediaAsync();
-        if (media != null && !string.IsNullOrWhiteSpace(media.Title))
-        {
-            MediaButton.Visibility = Visibility.Visible;
-            MediaGlyph.Text = media.Playing ? "" : "";
-            MediaText.Text = string.IsNullOrWhiteSpace(media.Artist) ? media.Title : $"{media.Title} — {media.Artist}";
-        }
-        else MediaButton.Visibility = Visibility.Collapsed;
-        FitMedia();
-    }
-
-    private void OnMediaChanged() => Dispatcher.BeginInvoke(async () => { try { await UpdateMediaAsync(); } catch (Exception quiet) { ErrorLog.Note(quiet); } });
 
     // ===================== status item clicks =====================
     private void Clock_Click(object sender, RoutedEventArgs e) => ToggleBarPopup(ClockButton, () => new CalendarPopup());
@@ -535,87 +165,6 @@ public partial class MenuBarWindow : OverlayWindow
     private void Volume_Click(object sender, RoutedEventArgs e) => ToggleBarPopup(VolumeButton, () => new VolumePopup());
     private void Mic_Click(object sender, RoutedEventArgs e) => ToggleBarPopup(MicButton, () => new PrivacyPopup("microphone"));
     private void Camera_Click(object sender, RoutedEventArgs e) => ToggleBarPopup(CameraButton, () => new PrivacyPopup("webcam"));
-    // ---------- input method chip (中 / 英 / EN…) ----------
-    private readonly DispatcherTimer _inputTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    private IntPtr _inputTarget;      // the window in front that is not PearUI's own (a click on the menu bar must not make the chip read PearUI)
-    private bool _inputCanSwitch;
-    private bool _inputBusy;
-    private bool _inputTimerHooked;
-    private InputSourceState _lastInputState;
-    private bool _hasInputState;
-
-    private void RefreshInputSource()
-    {
-        if (!_inputTimerHooked) { _inputTimerHooked = true; _inputTimer.Tick += (_, _) => RefreshInputSource(); }
-        if (InputButton.Visibility != Visibility.Visible || !IsVisible || _autoHidden || _openMenu != null || _inputBusy) return;
-        IntPtr fg = Win32.GetForegroundWindow();
-        if (fg != IntPtr.Zero)
-        {
-            Win32.GetWindowThreadProcessId(fg, out uint pid);
-            if (pid != (uint)Environment.ProcessId) _inputTarget = fg;
-        }
-        if (_inputTarget != IntPtr.Zero && !Win32.IsWindow(_inputTarget)) _inputTarget = IntPtr.Zero;
-        IntPtr target = _inputTarget;
-        var tsf = InputSource.SnapshotTsf();
-        _inputBusy = true;
-        // Asking another program's IME can wait a moment when that program is busy: not on the UI thread.
-        _ = Task.Run(() => InputSource.Read(target, tsf)).ContinueWith(t =>
-        {
-            _inputBusy = false;
-            if (t.Status != TaskStatus.RanToCompletion) return;
-            var state = t.Result;
-            if (!_hasInputState || state != _lastInputState)
-            {
-                _hasInputState = true;
-                _lastInputState = state;
-                InputText.Text = state.Text;
-                InputBadge.Opacity = state.CapsLock ? 1.0 : (state.CanSwitchMode && !state.IsNativeMode ? 0.78 : 0.95);
-                string hint = state.CanSwitchMode
-                    ? "Left-click: switch Chinese/English · Right-click: choose input method"
-                    : "Click: choose input method";
-                InputButton.ToolTip = (string.IsNullOrEmpty(state.Name) ? "Input method" : state.Name) + Environment.NewLine + hint;
-            }
-            _inputCanSwitch = state.CanSwitchMode;
-        }, TaskScheduler.FromCurrentSynchronizationContext());
-    }
-
-    private void Input_Click(object sender, RoutedEventArgs e)
-    {
-        if (_inputCanSwitch && _inputTarget != IntPtr.Zero)
-        {
-            IntPtr target = _inputTarget;
-            _ = Task.Run(() => InputSource.ToggleMode(target)).ContinueWith(_ => RefreshInputSource(), TaskScheduler.FromCurrentSynchronizationContext());
-        }
-        else
-        {
-            OpenMenu(InputButton, BuildInputMenuEntries());
-        }
-    }
-
-    private List<GlassMenu.Entry> BuildInputMenuEntries()
-    {
-        var entries = new List<GlassMenu.Entry>();
-        var tsf = InputSource.SnapshotTsf(forceRefresh: true);
-        IntPtr target = _inputTarget;
-        foreach (var profile in tsf.Profiles)
-        {
-            var p = profile;
-            entries.Add(Item(
-                p.DisplayName,
-                () =>
-                {
-                    InputSource.ActivateProfile(p, target);
-                    var delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-                    delay.Tick += (_, _) => { delay.Stop(); RefreshInputSource(); };
-                    delay.Start();
-                },
-                gesture: p.ShortTag,
-                isChecked: p.IsActive));
-        }
-        if (entries.Count > 0) entries.Add(null);
-        entries.Add(Item("Keyboard Settings…", () => Launch.Settings("regionlanguage")));
-        return entries;
-    }
 
     private void Disks_Click(object sender, RoutedEventArgs e) => ToggleBarPopup(DisksButton, () => new DisksPopup());
     private void Brightness_Click(object sender, RoutedEventArgs e) => ToggleBarPopup(BrightnessButton, () => new BrightnessPopup());
@@ -731,201 +280,5 @@ public partial class MenuBarWindow : OverlayWindow
         AudioVolume.SetVolume(v + (e.Delta > 0 ? 0.05f : -0.05f));
         StatusFeed.Forget();
         UpdateStatus();
-    }
-
-    // ===================== menus =====================
-    private void BuildMenuTitles()
-    {
-        MenuTitles.Items.Clear();
-        _titleButtons.Clear();
-        foreach (var title in TitlesFor(_profile))
-        {
-            var b = new Button
-            {
-                Style = (Style)FindResource("BarButton"),
-                Content = new TextBlock { Text = Loc.T(title), FontSize = 13 },
-                Tag = null,
-            };
-            b.Click += (_, _) => OpenMenu(b, BuildMenu(title));
-            b.MouseEnter += Title_MouseEnter;
-            b.DataContext = title;
-            _titleButtons.Add(b);
-            MenuTitles.Items.Add(b);
-        }
-    }
-
-    private void Logo_Click(object sender, RoutedEventArgs e) => OpenMenu(LogoButton, BuildLogoMenu());
-    private void AppMenu_Click(object sender, RoutedEventArgs e) => OpenMenu(AppNameButton, BuildAppMenu());
-
-    private void OpenMenu(Button owner, List<GlassMenu.Entry> entries)
-    {
-        if (_openMenu != null)
-        {
-            bool same = _openButton == owner;
-            _openMenu.CloseMenu();
-            if (same) return;
-        }
-
-        _menuTarget = WindowTracker.Instance.ForegroundWindow;
-        var menu = new GlassMenu(entries);
-        menu.MenuClosed += () =>
-        {
-            owner.Tag = null;
-            if (_openMenu == menu) { _openMenu = null; _openButton = null; }
-        };
-        owner.Tag = "Open";
-        _openMenu = menu;
-        _openButton = owner;
-        var pt = owner.PointToScreen(new Point(0, ActualHeight)); // device pixels, just below the bar
-        menu.ShowAt((int)pt.X - 2, (int)pt.Y + 2);
-    }
-
-    /// <summary>macOS behaviour: while a menu is open, sliding over another title opens that menu.</summary>
-    private void Title_MouseEnter(object sender, MouseEventArgs e)
-    {
-        if (_openMenu == null || sender is not Button b || b == _openButton) return;
-        var target = _menuTarget;
-        if (b == LogoButton) OpenMenu(b, BuildLogoMenu());
-        else if (b == AppNameButton) OpenMenu(b, BuildAppMenu());
-        else OpenMenu(b, BuildMenu((string)b.DataContext));
-        _menuTarget = target;
-    }
-
-    private static GlassMenu.Entry Item(string header, Action action, string gesture = null, bool enabled = true, bool isChecked = false) =>
-        new(header, gesture, action, enabled, isChecked);
-
-    /// <summary>null entries become separators.</summary>
-    private static List<GlassMenu.Entry> Menu(params GlassMenu.Entry[] items) => items.ToList();
-
-    private List<GlassMenu.Entry> BuildLogoMenu() => Menu(
-        Item("About This PC", () => PearUI.Settings.AboutThisPcWindow.ShowWindow()),
-        null,
-        Item("System Settings…", () => Launch.Settings()),
-        Item("All Apps", () => App.Instance.ToggleAllApps(), SettingsStore.Current.AllAppsHotkey),
-        Item("Microsoft Store…", () => Launch.Open("ms-windows-store:")),
-        Item("Terminal", () => Launch.Terminal(), "Win+T"),
-        null,
-        Item("Recent Files", () => Launch.Open(@"shell:recent")),
-        null,
-        Item("Force Quit…", () => PearUI.ActivityMonitor.ActivityMonitorWindow.ShowWindow(), "Ctrl+Shift+Esc"),
-        null,
-        Item("Sleep", () => App.Instance.ShowPowerMenu(PearUI.Shell.PowerAction.Sleep)),
-        Item("Restart…", () => App.Instance.ShowPowerMenu(PearUI.Shell.PowerAction.Restart)),
-        Item("Shut Down…", () => App.Instance.ShowPowerMenu(PearUI.Shell.PowerAction.ShutDown)),
-        null,
-        Item("Lock Screen", () => App.Instance.ShowPowerMenu(PearUI.Shell.PowerAction.Lock), "Win+L"),
-        Item(Loc.F("Log Out {0}…", Environment.UserName), () => App.Instance.ShowPowerMenu(PearUI.Shell.PowerAction.LogOut)),
-        null,
-        Item("Welcome to PearUI…", () => App.Instance.ShowOnboarding()),
-        Item("PearUI Settings…", () => App.Instance.ShowSettings()),
-        Item("Check for Updates…", async () => Shell.ShortcutToast.Show("", await App.Instance.CheckForUpdates(manual: true))),
-        Item("Restart PearUI", () => App.Instance.Restart()),
-        Item("Quit PearUI", () => App.Instance.Quit()));
-
-    private List<GlassMenu.Entry> BuildAppMenu()
-    {
-        var app = WindowTracker.Instance.ForegroundApp;
-        if (app == null)
-        {
-            return Menu(
-                Item("New File Explorer Window", () => Launch.Open("explorer.exe")),
-                Item("Change Wallpaper…", () => Launch.Settings("personalization-background")),
-                null,
-                Item("Show Desktop", () => Win32.PressKeys(Win32.VK_LWIN, (byte)'D'), "Win+D"),
-                null,
-                Item("PearUI Settings…", () => App.Instance.ShowSettings()));
-        }
-
-        // Grab the full window list for this app (ForegroundApp only describes the app).
-        var running = WindowTracker.Instance.Apps.FirstOrDefault(a => a.Key == app.Key) ?? app;
-        return Menu(
-            Item(Loc.F("About {0}", app.Name), () => { if (app.ExePath != null) Launch.Reveal(app.ExePath); }, enabled: app.ExePath != null),
-            null,
-            Item("Keep in Dock", () => App.Instance.PinApp(running), isChecked: App.Instance.IsPinned(running)),
-            null,
-            Item(Loc.F("Hide {0}", app.Name), () => { foreach (var w in running.Windows) WindowTracker.Minimize(w.Hwnd); }, "Win+↓"),
-            Item("Hide Others", () => HideOthers(app.Key)),
-            Item("Show All", ShowAll),
-            null,
-            Item(Loc.F("Quit {0}", app.Name), () => WindowTracker.QuitApp(running), "Alt+F4"));
-    }
-
-    private List<GlassMenu.Entry> BuildMenu(string title)
-    {
-        IntPtr t() => _menuTarget;
-        const byte C = K.Ctrl, S = K.Shift;
-        var custom = ProfileMenu(title);
-        if (custom != null) return custom;
-        return title switch
-        {
-            "File" => Menu(
-                Item("New Window", () => K.SendTo(t(), C, (byte)'N'), "Ctrl+N"),
-                Item("New Tab", () => K.SendTo(t(), C, (byte)'T'), "Ctrl+T"),
-                Item("Open…", () => K.SendTo(t(), C, (byte)'O'), "Ctrl+O"),
-                null,
-                Item("Save", () => K.SendTo(t(), C, (byte)'S'), "Ctrl+S"),
-                Item("Save As…", () => K.SendTo(t(), C, S, (byte)'S'), "Ctrl+Shift+S"),
-                null,
-                Item("Print…", () => K.SendTo(t(), C, (byte)'P'), "Ctrl+P"),
-                null,
-                Item("Close Window", () => WindowTracker.Close(t()), "Ctrl+W")),
-            "Edit" => Menu(
-                Item("Undo", () => K.SendTo(t(), C, (byte)'Z'), "Ctrl+Z"),
-                Item("Redo", () => K.SendTo(t(), C, (byte)'Y'), "Ctrl+Y"),
-                null,
-                Item("Cut", () => K.SendTo(t(), C, (byte)'X'), "Ctrl+X"),
-                Item("Copy", () => K.SendTo(t(), C, (byte)'C'), "Ctrl+C"),
-                Item("Paste", () => K.SendTo(t(), C, (byte)'V'), "Ctrl+V"),
-                Item("Select All", () => K.SendTo(t(), C, (byte)'A'), "Ctrl+A"),
-                null,
-                Item("Find…", () => K.SendTo(t(), C, (byte)'F'), "Ctrl+F"),
-                null,
-                Item("Emoji & Symbols", () => K.SendTo(t(), K.Win, 0xBE /*VK_OEM_PERIOD*/), "Win+.")),
-            "View" => Menu(
-                Item("Enter Full Screen", () => K.SendTo(t(), 0x7A /*F11*/), "F11"),
-                null,
-                Item("Zoom In", () => K.SendTo(t(), C, 0xBB /*VK_OEM_PLUS*/), "Ctrl++"),
-                Item("Zoom Out", () => K.SendTo(t(), C, 0xBD /*VK_OEM_MINUS*/), "Ctrl+-"),
-                Item("Actual Size", () => K.SendTo(t(), C, (byte)'0'), "Ctrl+0"),
-                null,
-                Item("Refresh", () => K.SendTo(t(), 0x74 /*F5*/), "F5")),
-            "Window" => Menu(
-                Item("Minimize", () => WindowTracker.Minimize(t()), "Win+↓"),
-                Item("Zoom", () => WindowTracker.ToggleZoom(t()), "Win+↑"),
-                null,
-                Item("Tile Window to Left of Screen", () => K.SendTo(t(), K.Win, 0x25 /*Left*/), "Win+←"),
-                Item("Tile Window to Right of Screen", () => K.SendTo(t(), K.Win, 0x27 /*Right*/), "Win+→"),
-                Item("Snap Layouts…", () => K.SendTo(t(), K.Win, (byte)'Z'), "Win+Z"),
-                null,
-                Workspaces.WorkspaceManager.MoveWindowEntry(t()),
-                Item("Mission Control", PearUI.Shell.Features.MissionControl, "Win+Tab"),
-                Item("Stage Manager", () => StageManager.StageManager.Instance.Toggle(), isChecked: StageManager.StageManager.Instance.Enabled),
-                Item("All Apps", () => App.Instance.ToggleAllApps(), SettingsStore.Current.AllAppsHotkey),
-                null,
-                Item("Bring All to Front", () =>
-                {
-                    var app = WindowTracker.Instance.ForegroundApp;
-                    var running = app == null ? null : WindowTracker.Instance.Apps.FirstOrDefault(a => a.Key == app.Key);
-                    if (running != null) foreach (var w in running.Windows.AsEnumerable().Reverse()) Win32.ActivateWindow(w.Hwnd);
-                })),
-            _ => Menu(
-                Item("Search…", () => App.Instance.ToggleLauncher(), SettingsStore.Current.LauncherHotkey),
-                null,
-                Item(Loc.F("{0} Help", WindowTracker.Instance.ForegroundApp?.Name ?? Loc.T("App")), () => K.SendTo(t(), 0x70 /*F1*/), "F1"),
-                Item("Windows Tips", () => Launch.Open("ms-get-started:")),
-                Item("PearUI Settings…", () => App.Instance.ShowSettings())),
-        };
-    }
-
-    private static void HideOthers(string keepKey)
-    {
-        foreach (var a in WindowTracker.Instance.Apps.Where(a => a.Key != keepKey))
-            foreach (var w in a.Windows) WindowTracker.Minimize(w.Hwnd);
-    }
-
-    private static void ShowAll()
-    {
-        foreach (var a in WindowTracker.Instance.Apps)
-            foreach (var w in a.Windows.Where(w => w.Minimized)) Win32.ShowWindowAsync(w.Hwnd, Win32.SW_SHOWNOACTIVATE);
     }
 }

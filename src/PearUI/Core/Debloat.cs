@@ -35,6 +35,8 @@ public static class Debloat
         [JsonPropertyName("title")] public string Title { get; set; }
         [JsonPropertyName("description")] public string Description { get; set; }
         [JsonPropertyName("registry")] public List<RegEntry> Registry { get; set; } = new();
+        /// <summary>Values that a command sets: only read, to know whether the tweak is on.</summary>
+        [JsonPropertyName("state")] public List<RegEntry> State { get; set; } = new();
         [JsonPropertyName("services")] public List<SvcEntry> Services { get; set; } = new();
         [JsonPropertyName("applyCommand")] public string ApplyCommand { get; set; }
         [JsonPropertyName("undoCommand")] public string UndoCommand { get; set; }
@@ -69,10 +71,10 @@ public static class Debloat
     /// <summary>True when every registry value and service of the tweak is already in its "applied" state.</summary>
     public static bool IsApplied(Tweak t)
     {
-        if (t.Registry.Count == 0 && t.Services.Count == 0) return false;
+        if (t.Registry.Count == 0 && t.State.Count == 0 && t.Services.Count == 0) return false;
         try
         {
-            foreach (var r in t.Registry)
+            foreach (var r in t.Registry.Concat(t.State))
             {
                 using var k = Hive(r.Hive).OpenSubKey(r.Path);
                 object cur = k?.GetValue(r.Name);
@@ -181,11 +183,8 @@ public static class Debloat
     {
         try
         {
-            var psi = new ProcessStartInfo("cmd.exe") { CreateNoWindow = true, UseShellExecute = false };
-            psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add(command);
-            using var p = Process.Start(psi);
-            p?.WaitForExit(60000);
+            int? code = DebloatCommand.Run(command, TimeSpan.FromMinutes(1));
+            if (code != 0) ErrorLog.Write($"This command {(code is { } c ? "ended with " + c : "did not end")}: {command}");
         }
         catch (Exception quiet) { ErrorLog.Note(quiet); }
     }

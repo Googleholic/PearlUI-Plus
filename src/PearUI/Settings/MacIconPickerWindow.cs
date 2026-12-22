@@ -129,7 +129,7 @@ internal sealed class MacIconPickerWindow : Window
         {
             var hits = await MacIcons.SearchAsync(q, ct);
             if (ct.IsCancellationRequested) return;
-            _status.Text = hits.Count == 0 ? "No icons found. Try a shorter name." : $"{hits.Count} icons. Click one to use it.  ({MacIcons.UsedThisMonth()} of {MacIcons.FreeMonthlyLimit} free searches used this month)";
+            _status.Text = hits.Count == 0 ? Loc.T("No icons found. Try a shorter name.") : Loc.F("{0} icons. Click one to use it.  ({1} of {2} free searches used this month)", hits.Count, MacIcons.UsedThisMonth(), MacIcons.FreeMonthlyLimit);
             foreach (var hit in hits) _ = AddTile(hit, ct);
         }
         catch (OperationCanceledException) { }

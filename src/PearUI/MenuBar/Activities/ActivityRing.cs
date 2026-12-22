@@ -46,7 +46,7 @@ internal sealed class ActivityRing : FrameworkElement
         _turning = turn;
         if (!turn) { _turn.BeginAnimation(RotateTransform.AngleProperty, null); return; }
         var a = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(2.4)) { RepeatBehavior = RepeatBehavior.Forever };
-        Timeline.SetDesiredFrameRate(a, 24);   // at this size and pace more frames can't be seen, and the whole bar is drawn for each
+        Timeline.SetDesiredFrameRate(a, 15);   // at this size and pace more frames can't be seen, and the whole bar is drawn for each
         _turn.BeginAnimation(RotateTransform.AngleProperty, a);
     }
 

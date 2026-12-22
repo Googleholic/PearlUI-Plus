@@ -12,7 +12,7 @@ internal static class ActionTemplate
     public const string Query = "{query}";
 
     public static bool NeedsQuery(UserAction a) =>
-        a.Kind is UserActionKind.Web or UserActionKind.Command or UserActionKind.Server && (a.Target ?? "").Contains(Query, StringComparison.OrdinalIgnoreCase);
+        a.Kind is UserActionKind.Web or UserActionKind.Command or UserActionKind.Server or UserActionKind.Text && (a.Target ?? "").Contains(Query, StringComparison.OrdinalIgnoreCase);
 
     private static string Put(string template, string value) => template.Replace(Query, value, StringComparison.OrdinalIgnoreCase);
     private static string OneLine(string s) => new((s ?? "").Where(c => !char.IsControl(c)).ToArray());

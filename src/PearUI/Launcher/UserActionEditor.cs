@@ -16,7 +16,7 @@ internal sealed class UserActionEditor : OverlayWindow
     private static readonly (UserActionKind Kind, string Name)[] Kinds =
     {
         (UserActionKind.Open, "Open an app, file or address"), (UserActionKind.Web, "Search a website"), (UserActionKind.Email, "Start an email"),
-        (UserActionKind.File, "Do something with files"), (UserActionKind.Command, "Run a command"), (UserActionKind.Server, "Run a command on a server"),
+        (UserActionKind.File, "Do something with files"), (UserActionKind.Text, "Paste a text"), (UserActionKind.Command, "Run a command"), (UserActionKind.Server, "Run a command on a server"),
     };
 
     private readonly UserAction _action;
@@ -83,7 +83,7 @@ internal sealed class UserActionEditor : OverlayWindow
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape && !_kind.IsDropDownOpen && _file?.IsDropDownOpen != true) { e.Handled = true; Close(); }
-            else if (e.Key == Key.Enter && e.OriginalSource is TextBox) { e.Handled = true; Save(_action.Enabled); }
+            else if (e.Key == Key.Enter && e.OriginalSource is TextBox { AcceptsReturn: false }) { e.Handled = true; Save(_action.Enabled); }
         };
         Closed += (_, _) => { if (_open == this) _open = null; };
     }
@@ -125,6 +125,17 @@ internal sealed class UserActionEditor : OverlayWindow
                 Target("To");
                 Extra("Subject");
                 note = "{query} is what you type after it, such as an address.";
+                break;
+            case UserActionKind.Text:
+                _fields.Children.Add(ActionUi.Field("Text", target, out _target));
+                // Room for a few lines: Enter makes a new one here.
+                _target.AcceptsReturn = true;
+                _target.TextWrapping = TextWrapping.Wrap;
+                _target.VerticalContentAlignment = VerticalAlignment.Top;
+                _target.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                _target.Padding = new Thickness(10, 8, 10, 8);
+                ((Border)_fields.Children[0]).Height = 130;
+                note = "{date}, {time}, {clipboard} and {query} (what you type after the quick key) are filled in, and {cursor} is where you go on typing.";
                 break;
             case UserActionKind.File:
                 _file = Combo(FileActions.All.Select(k => Loc.T(k.Name)), FileActions.All.ToList().FindIndex(k => k.Id == target));
@@ -170,7 +181,7 @@ internal sealed class UserActionEditor : OverlayWindow
     private UserAction Read() => new()
     {
         Name = _name.Text.Trim(), Key = _key.Text.Trim(), Kind = Chosen, Extra = _extra?.Text.Trim() ?? "",
-        Target = _file != null ? FileActions.All[Math.Max(0, _file.SelectedIndex)].Id : _target?.Text.Trim() ?? "",
+        Target = _file != null ? FileActions.All[Math.Max(0, _file.SelectedIndex)].Id : (Chosen == UserActionKind.Text ? _target?.Text : _target?.Text.Trim()) ?? "",
         Ask = _ask.IsChecked == true, InTerminal = _terminal.IsChecked == true,
     };
 

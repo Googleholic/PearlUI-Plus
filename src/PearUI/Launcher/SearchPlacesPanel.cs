@@ -34,9 +34,7 @@ internal static class SearchPlacesPanel
                 var on = Switch(p.On, p.Name);
                 on.Click += (_, _) =>
                 {
-                    var off = S.SearchPlacesOff ??= new();
-                    off.RemoveAll(o => string.Equals(o, p.Path, StringComparison.OrdinalIgnoreCase));
-                    if (on.IsChecked != true) off.Add(p.Path);
+                    PlaceChoice.Set(S.SearchPlacesOn ??= new(), S.SearchPlacesOff ??= new(), p.Path, p.Far, on.IsChecked == true);
                     SettingsStore.Save();
                 };
                 places.Children.Add(Row(p.Name, About(p), on));
@@ -106,21 +104,31 @@ internal static class SearchPlacesPanel
         web.Children.Add(addressRow);
         web.Children.Add(new Separator());
         var claude = Switch(S.ClaudeActions, Loc.T("Start Claude Here"));
-        claude.IsEnabled = AskClaude.Installed;
         claude.Click += (_, _) => { S.ClaudeActions = claude.IsChecked == true; SettingsStore.Save(raiseEvent: false); };
-        web.Children.Add(Row(Loc.T("Start Claude Here"), Loc.T(AskClaude.Installed ? "In Finder's right-click menu and in search: a folder starts a Claude Code session there, and “claude” with a question starts a chat." : "The Claude app is not installed."), claude));
+        var claudeRow = Row(Loc.T("Start Claude Here"), "", claude, out var claudeAbout);
+        web.Children.Add(claudeRow);
+        void ShowClaude()
+        {
+            claude.IsEnabled = AskClaude.Installed;
+            claudeAbout.Text = Loc.T(AskClaude.Installed ? "In Finder's right-click menu and in search: a folder starts a Claude Code session there, and “claude” with a question starts a chat." : "The Claude app is not installed.");
+        }
+        ShowClaude();
+        web.Children.Add(new Separator());
+        var bookmarks = Switch(S.SearchBookmarks, Loc.T("Browser bookmarks"));
+        bookmarks.Click += (_, _) => { S.SearchBookmarks = bookmarks.IsChecked == true; SettingsStore.Save(raiseEvent: false); };
+        web.Children.Add(Row(Loc.T("Browser bookmarks"), Loc.T("From Chrome, Edge, Brave, Vivaldi, Opera and Chromium. Only their bookmark files are read, never the history or passwords, and nothing leaves this PC."), bookmarks));
         panel.Children.Add(Styled(new Border { Child = web }, "Card"));
 
         void Fill() => panel.Dispatcher.BeginInvoke(() => { FillPlaces(); FillAlone(); });
         FillPlaces();
         FillAlone();
-        panel.Loaded += (_, _) => { FileSearch.Changed -= Fill; FileSearch.Changed += Fill; SettingsStore.Changed -= Fill; SettingsStore.Changed += Fill; FileSearch.Wake(); Fill(); };
+        panel.Loaded += (_, _) => { FileSearch.Changed -= Fill; FileSearch.Changed += Fill; SettingsStore.Changed -= Fill; SettingsStore.Changed += Fill; FileSearch.Wake(); Fill(); ShowClaude(); };
         panel.Unloaded += (_, _) => { FileSearch.Changed -= Fill; SettingsStore.Changed -= Fill; };
         return panel;
     }
 
     private static string About(FileSearch.Place p) =>
-        !p.On ? Loc.T("Not searched")
+        !p.On ? Loc.T(p.Far ? "Not searched. In the cloud or on the network: turn it on to read its names." : "Not searched")
         : p.Windows ? Loc.T("From the Windows Search index")
         : p.Own == null ? null
         : p.Own.Building ? Loc.F("Going through it… {0} names so far", p.Own.Count.ToString("N0"))
@@ -141,14 +149,17 @@ internal static class SearchPlacesPanel
         return s;
     }
 
-    private static Grid Row(string name, string about, FrameworkElement control = null)
+    private static Grid Row(string name, string about, FrameworkElement control = null) => Row(name, about, control, out _);
+
+    private static Grid Row(string name, string about, FrameworkElement control, out TextBlock hint)
     {
+        hint = null;
         var grid = Styled(new Grid(), "Row");
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 12, 6) };
         text.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
-        if (about != null) text.Children.Add(Styled(new TextBlock { Text = about, Margin = new Thickness(0, 1, 0, 0), TextWrapping = TextWrapping.Wrap }, "Hint"));
+        if (about != null) text.Children.Add(hint = Styled(new TextBlock { Text = about, Margin = new Thickness(0, 1, 0, 0), TextWrapping = TextWrapping.Wrap }, "Hint"));
         grid.Children.Add(text);
         if (control != null) { Grid.SetColumn(control, 1); grid.Children.Add(control); }
         return grid;

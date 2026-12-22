@@ -31,8 +31,8 @@ internal static class FocusModes
         if (S.FocusModes.Count == 0)
         {
             var editor = AppCatalog.Instance.Apps.FirstOrDefault(a => a.Name.Equals("DaVinci Resolve", StringComparison.OrdinalIgnoreCase));
-            S.FocusModes.Add(new FocusMode { Name = "Editing", Apps = editor == null ? new() : new() { editor.Target } });
-            S.FocusModes.Add(new FocusMode { Name = "Client Work", Silence = false });
+            S.FocusModes.Add(new FocusMode { Name = Loc.T("Editing"), Apps = editor == null ? new() : new() { editor.Target } });
+            S.FocusModes.Add(new FocusMode { Name = Loc.T("Client Work"), Silence = false });
         }
         WorkspaceLook.Upgrade(S.FocusModes);
         SettingsStore.Save(raiseEvent: false);

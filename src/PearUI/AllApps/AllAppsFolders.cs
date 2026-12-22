@@ -593,7 +593,7 @@ public sealed partial class AllAppsWindow
         var current = FolderOf(app.Aumid);
         if (current != null)
         {
-            Add($"Remove from “{current.Name}”", () =>
+            Add(Loc.F("Remove from “{0}”", current.Name), () =>
             {
                 RemoveFromFolders(app.Aumid);
                 SaveFolders();
@@ -607,7 +607,7 @@ public sealed partial class AllAppsWindow
         foreach (var f in Folders.Where(f => AppsIn(f).Count >= 2).OrderBy(f => f.Name))
         {
             var folder = f;
-            Add($"Add to “{folder.Name}”", () => { RemoveFromFolders(app.Aumid); folder.Apps.Add(app.Aumid); SaveFolders(); Rebuild(); });
+            Add(Loc.F("Add to “{0}”", folder.Name), () => { RemoveFromFolders(app.Aumid); folder.Apps.Add(app.Aumid); SaveFolders(); Rebuild(); });
         }
     }
 }

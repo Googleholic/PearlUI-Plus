@@ -193,6 +193,8 @@ public sealed class AppCatalog
     private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
 
     /// <summary>Turns "{KnownFolderGuid}\sub\app.exe" or "C:\...\app.exe" into an absolute exe path (or null).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> KnownFolders = new();   // asked for every app, again and again
+
     public static string ResolveAppsFolderPath(string parsingName)
     {
         if (string.IsNullOrEmpty(parsingName) || parsingName.Contains('!')) return null;
@@ -201,9 +203,12 @@ public sealed class AppCatalog
             if (parsingName.StartsWith("{") && parsingName.Length > 38 && parsingName[37] == '}')
             {
                 if (!Guid.TryParse(parsingName[1..37], out var g)) return null;
-                if (SHGetKnownFolderPath(g, 0, IntPtr.Zero, out IntPtr p) != 0) return null;
-                string root = Marshal.PtrToStringUni(p);
-                Marshal.FreeCoTaskMem(p);
+                string root = KnownFolders.GetOrAdd(g, static id =>
+                {
+                    if (SHGetKnownFolderPath(id, 0, IntPtr.Zero, out IntPtr p) != 0) return null;
+                    try { return Marshal.PtrToStringUni(p); } finally { Marshal.FreeCoTaskMem(p); }
+                });
+                if (root == null) return null;
                 string full = Path.Combine(root, parsingName[39..]);
                 return full.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? full : null;
             }

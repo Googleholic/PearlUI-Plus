@@ -262,7 +262,7 @@ internal sealed class RenameJournal
     /// What stays the same when only the name changes. Null when the file can't be looked at. Not when it was made: a file that gets a name that was
     /// free only just now is given the date of the one that had it. Nothing of the file itself is read.
     /// </summary>
-    private static string StampOf(string path)
+    internal static string StampOf(string path)
     {
         try
         {

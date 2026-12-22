@@ -25,6 +25,9 @@ internal static class SearchSettings
         var hint = Styled(new TextBlock { Text = Loc.T("Type the name or the quick key in search to run one. Search also works on the files you selected: try “resize 1600” or “convert to mp4”. And “timer 10 min”, “10 km to miles”, “emoji heart” or “quit” with an app's name.") }, "Hint");
         hint.Margin = new Thickness(4, 10, 0, 0);
         panel.Children.Add(hint);
+        var answers = Styled(new TextBlock { Text = Loc.T("Search answers too: “15% of 240”, “gst 1100”, “days until 14 Feb”, “6 weeks from now” and “3pm London”. An action that pastes text is a snippet: type its quick key in search, press Enter, and the text goes into the app you were in.") }, "Hint");
+        answers.Margin = new Thickness(4, 6, 0, 0);
+        panel.Children.Add(answers);
 
         void Fill()
         {

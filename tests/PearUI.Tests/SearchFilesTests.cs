@@ -255,7 +255,7 @@ public sealed class FileIndexTests : IDisposable
         File.WriteAllText(In(@"node_modules\left\leftpad.js"), "");
         Directory.CreateDirectory(In("Private"));
         File.WriteAllText(In(@"Private\secretplan.txt"), "");
-        _index = new FileIndex(_dir, new[] { In("Private") }, settle: 50);
+        _index = new FileIndex(_dir, new[] { In("Private") }, pause: 50);
         _index.Refresh();
         Until(() => _index.Ready && !_index.Building);
     }

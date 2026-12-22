@@ -107,7 +107,7 @@ internal static class WindowActions
     /// also means looking again after a moment: a window that was maximised shows its real borders only once it is restored, and one that came
     /// to a display with another scale has changed its size by itself.
     /// </summary>
-    private static async Task<ActionResult> MoveAsync(IntPtr h, TileRect want, bool keepTiled = false, bool maximize = false)
+    internal static async Task<ActionResult> MoveAsync(IntPtr h, TileRect want, bool keepTiled = false, bool maximize = false)
     {
         if (!keepTiled) Tiler.Release(h);   // placed by hand: automatic tiling lets go of it
         object mine = new();

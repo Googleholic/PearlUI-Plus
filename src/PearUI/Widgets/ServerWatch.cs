@@ -67,16 +67,11 @@ internal static class ServerWatch
         return await OnceAsync(host);
     }
 
-    private static async Task<Look> OnceAsync(string host)
+    /// <summary>Windows' own ssh, that never asks for anything and opens no tunnels.</summary>
+    /// <param name="name">Checked by the caller: it must not begin like an option.</param>
+    internal static ProcessStartInfo Ssh(string name, int port, string run)
     {
-        Look Failed(string why, bool pc = false) => new(host, null, why, pc, DateTime.Now);
-        var (name, port) = ServerReport.Address(host);
-        if (!ActionTemplate.IsHost(name)) return Failed("Not a server name");
-        if (!NetworkInterface.GetIsNetworkAvailable()) return Failed("This PC is offline", pc: true);
-
-        string ssh = Path.Combine(Environment.SystemDirectory, "OpenSSH", "ssh.exe");
-        if (!File.Exists(ssh)) return Failed("Windows' OpenSSH is missing");
-        var start = new ProcessStartInfo(ssh)
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "OpenSSH", "ssh.exe"))
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
@@ -84,7 +79,19 @@ internal static class ServerWatch
         foreach (var a in new[] { "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ClearAllForwardings=yes" }) start.ArgumentList.Add(a);
         if (port > 0) foreach (var a in new[] { "-p", port.ToString(System.Globalization.CultureInfo.InvariantCulture) }) start.ArgumentList.Add(a);
         start.ArgumentList.Add(name);
-        start.ArgumentList.Add("sh -s");
+        start.ArgumentList.Add(run);
+        return start;
+    }
+
+    private static async Task<Look> OnceAsync(string host)
+    {
+        Look Failed(string why, bool pc = false) => new(host, null, why, pc, DateTime.Now);
+        var (name, port) = ServerReport.Address(host);
+        if (!ActionTemplate.IsHost(name)) return Failed("Not a server name");
+        if (!NetworkInterface.GetIsNetworkAvailable()) return Failed("This PC is offline", pc: true);
+
+        var start = Ssh(name, port, "sh -s");
+        if (!File.Exists(start.FileName)) return Failed("Windows' OpenSSH is missing");
 
         using var p = new Process { StartInfo = start };
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -111,7 +118,7 @@ internal static class ServerWatch
         catch (Exception quiet) { ErrorLog.Note(quiet); return Failed("No connection"); }
     }
 
-    private static string Why(string error)
+    internal static string Why(string error)
     {
         bool Says(string s) => error.Contains(s, StringComparison.OrdinalIgnoreCase);
         if (Says("Permission denied")) return "Sign-in refused";

@@ -12,7 +12,7 @@ namespace PearUI.MenuBar;
 /// </summary>
 public partial class MenuBarWindow
 {
-    private enum Profile { Generic, Browser, Explorer, Code, Finder }
+    private enum Profile { Generic, Browser, Explorer, Code, Finder, Resolve, Outlook, Claude }
 
     private Profile _profile = Profile.Generic;
     private bool _firefox;   // its private window has a key of its own
@@ -27,6 +27,9 @@ public partial class MenuBarWindow
             "chrome" or "brave" or "msedge" or "vivaldi" or "opera" or "firefox" or "arc" or "chromium" => Profile.Browser,
             "explorer" => Profile.Explorer,
             "code" or "code - insiders" or "cursor" or "vscodium" or "windsurf" => Profile.Code,
+            "resolve" => Profile.Resolve,
+            "outlook" => Profile.Outlook,
+            "claude" => Profile.Claude,
             _ => Profile.Generic,
         };
     }
@@ -36,6 +39,9 @@ public partial class MenuBarWindow
         Profile.Browser => new[] { "File", "Edit", "View", "History", "Bookmarks", "Window", "Help" },
         Profile.Explorer or Profile.Finder => new[] { "File", "Edit", "View", "Go", "Window", "Help" },
         Profile.Code => new[] { "File", "Edit", "Selection", "View", "Go", "Terminal", "Window", "Help" },
+        Profile.Resolve => ResolveTitles,
+        Profile.Outlook => OutlookTitles,
+        Profile.Claude => ClaudeTitles,
         _ => new[] { "File", "Edit", "View", "Window", "Help" },
     };
 
@@ -311,7 +317,7 @@ public partial class MenuBarWindow
                 };
 
             default:
-                return null;
+                return MoreMenus(title);
         }
     }
 }

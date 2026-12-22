@@ -110,6 +110,7 @@ internal sealed class DockBadges
     private void OnArrived(NotificationItem n)
     {
         if (WindowTracker.Instance.ForegroundApp is { } front && Is(n.Aumid, null, front)) return;   // seen as it came
+        if (MenuBar.NotificationDigest.ModeOf(n.Aumid) == MenuBar.NotificationMode.Quiet) return;
         _unread.Add(n);
         if (_unread.Count > 300) _unread.RemoveAt(0);
         Changed?.Invoke();

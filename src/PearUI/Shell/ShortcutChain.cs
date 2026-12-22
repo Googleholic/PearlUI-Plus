@@ -24,11 +24,25 @@ internal static class ShortcutChain
             if (!steps.Any(s => s.Action is "copytext" or "screenshot"))   // the popup would be in the picture
                 ShortcutToast.Show(b.Keys, Loc.F("{0}, then {1} more", ShortcutActions.Describe(steps[0].Action, steps[0].Arg), steps.Count - 1));
 
-            var ended = await Runner.Run(steps, i => Step(steps, i).WaitAsync(TimeSpan.FromMilliseconds(StepWait)));
+            var ended = await RunSteps(steps);
             if (ended is { FailedAt: >= 0 } bad)
                 ShortcutToast.Show(b.Keys, Loc.F("Stopped at step {0}, {1}: {2}", bad.FailedAt + 1, ShortcutActions.Describe(steps[bad.FailedAt].Action, steps[bad.FailedAt].Arg), bad.Why), longer: true);
         }
         catch (Exception quiet) { ErrorLog.Note(quiet); }
+    }
+
+    private static TaskCompletionSource _over = new();
+
+    /// <summary>Done when the chain that runs now is over.</summary>
+    public static Task Idle => Runner.Busy ? _over.Task : Task.CompletedTask;
+
+    /// <summary>Runs the steps without a word on screen. Which step failed and why, or -1; null when another chain is running: nothing was done.</summary>
+    public static async Task<(int FailedAt, string Why)?> RunSteps(IReadOnlyList<ShortcutStep> steps)
+    {
+        if (Runner.Busy) return null;
+        var over = _over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try { return await Runner.Run(steps, i => Step(steps, i).WaitAsync(TimeSpan.FromMilliseconds(StepWait))); }
+        finally { over.TrySetResult(); }
     }
 
     /// <summary>Does one step. Gives the reason when it failed, otherwise null.</summary>

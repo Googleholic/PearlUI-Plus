@@ -112,7 +112,7 @@ while ($true) {
 }
 ";
 
-    private static readonly ExternalItemFiles ExternalFiles = new(ExternalItemsDirectory);   // read once for every bar
+    internal static readonly ExternalItemFiles ExternalFiles = new(ExternalItemsDirectory);   // read once for every bar
 
     private readonly Dictionary<string, (StatusItem Item, TextBlock Label)> _externalItems = new();
     private readonly Dictionary<string, string> _externalCommands = new();
@@ -124,7 +124,7 @@ while ($true) {
         bool layoutChanged = false;
 
         var found = S.ExternalStatusItems
-            ? ExternalFiles.Read().ToDictionary(e => ExternalPrefix + e.Key, e => e.Value) : new Dictionary<string, ExternalData>();
+            ? StatusFeed.External.ToDictionary(e => ExternalPrefix + e.Key, e => e.Value) : new Dictionary<string, ExternalData>();
 
         foreach (var key in _externalItems.Keys.Where(k => !found.ContainsKey(k)).ToList())
         {

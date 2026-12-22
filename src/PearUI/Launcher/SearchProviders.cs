@@ -85,6 +85,13 @@ public static class SearchProviders
         ("Quit PearUI", "", "exit close", () => App.Instance.Quit()),
     };
 
+    /// <summary>For a text of PearUI itself: found by its name in the chosen language, and by the English one.</summary>
+    private static double ScoreOwn(string text, string query, string keywords)
+    {
+        double english = Score(text, query, keywords);
+        return Loc.Active ? Math.Max(english, Score(Loc.T(text), query)) : english;
+    }
+
     /// <summary>0 = no match; higher = better.</summary>
     public static double Score(string text, string query, string keywords = null)
     {
@@ -120,7 +127,7 @@ public static class SearchProviders
             string value = calc;
             results.Add(new SearchResult
             {
-                Title = "= " + value, Subtitle = query + "   (Enter to copy)", Category = "Calculator", Glyph = "", Score = 200,
+                Title = "= " + value, Subtitle = query + "   " + Loc.T("(Enter to copy)"), Category = Loc.T("Calculator"), Glyph = "", Score = 200,
                 Execute = () => SearchActions.Copy(value),
             });
         }
@@ -133,7 +140,7 @@ public static class SearchProviders
             var entry = app;
             results.Add(new SearchResult
             {
-                Title = app.Name, Category = "Application", Score = s + 10, IconSource = app.IconSource,
+                Title = app.Name, Category = Loc.T("Application"), Score = s + 10, IconSource = app.IconSource,
                 Subtitle = app.ExePath,
                 RevealPath = app.ExePath,
                 Execute = () => Launch.Open(entry.Target),
@@ -143,19 +150,19 @@ public static class SearchProviders
         // PearUI commands
         foreach (var c in Commands)
         {
-            double s = Score(c.Name, query, c.Keywords);
-            if (s > 0) results.Add(new SearchResult { Title = c.Name, Category = "Command", Glyph = c.Glyph, Score = s, Execute = c.Run,
+            double s = ScoreOwn(c.Name, query, c.Keywords);
+            if (s > 0) results.Add(new SearchResult { Title = Loc.T(c.Name), Category = Loc.T("Command"), Glyph = c.Glyph, Score = s, Execute = c.Run,
                 Confirm = c.Name == "Empty Recycle Bin" ? new(Loc.T("Empty the Recycle Bin?"), Loc.T("Everything in it is deleted for good."), Loc.T("Empty")) : null });
         }
 
         // Settings pages
         foreach (var p in SettingsPages)
         {
-            double s = Score(p.Name, query, p.Keywords);
+            double s = ScoreOwn(p.Name, query, p.Keywords);
             string uri = p.Uri;
             if (s > 0) results.Add(new SearchResult
             {
-                Title = p.Name, Subtitle = "Settings", Category = "System Settings", Glyph = "", Score = s - 5,
+                Title = Loc.T(p.Name), Subtitle = Loc.T("Settings"), Category = Loc.T("System Settings"), Glyph = "", Score = s - 5,
                 Execute = () => Launch.Settings(uri),
             });
         }
@@ -168,7 +175,7 @@ public static class SearchProviders
         string q = query;
         top.Add(new SearchResult
         {
-            Title = $"Search the web for “{query}”", Category = "Web", Glyph = "", Score = 1,
+            Title = Loc.F("Search the web for “{0}”", query), Category = Loc.T("Web"), Glyph = "", Score = 1,
             Execute = () => Launch.Open(WebSearch.For(q, SettingsStore.Current.SearchEngine, SettingsStore.Current.SearchEngineAddress)),
         });
         return top;

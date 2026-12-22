@@ -15,19 +15,28 @@ public partial class DockWindow
     private static bool _countingTrash, _countAgain;
     private static RecycleBinNotice _trashNotice;
     private static DispatcherTimer _trashSoon, _trashLate;
+    private static readonly TimeSpan TrashSettle = TimeSpan.FromSeconds(1.5), TrashRest = TimeSpan.FromSeconds(30);
+    private static long _trashCounted = -100_000;
 
     private static void WatchTrash()
     {
         if (_trashSoon == null)
         {
             // A folder with thousands of files on its way to the bin sends a message for each: look once, a moment later.
-            _trashSoon = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1.5) };
+            _trashSoon = new DispatcherTimer(DispatcherPriority.Background) { Interval = TrashSettle };
             _trashSoon.Tick += (_, _) => { _trashSoon.Stop(); CheckTrash(); };
             // Programs that clean up a disk can empty the bin without a word.
             _trashLate = new DispatcherTimer(DispatcherPriority.Background);
             _trashLate.Tick += (_, _) => CheckTrash();
         }
-        _trashNotice ??= new RecycleBinNotice(() => { if (!_trashSoon.IsEnabled) _trashSoon.Start(); });
+        _trashNotice ??= new RecycleBinNotice(() =>
+        {
+            if (_trashSoon.IsEnabled) return;
+            // Programs that throw away files of their own all day long each time ask for the next count: not more than one every half minute.
+            var rest = TrashRest - TimeSpan.FromMilliseconds(Environment.TickCount64 - _trashCounted);
+            _trashSoon.Interval = rest > TrashSettle ? rest : TrashSettle;
+            _trashSoon.Start();
+        });
         _trashLate.Interval = _trashNotice.Working ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(1);
         _trashLate.Start();
     }
@@ -49,6 +58,7 @@ public partial class DockWindow
             do
             {
                 _countAgain = false;
+                _trashCounted = Environment.TickCount64;
                 if (await Task.Run(CountTrash) is not long count) return;
                 if (_trashFull == count > 0) continue;
                 ShellIcons.TrashFull = count > 0;

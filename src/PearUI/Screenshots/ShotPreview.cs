@@ -67,11 +67,15 @@ internal sealed class ShotPreview : OverlayWindow
         var close = Dot("\uE8BB", "Close", HorizontalAlignment.Left, Leave);
         var text = Dot("\uE8D2", "Copy the text in it", HorizontalAlignment.Right, () => { Leave(); _ = TextGrab.CopyTextAsync(ShotStore.ToGdi(picture)); });
 
+        var pin = Dot("\uE718", "Pin on top of other windows", HorizontalAlignment.Right, () => { Leave(); ShotPin.Pin(picture, screen); });
+        pin.Margin = new Thickness(5, 5, 31, 5);   // beside the other one
+
         var inside = new Grid { Clip = new RectangleGeometry(new Rect(0, 0, w, h), 9, 9) };
         inside.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2E)) });
         inside.Children.Add(image);
         inside.Children.Add(close);
         inside.Children.Add(text);
+        inside.Children.Add(pin);
         var card = new Border
         {
             Margin = new Thickness(22), CornerRadius = new CornerRadius(12), Padding = new Thickness(3), Background = Brushes.White, Cursor = Cursors.Hand, Child = inside, RenderTransform = _slide,
@@ -81,8 +85,8 @@ internal sealed class ShotPreview : OverlayWindow
         System.Windows.Automation.AutomationProperties.SetName(card, Loc.T("Click to mark it up, or drag it into another app"));
         Content = card;
 
-        card.MouseEnter += (_, _) => { _leave.Stop(); close.Visibility = text.Visibility = Visibility.Visible; };
-        card.MouseLeave += (_, _) => { if (!_busy) _leave.Start(); close.Visibility = text.Visibility = Visibility.Hidden; };
+        card.MouseEnter += (_, _) => { _leave.Stop(); close.Visibility = text.Visibility = pin.Visibility = Visibility.Visible; };
+        card.MouseLeave += (_, _) => { if (!_busy) _leave.Start(); close.Visibility = text.Visibility = pin.Visibility = Visibility.Hidden; };
         card.MouseLeftButtonDown += (_, e) => { _pressed = e.GetPosition(this); card.CaptureMouse(); };
         card.MouseMove += async (_, e) =>
         {

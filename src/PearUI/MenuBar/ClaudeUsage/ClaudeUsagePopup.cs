@@ -69,6 +69,11 @@ public sealed class ClaudeUsagePopup : BarPopup
             line.Children.Add(_state);
             line.Children.Add(texts);
             Root = PopupParts.Row(line, () => open(_session));
+            var mute = new MenuItem();
+            mute.Click += (_, _) => ClaudeSessionsService.Instance.Mute(_session, !ClaudeMutes.Has(_session));
+            Root.ContextMenu = new ContextMenu();
+            Root.ContextMenu.Items.Add(mute);
+            Root.ContextMenu.Opened += (_, _) => mute.Header = ClaudeMutes.Has(_session) ? "Unmute This Session" : "Mute This Session";
         }
 
         public void Show(ClaudeSession session, bool needsYou, DateTimeOffset now)
@@ -83,6 +88,7 @@ public sealed class ClaudeUsagePopup : BarPopup
             }
             string state = Loc.T(session.State switch { SessionState.Working => "Working", SessionState.Waiting => "Waiting for you", _ => needsYou ? "Finished" : "Idle" });
             _state.Text = state + " " + UsageText.Ago(now - session.Since);
+            if (ClaudeMutes.Has(session)) _state.Text += " · " + Loc.T("Muted");
             if (needsYou) _dot.Fill = ClaudeLook.Amber;
             else _dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, session.State == SessionState.Working ? "Brush.Text" : "Brush.SliderTrack");
             AutomationProperties.SetName(Root, $"{session.Name}, {session.Place}, {_state.Text}");
@@ -95,7 +101,7 @@ public sealed class ClaudeUsagePopup : BarPopup
     private readonly TextBlock _name = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, _mail = Soft(), _plan = Soft();
     private readonly Limit _week = new("Weekly"), _month = new("Monthly"), _session = new("Session");
     private readonly TextBlock _note = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap }, _synced = Soft();
-    private readonly Button _refresh;
+    private readonly Button _refresh, _signIn;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };   // "Synced 4s ago", only while the card is open
 
     public ClaudeUsagePopup() : base(340)
@@ -125,6 +131,11 @@ public sealed class ClaudeUsagePopup : BarPopup
         foreach (var limit in new[] { _week, _month, _session }) root.Children.Add(limit.Root);
         _note.Margin = new Thickness(0, 16, 0, 0);
         root.Children.Add(_note);
+        // The signing in happens there, between the user and Claude Code: PearUI only opens the terminal.
+        _signIn = new Button { Content = "Open Claude in a Terminal", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+        _signIn.SetResourceReference(StyleProperty, "AccentButton");
+        _signIn.Click += (_, _) => { CloseMenu(); RunClaude(); };
+        root.Children.Add(_signIn);
 
         _sessions.Children.Add(PopupParts.Line(new TextBlock { Text = "Sessions", FontSize = 13, FontWeight = FontWeights.SemiBold }, _working));
         // The rows' hover reaches past the text on both sides, so names line up with the rest of the card. About six rows show at once.
@@ -218,9 +229,20 @@ public sealed class ClaudeUsagePopup : BarPopup
             _ => "",
         };
         _note.Visibility = _note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _signIn.Visibility = usage.State is UsageState.NotSignedIn or UsageState.SignInExpired or UsageState.Refused ? Visibility.Visible : Visibility.Collapsed;
 
         _synced.Text = usage.Syncing ? Loc.T("Syncing…") : view?.SyncedAt is { } at ? Loc.F("Synced {0} ago", UsageText.Ago(now - at)) : Loc.T("Not synced yet");
         _refresh.Opacity = usage.Syncing ? 0.4 : 1;
+    }
+
+    private static async void RunClaude()
+    {
+        try
+        {
+            await Terminal.ShellCatalog.LookAsync();
+            Terminal.TerminalWindow.RunLine(Terminal.ShellCatalog.Default(), "claude");
+        }
+        catch (Exception ex) { ErrorLog.Note(ex); Launch.Terminal(); }
     }
 
     private static TextBlock Soft()

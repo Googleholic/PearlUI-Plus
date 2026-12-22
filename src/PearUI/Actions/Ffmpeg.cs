@@ -40,9 +40,9 @@ internal static class Ffmpeg
         foreach (char d in local) yield return d + @":\Program Files\ffmpeg\bin";
     }
 
-    private static Process Launch(IEnumerable<string> args, bool input)
+    private static Process Launch(IEnumerable<string> args, bool input, string program = null)
     {
-        var psi = new ProcessStartInfo(Find() ?? throw new InvalidOperationException(Loc.T("ffmpeg isn't on this PC any more.")))
+        var psi = new ProcessStartInfo(program ?? Find() ?? throw new InvalidOperationException(Loc.T("ffmpeg isn't on this PC any more.")))
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = input,
             StandardErrorEncoding = System.Text.Encoding.UTF8,
@@ -79,9 +79,49 @@ internal static class Ffmpeg
 
     public static void Webp(byte[] png, string output, CancellationToken stop) => Run(FfmpegArgs.Webp(output), png, stop, null, null);
 
-    private static void Run(List<string> args, byte[] input, CancellationToken stop, Action<string> onError, Action<string> onOutput)
+    /// <summary>One of the reel exports, or one pass of it, to its end. Throws like <see cref="Convert"/>.</summary>
+    /// <param name="seconds">How long the result will be; 0 when that isn't known.</param>
+    /// <param name="said">Gets every line ffmpeg writes about what it does, on another thread but never after this has returned.</param>
+    public static void Export(List<string> args, byte[] input, double seconds, CancellationToken stop, Action<double, double?> progress, Action<string> said = null)
     {
-        using var p = Launch(args, input != null);
+        OneAtATime.Wait(stop);
+        try
+        {
+            var started = Stopwatch.StartNew();
+            Run(args, input, stop, said, line =>
+            {
+                if (seconds <= 0 || FfmpegArgs.Position(line) is not double at) return;
+                double f = Math.Min(1, at / seconds);
+                progress(f, f > 0.02 && started.Elapsed.TotalSeconds > 3 ? started.Elapsed.TotalSeconds * (1 - f) / f : null);
+            });
+        }
+        finally { OneAtATime.Release(); }
+    }
+
+    /// <summary>What ffmpeg writes to standard output: a small picture.</summary>
+    public static byte[] Read(List<string> args, CancellationToken stop)
+    {
+        var output = new MemoryStream();
+        Run(args, null, stop, null, null, output);
+        return output.ToArray();
+    }
+
+    /// <summary>What a video is made of; null when that can't be read. Throws when there is no ffprobe beside ffmpeg.</summary>
+    public static ReelClip Look(string video, CancellationToken stop)
+    {
+        string ffprobe = Path.Combine(Path.GetDirectoryName(Find() ?? "") ?? "", "ffprobe.exe");
+        if (!Path.IsPathRooted(ffprobe) || !File.Exists(ffprobe)) throw new InvalidOperationException(Loc.T("Video details need ffmpeg, which isn't on this PC."));
+        var output = new MemoryStream();
+        try { Run(ReelArgs.Probe(video), null, stop, null, null, output, ffprobe); }
+        catch (InvalidOperationException) { return null; }
+        return ReelClip.Parse(System.Text.Encoding.UTF8.GetString(output.ToArray()));
+    }
+
+    /// <param name="raw">Takes standard output as it is, instead of line by line.</param>
+    private static void Run(List<string> args, byte[] input, CancellationToken stop, Action<string> onError, Action<string> onOutput, Stream raw = null, string program = null)
+    {
+        stop.ThrowIfCancellationRequested();
+        using var p = Launch(args, input != null, program);
         using var _ = stop.Register(() => { try { p.Kill(true); } catch { } });
         var tail = new Queue<string>();
         var errors = new Thread(() =>
@@ -99,7 +139,8 @@ internal static class Ffmpeg
         errors.Start();
         if (input != null)
             try { p.StandardInput.BaseStream.Write(input); p.StandardInput.Close(); } catch (IOException) { }   // it gave up early; its message says why
-        while (p.StandardOutput.ReadLine() is { } line) onOutput?.Invoke(line);
+        if (raw != null) p.StandardOutput.BaseStream.CopyTo(raw);
+        else while (p.StandardOutput.ReadLine() is { } line) onOutput?.Invoke(line);
         p.WaitForExit();
         errors.Join(2000);
         stop.ThrowIfCancellationRequested();
@@ -114,7 +155,7 @@ internal static class Ffmpeg
         if (Has("No space left")) return Loc.T("The disk is full.");
         if (Has("Permission denied")) return Loc.T("PearUI isn't allowed to save in that folder.");
         if (Has("Invalid data found") || Has("moov atom not found")) return Loc.T("The file is damaged or isn't a video.");
-        if (Has("Unknown encoder")) return Loc.T("This ffmpeg can't make that kind of file.");
+        if (Has("Unknown encoder") || Has("No such filter")) return Loc.T("This ffmpeg can't make that kind of file.");
         return lines.LastOrDefault(l => l.Contains("rror") && !l.StartsWith("Conversion failed")) ?? lines.LastOrDefault() ?? Loc.T("ffmpeg stopped without saying why.");
     }
 }

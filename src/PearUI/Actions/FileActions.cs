@@ -21,6 +21,9 @@ public static class FileActions
         public bool NeedsFfmpeg { get; init; }
         /// <summary>Takes a number typed after its name (a size in pixels).</summary>
         public bool TakesValue { get; init; }
+        /// <summary>How many files it is for: joining needs two, trimming is for one.</summary>
+        public int AtLeast { get; init; } = 1;
+        public int AtMost { get; init; } = int.MaxValue;
         public bool Offered => !NeedsFfmpeg || Ffmpeg.Available;
         /// <summary>Goes by the name alone, so a file that is only in the cloud is not fetched because a menu opens.</summary>
         public bool Fits(string path) => Files == null || (Files.Contains(Ext(path)) && !Not.Contains(Ext(path)));
@@ -60,6 +63,11 @@ public static class FileActions
         new("vid-mp3", "Extract Audio as MP3", Sound, "Video", Video, new("Extract Audio as MP3", "extract convert mp3 audio", Clips + " sound music"), (p, _) => Media(p, MediaJob.Mp3, "Extracting audio", null)) { NeedsFfmpeg = true },
         new("vid-wav", "Extract Audio as WAV", Sound, "Video", Video, new("Extract Audio as WAV", "extract convert wav audio", Clips + " sound music"), (p, _) => Media(p, MediaJob.Wav, "Extracting audio", null)) { NeedsFfmpeg = true },
         new("vid-gif", "Make a GIF", "\uF4A9", "Video", Video, new("Make a GIF", "make convert gif", Clips), (p, _) => Media(p, MediaJob.Gif, "Making a GIF", null)) { NeedsFfmpeg = true },
+        new("vid-reel", "Crop to 9:16", "\uE7A8", "Video", Video, new("Crop to 9:16", "crop reel vertical", Clips + " portrait story short 9x16"), (p, _) => ReelExports.Crop(p)) { NeedsFfmpeg = true },
+        new("vid-trim", "Trim…", "\uE8C6", "Video", Video, new("Trim", "trim cut shorten", Clips), (p, _) => ReelExports.Trim(p)) { NeedsFfmpeg = true, AtMost = 1 },
+        new("vid-loud", "Set Loudness for Social Video", Sound, "Video", Video, new("Set Loudness for Social Video", "set loudness normalise normalize volume", Clips + " audio sound reel lufs louder"), (p, _) => ReelExports.Loudness(p)) { NeedsFfmpeg = true },
+        new("vid-sheet", "Contact Sheet", "\uF0E2", "Video", Video, new("Contact Sheet", "contact sheet make", Clips + " frames grid pictures overview"), (p, _) => ReelExports.ContactSheet(p)) { NeedsFfmpeg = true },
+        new("vid-join", "Join Clips", "\uE8A9", "Video", Video, new("Join Clips", "join combine merge", Clips + " together one"), (p, _) => ReelExports.Join(p)) { NeedsFfmpeg = true, AtLeast = 2 },
 
         new("aud-mp3", "Convert to MP3", Sound, "Audio", Audio, new("Convert to MP3", "convert mp3", "audio sound music song file files"), (p, _) => Media(p, MediaJob.Mp3, "Converting to MP3", null)) { NeedsFfmpeg = true, Not = Set("mp3") },
         new("aud-wav", "Convert to WAV", Sound, "Audio", Audio, new("Convert to WAV", "convert wav", "audio sound music song file files"), (p, _) => Media(p, MediaJob.Wav, "Converting to WAV", null)) { NeedsFfmpeg = true, Not = Set("wav") },
@@ -70,7 +78,7 @@ public static class FileActions
 
     /// <summary>The ones that fit all of these files; quick enough to call while a menu opens.</summary>
     public static IReadOnlyList<FileAction> For(IReadOnlyList<string> paths) =>
-        paths is not { Count: > 0 } ? Array.Empty<FileAction>() : All.Where(k => paths.All(k.Fits) && k.Offered).Select(k => k.Action).ToList();
+        paths is not { Count: > 0 } ? Array.Empty<FileAction>() : All.Where(k => paths.Count >= k.AtLeast && paths.Count <= k.AtMost && paths.All(k.Fits) && k.Offered).Select(k => k.Action).ToList();
 
     // ---------- pictures ----------
     private static Task ToFormat(IReadOnlyList<string> paths, string ext, string title) => FileJob.Each(Loc.T(title), Photo, paths, (p, job) =>
@@ -129,7 +137,7 @@ public static class FileActions
         });
     });
 
-    private static string Left(double seconds) => seconds < 60 ? Loc.T("less than a minute left") : Loc.F("{0} min left", (int)Math.Ceiling(seconds / 60));
+    internal static string Left(double seconds) => seconds < 60 ? Loc.T("less than a minute left") : Loc.F("{0} min left", (int)Math.Ceiling(seconds / 60));
 
     // ---------- any file ----------
     private static Task Zip(IReadOnlyList<string> paths)

@@ -42,6 +42,9 @@ internal abstract class WidgetContent
     /// <summary>The widget was clicked (pressed and released without being dragged).</summary>
     public virtual void OnClick() { }
 
+    /// <summary>What this widget can do besides, for the top of its menu.</summary>
+    public virtual List<PearUI.Shell.GlassMenu.Entry> MenuEntries() => new();
+
     /// <summary>Nobody can see the widget now (a window over it, a full-screen game, a locked PC), or it can be seen again: then <see cref="Update"/> follows.</summary>
     public virtual void Rest(bool resting) { }
 

@@ -42,7 +42,7 @@ public sealed class CursorFinder
     private const double MaxScale = 2.4;   // how many times bigger the pointer grows when shaken
     private const int Pad = 150; // device pixels the overlay extends around the pointer's hot spot
 
-    private static readonly TimeSpan Moving = TimeSpan.FromMilliseconds(12), Still = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan Moving = TimeSpan.FromMilliseconds(12);
     private readonly DispatcherTimer _timer = new() { Interval = Moving };
     private readonly Axis _x = new(), _y = new();
     private Window _overlay;
@@ -64,11 +64,20 @@ public sealed class CursorFinder
         RestoreRealCursor();
         AppDomain.CurrentDomain.ProcessExit -= OnExit;
         AppDomain.CurrentDomain.ProcessExit += OnExit;
+        PointerWatch.Start(Wake);
+        Wake();
+    }
+
+    private void Wake()
+    {
+        if (_timer.IsEnabled) return;
+        _movedAt = Environment.TickCount64;
         _timer.Start();
     }
 
     public void Stop()
     {
+        PointerWatch.Stop(Wake);
         _timer.Stop();
         StopFrames();
         Shrink(immediate: true);
@@ -139,17 +148,17 @@ public sealed class CursorFinder
         long now = Environment.TickCount64;
         if (!Win32.GetCursorPos(out var p)) return;
 
-        // A pointer that lies still can't be shaken: look 10 times a second instead of 80 until it moves again. A shake takes several strokes, so
+        // A pointer that lies still can't be shaken: PointerWatch says when it moves again. A shake takes several strokes, so
         // the first tenth of a second is not missed.
         if (p.X != _at.X || p.Y != _at.Y)
         {
             _at = p;
             _movedAt = now;
-            if (_timer.Interval != Moving) _timer.Interval = Moving;
         }
         else if (!_grown && !_shrinking && !_realHidden && now - _movedAt > 700)
         {
-            if (_timer.Interval != Still) { _timer.Interval = Still; _x.Reset(); _y.Reset(); }
+            _timer.Stop();
+            _x.Reset(); _y.Reset();
             return;
         }
 

@@ -180,6 +180,8 @@ public sealed class WindowTracker : IDisposable
                 break;
             case Win32.EVENT_OBJECT_NAMECHANGE:
                 if (hwnd == ForegroundWindow) OnTitle();
+                // A window without a title is not on the list. Many get theirs just after they appear.
+                else if (IsAppWindow(hwnd, out _) && !Apps.Any(a => a.Windows.Any(w => w.Hwnd == hwnd))) QueueRefresh();
                 break;
             default:
                 // Only top-level windows matter; ignore the flood of child-window events.

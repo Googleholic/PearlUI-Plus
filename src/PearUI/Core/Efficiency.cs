@@ -5,7 +5,7 @@ namespace PearUI.Core;
 
 /// <summary>
 /// Whether Efficiency mode is on right now, and the event the rest of the app follows. "Auto" watches Windows'
-/// Energy Saver (a cheap read, every 5 seconds); the rules themselves live in EfficiencyPolicy.
+/// Energy Saver (a cheap read, every 15 seconds); the rules themselves live in EfficiencyPolicy.
 /// </summary>
 public static class Efficiency
 {
@@ -21,7 +21,7 @@ public static class Efficiency
     public static void Start()
     {
         if (_watch != null) return;
-        _watch = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
+        _watch = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
         _watch.Tick += (_, _) => Evaluate();
         SettingsStore.Changed += () => _watch.Dispatcher.BeginInvoke(Evaluate);
         Evaluate();

@@ -206,7 +206,7 @@ internal sealed class UpdateWindow : OverlayWindow
             _installing = false;
             _progress.IsIndeterminate = false;
             _progress.Visibility = Visibility.Collapsed;
-            _status.Text = "The update didn't work: " + ex.Message + " You can try again, or download it from the releases page.";
+            _status.Text = Loc.F("The update didn't work: {0} You can try again, or download it from the releases page.", ex.Message);
             _update.Content = "Try Again";
             _update.IsEnabled = _later.IsEnabled = _skip.IsEnabled = true;
         }

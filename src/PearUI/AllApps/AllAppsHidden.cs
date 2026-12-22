@@ -57,7 +57,7 @@ public sealed partial class AllAppsWindow
     private void UpdateHiddenButton(bool searching)
     {
         int count = HiddenApps().Count;
-        string label = _showHidden ? "Back to All Apps" : $"Hidden Apps ({count})";
+        string label = _showHidden ? Loc.T("Back to All Apps") : Loc.F("Hidden Apps ({0})", count);
         _hiddenIcon.Text = _showHidden ? "\uE72B" /* back arrow */ : "\uE7B3" /* eye */;
         _hiddenButton.ToolTip = label;
         System.Windows.Automation.AutomationProperties.SetName(_hiddenIcon, label);

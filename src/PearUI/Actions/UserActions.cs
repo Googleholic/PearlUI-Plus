@@ -48,6 +48,7 @@ namespace PearUI.Actions
             UserActionKind.Command => "\uE756",
             UserActionKind.Server => "\uE968",
             UserActionKind.File => "\uE8A5",
+            UserActionKind.Text => "\uE8D2",
             _ => "\uE8A7",
         };
 
@@ -57,6 +58,7 @@ namespace PearUI.Actions
             UserActionKind.Server => $"{a.Extra}: {a.Target}",
             UserActionKind.Email => Loc.T("New email"),
             UserActionKind.File => Loc.T(FileActions.All.FirstOrDefault(k => k.Id == a.Target)?.Name ?? ""),
+            UserActionKind.Text => SnippetText.Line(a.Target),
             _ => a.Target,
         };
 
@@ -78,16 +80,19 @@ namespace PearUI.Actions
                     if (string.IsNullOrWhiteSpace(a.Target)) return Loc.T("Type the command.");
                     if (ActionTemplate.ReadsTypedText(a.Target)) return Loc.T("{query} can't be used with a shell such as bash or sh: what you type could then run as a command. Start the program itself instead.");
                     return ActionTemplate.Remote(a.Target, "x") != null ? null : Loc.T("{query} has to stand by itself, not inside quotes with other text.");
+                case UserActionKind.Text: return string.IsNullOrWhiteSpace(a.Target) ? Loc.T("Type the text to paste.") : null;
                 default: return string.IsNullOrWhiteSpace(a.Target) ? Loc.T("Choose what to open.") : null;
             }
         }
 
         /// <summary>Does it. File actions are run by search, which knows the files.</summary>
-        public static void Run(UserAction a, string query)
+        /// <param name="window">Where a text is pasted.</param>
+        public static void Run(UserAction a, string query, IntPtr window = default)
         {
             if (Problem(a) is { } wrong) { ShortcutToast.Show(null, wrong); return; }
             switch (a.Kind)
             {
+                case UserActionKind.Text: Snippets.Paste(a, query, window); break;
                 case UserActionKind.Open: Launch.Open(Environment.ExpandEnvironmentVariables(a.Target.Trim().Trim('"'))); break;
                 case UserActionKind.Web: Launch.Open(ActionTemplate.WebUrl(a.Target, query)); break;
                 case UserActionKind.Email: Launch.Open(ActionTemplate.MailTo(a.Target, a.Extra, query)); break;
@@ -125,7 +130,7 @@ namespace PearUI.Actions
                 psi.FileName = Environment.ExpandEnvironmentVariables(args[0]);
                 foreach (string arg in args.Skip(1)) psi.ArgumentList.Add(arg);
             }
-            else psi.Arguments = "/c " + a.Target;
+            else psi.Arguments = "/s /c \"" + a.Target + "\"";   // /s: only these two quotes are taken off, not the first and the last of the command itself
             try { using var p = Process.Start(psi); ShortcutToast.Show(null, a.Name); }
             catch (Exception ex) { Outcome.Failed(null, a.Name, Glyph(a.Kind), ex.Message); }
         }

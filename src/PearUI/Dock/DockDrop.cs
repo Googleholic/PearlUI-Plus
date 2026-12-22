@@ -138,7 +138,7 @@ public partial class DockWindow
     private void UpdateTooltipFor(Item it)
     {
         if (it == null) return;
-        NameTipText.Text = it.Kind == Kind.Trash ? "Move to Recycle Bin" : it.Kind == Kind.Downloads ? "Move to Downloads" : it.Kind == Kind.Folder ? Loc.F("Put in {0}", it.Name) : "Open with " + it.Name;
+        NameTipText.Text = it.Kind == Kind.Trash ? "Move to Recycle Bin" : it.Kind == Kind.Downloads ? "Move to Downloads" : it.Kind == Kind.Folder ? Loc.F("Put in {0}", it.Name) : Loc.F("Open with {0}", it.Name);
     }
 
     // ===================== Downloads stack =====================

@@ -10,15 +10,17 @@ internal sealed class FolderWatch : IDisposable
 {
     private readonly string _path;
     private readonly Action _changed;
+    private readonly string[] _only;
     private readonly object _lock = new();
     private FileSystemWatcher _watcher;
     private DateTime? _read, _ready;
     private volatile bool _closed;
 
     /// <param name="changed">Called on any thread.</param>
-    public FolderWatch(string path, Action changed)
+    /// <param name="only">The names that matter; all of them when there are none.</param>
+    public FolderWatch(string path, Action changed, params string[] only)
     {
-        (_path, _changed) = (path, changed);
+        (_path, _changed, _only) = (path, changed, only);
         _ = Disk.Ask(path, Start, () => !_closed);
     }
 
@@ -29,6 +31,7 @@ internal sealed class FolderWatch : IDisposable
         {
             w = new FileSystemWatcher(_path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size };
             FileSystemEventHandler h = (_, _) => Tell();
+            foreach (string name in _only) w.Filters.Add(name);
             w.Created += h; w.Deleted += h; w.Changed += h;
             w.Renamed += (_, _) => Tell();
             w.Error += (_, _) => Tell();   // more changed at once than Windows could say, or the folder is gone: it is read again

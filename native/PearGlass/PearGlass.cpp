@@ -45,6 +45,10 @@ ComPtr<ID3D11DeviceContext> g_context;
 ComPtr<ID3D11VertexShader> g_full;
 ComPtr<ID3D11PixelShader> g_blur, g_draw, g_differs;
 ComPtr<ID3D11Query> g_any;
+ComPtr<ID3D11Fence> g_done;   // both null when this Windows has no fences for Direct3D 11
+ComPtr<ID3D11DeviceContext4> g_signal;
+UINT64 g_asked = 0;
+HANDLE g_answered = nullptr;
 ComPtr<ID3D11SamplerState> g_smooth;
 ComPtr<ID3D11Buffer> g_constants;
 
@@ -139,9 +143,14 @@ struct Glass
         g_context->PSSetShaderResources(0, 2, none);
         BOOL any = TRUE;
         HRESULT hr;
-        // Nearly always answered at once. While something else keeps the graphics card busy, this thread sleeps instead of asking without a
-        // pause, and after about 30 ms the picture simply counts as new.
-        for (int i = 0; (hr = g_context->GetData(g_any.Get(), &any, sizeof any, 0)) == S_FALSE && i < 130; i++)
+        // The graphics card says when it is done, so this thread sleeps once instead of asking again and again (this runs all day for the Dock).
+        // After 30 ms the picture simply counts as new.
+        if (g_done && SUCCEEDED(g_signal->Signal(g_done.Get(), ++g_asked)) && SUCCEEDED(g_done->SetEventOnCompletion(g_asked, g_answered)))
+        {
+            g_context->Flush();
+            WaitForSingleObject(g_answered, 30);
+        }
+        for (int i = 0; (hr = g_context->GetData(g_any.Get(), &any, sizeof any, 0)) == S_FALSE && !g_done && i < 130; i++)
             if (i >= 100) Sleep(1); else if (i > 50) SwitchToThread();
         return hr != S_OK || any;
     }
@@ -167,11 +176,16 @@ struct Glass
 HRESULT CreateDevice()
 {
     if (g_device && SUCCEEDED(g_device->GetDeviceRemovedReason())) return S_OK;
-    g_device.Reset(); g_context.Reset();
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &g_device, nullptr, &g_context);
+    g_device.Reset(); g_context.Reset(); g_done.Reset(); g_signal.Reset();
+    // The few triangles of the glass don't need the driver's own worker threads: about 35 fewer. (One that wakes up now and then stays.)
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, nullptr, 0, D3D11_SDK_VERSION, &g_device, nullptr, &g_context);
     if (FAILED(hr)) return hr;
     ComPtr<ID3D11Multithread> threads;   // the capture uses the same device from its own thread
     if (SUCCEEDED(g_context.As(&threads))) threads->SetMultithreadProtected(TRUE);
+    ComPtr<ID3D11Device5> fences;
+    if (!g_answered) g_answered = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_asked = 0;
+    if (!g_answered || FAILED(g_device.As(&fences)) || FAILED(g_context.As(&g_signal)) || FAILED(fences->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(&g_done)))) g_done.Reset();
 
     hr = g_device->CreateVertexShader(g_Full, sizeof g_Full, nullptr, g_full.ReleaseAndGetAddressOf());
     if (SUCCEEDED(hr)) hr = g_device->CreatePixelShader(g_Blur, sizeof g_Blur, nullptr, g_blur.ReleaseAndGetAddressOf());

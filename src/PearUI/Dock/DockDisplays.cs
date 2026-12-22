@@ -61,26 +61,76 @@ namespace PearUI.Dock
 
         // ===================== shared timers =====================
         private static DispatcherTimer _slowTimer;
-        private static bool _skip;
 
         private static void StartTimers()
         {
             if (_slowTimer == null)
             {
                 _slowTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-                _slowTimer.Tick += (_, _) => { foreach (var dock in Docks.ToArray()) dock.SlowTick(); };
+                _slowTimer.Tick += (_, _) => { foreach (var dock in Docks.ToArray()) dock.SlowTick(); LookAtEdges(); };
             }
-            FullScreenWatch.Add(QuickTick);
+            if (!_edgesWatched)
+            {
+                _edgesWatched = true;
+                FullScreenWatch.Add(QuickTick);
+                PearUI.Shell.PointerWatch.Start(LookAtEdges);
+                WindowTracker.Instance.AppsChanged += WindowsChanged;
+                WindowTracker.Instance.ForegroundChanged += FrontChanged;
+                WindowTracker.Instance.ForegroundMoved += WindowMoved;
+            }
             _slowTimer.Start();
             WatchTrash();
         }
 
-        /// <summary>With every check for full-screen apps. The rest (auto-hide, previews) goes half as often in Efficiency mode.</summary>
         private static void QuickTick()
         {
-            Frames.Clear();
-            _skip = Efficiency.Active && !_skip;
-            foreach (var dock in Docks.ToArray()) if (_skip) dock.CheckFullScreen(); else dock.EdgeTick();
+            foreach (var dock in Docks.ToArray()) dock.CheckFullScreen();
+        }
+
+        // ---------- auto-hide and previews ----------
+        // They are looked at while the pointer moves and when a window does, and on a timer only for as long as something is about to happen:
+        // a Dock that is to go away, a preview that is to open or close. With the pointer at rest elsewhere there is nothing to do at all.
+        private static bool _edgesWatched;
+        private static DispatcherTimer _edgeTimer;
+        private static long _lookUntil;
+        private static IntPtr _frontSeen;
+
+        private static void LookAtEdges()
+        {
+            if (Environment.TickCount64 - _framesAt >= 500) ForgetFrames();
+            bool more = Environment.TickCount64 < _lookUntil;
+            foreach (var dock in Docks.ToArray()) more |= dock.EdgeTick();
+            if (!more) { _edgeTimer?.Stop(); return; }
+            if (_edgeTimer == null)
+            {
+                _edgeTimer = new DispatcherTimer();
+                _edgeTimer.Tick += (_, _) => LookAtEdges();
+            }
+            if (_edgeTimer.IsEnabled) return;
+            _edgeTimer.Interval = Efficiency.Interval(Poll.DockEdge);
+            _edgeTimer.Start();
+        }
+
+        /// <summary>Not for a window in front that only has another title.</summary>
+        private static void FrontChanged()
+        {
+            if (WindowTracker.Instance.ForegroundWindow == _frontSeen) return;
+            _frontSeen = WindowTracker.Instance.ForegroundWindow;
+            WindowsChanged();
+        }
+
+        /// <summary>A window that opens, closes or comes back is still on its way for a moment, so the looking goes on a little.</summary>
+        private static void WindowsChanged()
+        {
+            ForgetFrames();
+            _lookUntil = Environment.TickCount64 + 800;
+            LookAtEdges();
+        }
+
+        private static void WindowMoved(IntPtr hwnd)
+        {
+            Frames.Remove(hwnd);
+            if (S.DockAutoHide) LookAtEdges();
         }
 
         /// <summary>A Dock closed: with the last one, the shared work stops.</summary>
@@ -88,13 +138,22 @@ namespace PearUI.Dock
         {
             Docks.Remove(this);
             if (Docks.Count > 0) return;
+            _edgesWatched = false;
             FullScreenWatch.Remove(QuickTick);
+            PearUI.Shell.PointerWatch.Stop(LookAtEdges);
+            WindowTracker.Instance.AppsChanged -= WindowsChanged;
+            WindowTracker.Instance.ForegroundChanged -= FrontChanged;
+            WindowTracker.Instance.ForegroundMoved -= WindowMoved;
+            _edgeTimer?.Stop();
             _slowTimer?.Stop();
             UnwatchTrash();
             Pictures.Clear();
         }
 
-        private static readonly Dictionary<IntPtr, Win32.RECT?> Frames = new();   // asked at most once per tick, however many Docks there are
+        private static readonly Dictionary<IntPtr, Win32.RECT?> Frames = new();   // asked twice a second at most, and after a window opened, closed or moved, however many Docks there are
+        private static long _framesAt;
+
+        private static void ForgetFrames() { Frames.Clear(); _framesAt = Environment.TickCount64; }
 
         /// <summary>Where a window is on the screen right now; null while it is not shown.</summary>
         private static Win32.RECT? FrameOf(IntPtr hwnd)

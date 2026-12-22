@@ -27,9 +27,13 @@ internal sealed class WindowPreviewPopup : OverlayWindow
     private readonly WrapPanel _row = new() { Margin = new Thickness(8) };   // a second row where a narrow monitor has no room
     public string AppKey { get; }
 
-    public WindowPreviewPopup(RunningApp app, string fallbackName) : base(SurfaceKind.Popup, noActivate: true, liquid: true)
+    private readonly WindowPeek _peek;
+
+    /// <param name="dock">The Dock's window: what a peek shows goes under it.</param>
+    public WindowPreviewPopup(RunningApp app, string fallbackName, IntPtr dock) : base(SurfaceKind.Popup, noActivate: true, liquid: true)
     {
         AppKey = app.Key;
+        _peek = new WindowPeek(dock);
         Title = "PearUI Window Preview";
         FallbackCornerRadius = 14;
         SizeToContent = SizeToContent.WidthAndHeight;
@@ -37,7 +41,7 @@ internal sealed class WindowPreviewPopup : OverlayWindow
 
         foreach (var w in app.Windows.Take(8)) _row.Children.Add(MakeCard(w, fallbackName));
         Content = _row;
-        Closed += (_, _) => ReleaseThumbs();
+        Closed += (_, _) => { _peek.Close(); ReleaseThumbs(); };
     }
 
     private UIElement MakeCard(AppWindow w, string fallbackName)
@@ -65,8 +69,8 @@ internal sealed class WindowPreviewPopup : OverlayWindow
         _cards.Add(card);
 
         var hwnd = w.Hwnd;
-        frame.MouseEnter += (_, _) => { frame.SetResourceReference(Border.BackgroundProperty, "Brush.Hover"); close.Opacity = 0.7; };
-        frame.MouseLeave += (_, _) => { frame.Background = Brushes.Transparent; close.Opacity = 0; };
+        frame.MouseEnter += (_, _) => { frame.SetResourceReference(Border.BackgroundProperty, "Brush.Hover"); close.Opacity = 0.7; _peek.Want(hwnd); };
+        frame.MouseLeave += (_, _) => { frame.Background = Brushes.Transparent; close.Opacity = 0; _peek.Leave(hwnd); };
         close.MouseEnter += (_, _) => close.Opacity = 1;
         close.MouseLeftButtonUp += (_, e) =>
         {

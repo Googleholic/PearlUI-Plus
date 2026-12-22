@@ -19,8 +19,8 @@ internal static class NotificationCards
     {
         var d = DateTime.Now - t;
         if (d.TotalSeconds < 45) return Loc.T("now");
-        if (d.TotalMinutes < 60) return Loc.T((int)Math.Max(1, d.TotalMinutes) + "m ago");
-        if (d.TotalHours < 24) return Loc.T((int)d.TotalHours + "h ago");
+        if (d.TotalMinutes < 60) return Loc.F("{0}m ago", (int)Math.Max(1, d.TotalMinutes));
+        if (d.TotalHours < 24) return Loc.F("{0}h ago", (int)d.TotalHours);
         return t.ToString("d MMM");
     }
 
@@ -107,10 +107,13 @@ internal static class NotificationCards
         var iconHost = new Grid { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 12, 0) };
         iconHost.Children.Add(tile);
         iconHost.Children.Add(icon);
-        var tileRef = tile;
-        var dp = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(Image));
-        dp.AddValueChanged(icon, (_, _) => { if (icon.Source != null) tileRef.Visibility = Visibility.Collapsed; });
-        if (icon.Source != null) tileRef.Visibility = Visibility.Collapsed;
+        // A trigger, not DependencyPropertyDescriptor.AddValueChanged: that keeps every card ever built in memory.
+        var untilIcon = new Style(typeof(Border));
+        untilIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed));
+        var noIcon = new DataTrigger { Binding = new System.Windows.Data.Binding(nameof(Image.Source)) { Source = icon }, Value = null };
+        noIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible));
+        untilIcon.Triggers.Add(noIcon);
+        tile.Style = untilIcon;
         var col = new StackPanel();
         col.Children.Add(head); col.Children.Add(title); col.Children.Add(body);
 
@@ -189,8 +192,7 @@ internal static class NotificationBanners
     {
         public readonly NotificationItem Item;
         public bool Hovered;
-        public DateTime Until = DateTime.Now.AddSeconds(7);
-        public double HeightPx;
+        public DateTime Until = DateTime.UtcNow.AddSeconds(7);
         public double BaseLeft;   // where it rests (DIPs)
 
         private ImageBrush _blur;
@@ -271,7 +273,7 @@ internal static class NotificationBanners
             }
             else Content = new Border { Padding = new Thickness(4), Child = card };
             MouseEnter += (_, _) => Hovered = true;
-            MouseLeave += (_, _) => { Hovered = false; Until = DateTime.Now.AddSeconds(3); };
+            MouseLeave += (_, _) => { Hovered = false; Until = DateTime.UtcNow.AddSeconds(3); };
         }
     }
 
@@ -287,12 +289,17 @@ internal static class NotificationBanners
         if (_started) return;
         _started = true;
         NotificationService.Instance.Arrived += Show;
-        Tick.Tick += (_, _) =>
-        {
-            foreach (var b in Open.ToList())
-                if (!b.Hovered && DateTime.Now > b.Until) Remove(b, false);
-        };
-        Tick.Start();
+        Tick.Tick -= OnTick;
+        Tick.Tick += OnTick;
+        if (Open.Count > 0) Tick.Start();
+    }
+
+    /// <summary>Only runs while a banner is showing.</summary>
+    private static void OnTick(object sender, EventArgs e)
+    {
+        foreach (var b in Open.ToList())
+            if (!b.Hovered && DateTime.UtcNow > b.Until) Remove(b, false);
+        if (Open.Count == 0) Tick.Stop();
     }
 
     public static void Stop()
@@ -320,6 +327,7 @@ internal static class NotificationBanners
             Remove(banner, clicked);
         }, Swipe);
         Open.Insert(0, b);
+        Tick.Start();
         while (Open.Count > 4) Remove(Open[^1], false);
 
         b.Opacity = 0;
@@ -329,17 +337,23 @@ internal static class NotificationBanners
     }
 
     /// <summary>A banner of PearUI's own (a timer that is over). It shows whatever the notification settings are: the user asked for it.</summary>
-    internal static void ShowOwn(string title, string body)
+    /// <param name="clicked">What a click does besides closing it.</param>
+    internal static void ShowOwn(string title, string body, Action clicked = null)
     {
         if (GameDetector.IsGameInFront()) return;
         var n = new NotificationItem { AppName = "PearUI", IconSource = Environment.ProcessPath, Title = title, Body = body ?? "", Arrived = DateTime.Now };
-        var b = new Banner(n, Remove, Swipe) { Until = DateTime.Now.AddSeconds(30) };
+        var b = new Banner(n, (banner, click) =>
+        {
+            if (!Open.Contains(banner)) return;   // a second click while it fades
+            Remove(banner, click);
+            if (click && clicked != null) banner.Dispatcher.BeginInvoke(clicked);   // once the click itself is over
+        }, Swipe) { Until = DateTime.UtcNow.AddSeconds(30) };
         Open.Insert(0, b);
         b.Opacity = 0;
         b.Show();
         b.UpdateLayout();
         Layout(newest: b);
-        if (_started) return;   // otherwise nothing is watching the clock
+        if (_started) { Tick.Start(); return; }   // otherwise nothing is watching the clock
         var end = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         end.Tick += (_, _) => { end.Stop(); Remove(b, false); };
         end.Start();
@@ -376,7 +390,7 @@ internal static class NotificationBanners
             b.BeginAnimation(Window.OpacityProperty, null);
             b.Opacity = 1;
             b.Hovered = false;
-            b.Until = DateTime.Now.AddSeconds(3);
+            b.Until = DateTime.UtcNow.AddSeconds(3);
         }
     }
 

@@ -153,7 +153,7 @@ public sealed class MacContextMenu : IDisposable
                 else
                 {
                     string folder = desktop ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
-                                            : QuickLook.ExplorerFolder(root, null);
+                                            : ShellSelection.Folder(root);
                     if (folder == null) { Log("  -> Windows menu (could not find the folder)"); Replay(false); return; }
                     Log($"  -> background menu for {folder} ({clock.ElapsedMilliseconds} ms)");
                     Application.Current?.Dispatcher.BeginInvoke(() => ShowMenu(pt, BackgroundMenu(root, folder, desktop)));
@@ -206,30 +206,19 @@ public sealed class MacContextMenu : IDisposable
     private static ItemPlan PlanItem(IntPtr root, string cls, AutomationElement item)
     {
         string name = item.Current.Name;
-        bool wasSelected = false;
-        object pattern;
-        if (item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern))
-        {
-            var sel = (SelectionItemPattern)pattern;
-            wasSelected = sel.Current.IsSelected;
-            if (!wasSelected) { try { sel.Select(); } catch { } } // like Finder: right-clicking selects the item
-        }
+        if (!item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object pattern)) return null;
+        var sel = (SelectionItemPattern)pattern;
+        bool wasSelected = sel.Current.IsSelected;
+        if (!wasSelected) sel.Select(); // like Finder: right-clicking selects the item
 
-        if (cls is "Progman" or "WorkerW")
+        // Selected on the screen, but the window may need a moment before it says so when asked.
+        bool desktop = cls is "Progman" or "WorkerW";
+        for (int attempt = 0; attempt < 10; attempt++)
         {
-            string p = QuickLook.FindOnDesktop(name);
-            return p == null ? null : new ItemPlan(new List<string> { p }, name);
+            if (sel.Current.IsSelected && ShellSelection.ClickedOn(name, wasSelected, ShellSelection.Selected(root, desktop), p => File.Exists(p) || Directory.Exists(p)) is { } paths)
+                return new ItemPlan(paths, name);
+            Thread.Sleep(40);
         }
-
-        if (wasSelected)
-        {
-            var many = QuickLook.ExplorerSelection(root);
-            if (many.Count > 1 && many.Any(p => QuickLook.NameMatches(p, name))) return new ItemPlan(many, name);
-        }
-        string folder = QuickLook.ExplorerFolder(root, name);
-        if (folder == null) return null;
-        foreach (var entry in Directory.EnumerateFileSystemEntries(folder))
-            if (QuickLook.NameMatches(entry, name)) return new ItemPlan(new List<string> { entry }, name);
         return null;
     }
 
@@ -251,6 +240,7 @@ public sealed class MacContextMenu : IDisposable
         if (!multiple)
         {
             if (isDir) list.Add(Item("Open in Terminal", () => Launch.Terminal(true, first)));
+            if (isDir && Actions.AskClaude.Offered) list.Add(Item("Start Claude Here", () => Actions.AskClaude.Here(first)));
             if (!isDir) list.Add(Item("Open With…", () => Process.Start(new ProcessStartInfo("rundll32.exe", "shell32.dll,OpenAs_RunDLL " + first) { UseShellExecute = false })));
             list.Add(Item(Loc.F("Quick Look {0}", label), () => QuickLook.Instance.ShowFor(first, window), "Space"));
         }
@@ -287,6 +277,7 @@ public sealed class MacContextMenu : IDisposable
             Item("Get Info", () => ShowProperties(folder)),
             Item("Open in Terminal", () => Launch.Terminal(true, folder)),
         };
+        if (Actions.AskClaude.Offered) list.Add(Item("Start Claude Here", () => Actions.AskClaude.Here(folder)));
         if (desktop)
         {
             list.Add(null);
@@ -379,7 +370,8 @@ public sealed class MacContextMenu : IDisposable
         try
         {
             string dir = Path.GetDirectoryName(path);
-            File.Copy(path, Unique(dir, Path.GetFileNameWithoutExtension(path), Path.GetExtension(path), " copy"));
+            string copy = Unique(dir, Path.GetFileNameWithoutExtension(path), Path.GetExtension(path), " copy");
+            Task.Run(() => { try { File.Copy(path, copy); } catch (Exception quiet) { ErrorLog.Note(quiet); } });   // a big file would freeze the bar and Dock
         }
         catch { }
     }
@@ -390,9 +382,10 @@ public sealed class MacContextMenu : IDisposable
         {
             string dir = Path.GetDirectoryName(path.TrimEnd('\\'));
             string name = Path.GetFileName(path.TrimEnd('\\'));
+            // By its full path, not whatever tar.exe is in that folder; and a file called "-something" or "@something" is a name, not an option.
             string zip = Unique(dir, Path.GetFileNameWithoutExtension(name) is { Length: > 0 } n && File.Exists(path) ? n : name, ".zip", "");
-            var psi = new ProcessStartInfo("tar.exe") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = dir };
-            foreach (var a in new[] { "-a", "-c", "-f", zip, name }) psi.ArgumentList.Add(a);
+            var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe")) { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = dir };
+            foreach (var a in new[] { "-a", "-c", "-f", zip, name[0] is '-' or '@' ? "./" + name : name }) psi.ArgumentList.Add(a);
             Process.Start(psi);
         }
         catch { }

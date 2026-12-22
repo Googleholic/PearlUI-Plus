@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using PearUI.Core;
 
 namespace PearUI.Shell;
@@ -53,7 +54,16 @@ public sealed class StartMenuBlocker : IDisposable
         _replaceStart = replaceStart;
         _proc = Callback;
         _hook = InputHookThread.Install(WH_KEYBOARD_LL, _proc);
+        SystemEvents.SessionSwitch += OnSessionSwitch;
     }
+
+    private volatile bool _forget;
+
+    /// <summary>
+    /// The PC was locked or unlocked: keys let go on the lock screen (the Windows key of Win+L) are never seen here and would count as held for
+    /// ever, so that a plain letter ran a shortcut. The key record belongs to the hook thread, which clears it at the next key.
+    /// </summary>
+    private void OnSessionSwitch(object sender, SessionSwitchEventArgs e) => _forget = true;
 
     private static bool IsModifier(uint vk) => vk is 0x10 or 0x11 or 0x12 or (>= 0xA0 and <= 0xA5);
 
@@ -95,6 +105,13 @@ public sealed class StartMenuBlocker : IDisposable
             var k = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             if ((k.flags & LLKHF_INJECTED) == 0) // PearUI's own keystrokes pass straight through
             {
+                if (_forget)
+                {
+                    _forget = false;
+                    _winDown = _otherKey = _held = _swallowedCombo = false;
+                    _modsHeld.Clear();
+                    _consumed.Clear();
+                }
                 int msg = wParam.ToInt32();
                 bool down = msg is WM_KEYDOWN or WM_SYSKEYDOWN, up = msg is WM_KEYUP or WM_SYSKEYUP;
                 bool isWin = k.vkCode is VK_LWIN or VK_RWIN;
@@ -193,6 +210,7 @@ public sealed class StartMenuBlocker : IDisposable
 
     public void Dispose()
     {
+        SystemEvents.SessionSwitch -= OnSessionSwitch;
         if (_hook != IntPtr.Zero) InputHookThread.Uninstall(_hook);
         _hook = IntPtr.Zero;
     }

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using PearUI.Core;
 using PearUI.Native;
 
@@ -23,8 +24,17 @@ public sealed class CaptionButtonHider : IDisposable
         Apply();
     }
 
+    // Written on the window itself, so a PearUI that was ended without a chance to clean up still knows its windows the next time.
+    private const string Mark = "PearUI.NoCaptionButtons";
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProp(IntPtr hwnd, string name, IntPtr value);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr hwnd, string name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr RemoveProp(IntPtr hwnd, string name);
+
     public void Apply()
     {
+        foreach (var app in WindowTracker.Instance.Apps)
+            foreach (var w in app.Windows)
+                if (!_changed.Contains(w.Hwnd) && GetProp(w.Hwnd, Mark) != IntPtr.Zero) _changed.Add(w.Hwnd);
         if (!SettingsStore.Current.HideWindowsCaptionButtons)
         {
             RestoreAll();
@@ -53,6 +63,7 @@ public sealed class CaptionButtonHider : IDisposable
         if ((Win32.GetWindowLongPtr(hwnd, Win32.GWL_STYLE).ToInt64() & WS_SYSMENU) != 0) return; // not allowed (elevated app)
         Win32.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
             Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        SetProp(hwnd, Mark, new IntPtr(1));
         _changed.Add(hwnd);
     }
 
@@ -63,6 +74,7 @@ public sealed class CaptionButtonHider : IDisposable
             if (!Win32.IsWindow(hwnd)) continue;
             long style = Win32.GetWindowLongPtr(hwnd, Win32.GWL_STYLE).ToInt64();
             Win32.SetWindowLongPtr(hwnd, Win32.GWL_STYLE, new IntPtr(style | WS_SYSMENU));
+            RemoveProp(hwnd, Mark);
             Win32.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }

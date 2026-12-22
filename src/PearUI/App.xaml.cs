@@ -49,6 +49,7 @@ public partial class App : Application
     private AppSettings _applied;
     private DispatcherTimer _displayDebounce;
     private bool _quitting;
+    private bool _ownsShell;      // this copy runs the shell; helper copies (--info, --services...) and a second start don't, and must leave it alone
     private bool _foldersTaken;   // Finder opens folders for Windows now (FolderDefault)
 
     public bool LauncherHotkeyOk { get; private set; } = true;
@@ -84,6 +85,7 @@ public partial class App : Application
         if (e.Args.Any(a => a.Equals("--restore-taskbar", StringComparison.OrdinalIgnoreCase)))
         {
             try { TaskbarController.RestoreIfCrashed(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+            try { Core.NotificationService.RestoreBanners(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
             try { Finder.FolderDefault.Set(false); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // or folders would need a PearUI that is gone
             Shutdown();
             return;
@@ -123,6 +125,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        _ownsShell = true;   // from here on Cleanup puts Windows back (also for --quit after a crash)
         if (quitRequested) { Shutdown(); return; }
 
         // Get the shell up first while everything else is still loading at sign-in.
@@ -152,7 +155,7 @@ public partial class App : Application
         Guard("app list", () =>
         {
             _ = AppCatalog.Instance.LoadAsync();
-            AppCatalog.Instance.Loaded += () => Dispatcher.BeginInvoke(() => WindowTracker.Instance.Refresh());
+            AppCatalog.Instance.Loaded += () => Dispatcher.BeginInvoke(() => { WindowTracker.Instance.ForgetNames(); WindowTracker.Instance.Refresh(); });
             // Warm every icon in the background so the Dock, All Apps and search show them instantly.
             ShellIcons.Prefetch(SettingsStore.Current.PinnedApps.Select(p => AppCatalog.Instance.IconFor(p.Target)), ShellIcons.PixelsFor(SettingsStore.Current.DockMagnifiedSize * 1.25));
             AppCatalog.Instance.Loaded += () => ShellIcons.Prefetch(AppCatalog.Instance.Apps.Select(a => a.IconSource), ShellIcons.PixelsFor(96));
@@ -203,7 +206,11 @@ public partial class App : Application
         Guard("workspaces", Workspaces.WorkspaceManager.Start);
         Guard("update checks", StartUpdateChecks);
         Guard("memory trimmer", MemoryTrimmer.Start);
+        Guard("saved icons", ShellIcons.TidyLater);
         Guard("live activities", MenuBar.ActivitySources.Start);
+        Guard("focus in calls", ControlCenter.AutoFocus.Start);
+        Guard("vpn", MenuBar.Vpn.VpnService.Instance.Start);
+        Guard("oled care", Shell.OledCare.Start);
 
         // The High priority above is for sign-in only: once everything has loaded, go back to Normal, as Explorer runs.
         var settle = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(30) };
@@ -219,6 +226,8 @@ public partial class App : Application
             Dispatcher.BeginInvoke(() => Launch.Terminal(), DispatcherPriority.ApplicationIdle);
     }
 
+    private bool _prewarmHooked;
+
     private void CreatePopups()
     {
         System.Threading.Tasks.Task.Run(Shell.LiquidLens.Warm);
@@ -228,7 +237,11 @@ public partial class App : Application
         _launcher = new LauncherWindow();
         _controlCenter = new ControlCenterWindow();
         _allApps = new AllApps.AllAppsWindow();
-        AppCatalog.Instance.Loaded += () => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(_allApps.Prewarm));
+        if (!_prewarmHooked)   // once: this runs again each time glass is switched
+        {
+            _prewarmHooked = true;
+            AppCatalog.Instance.Loaded += () => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => _allApps?.Prewarm());
+        }
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(_allApps.Prewarm));
     }
 
@@ -259,11 +272,11 @@ public partial class App : Application
     private void ApplySettings(bool initial)
     {
         var s = SettingsStore.Current;
-        var a = _applied;
+        var a = _applied;   // compared with below, so it stays as it was even after the glass was switched
         bool changed(Func<AppSettings, object> f) => initial || !Equals(f(a), f(s));
 
         Guard("apply theme", ThemeManager.Apply);
-        if (!initial && changed(x => x.UseBlur)) { CheckGlassMode(); a = Clone(s); }
+        if (!initial && changed(x => x.UseBlur)) CheckGlassMode();
 
         Guard("stage manager setting", () =>
         {
@@ -782,6 +795,8 @@ public partial class App : Application
 
     private void Cleanup()
     {
+        if (!_ownsShell) return;
+        SettingsStore.Flush();   // first: Windows gives little time when it shuts down
         // Folders open in File Explorer again. Only for the copy that took them over: this also runs when a second copy ends at once.
         if (_foldersTaken) try { _foldersTaken = false; Finder.FolderDefault.Set(false); Finder.FolderRequests.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         try { Core.ClipboardHistory.Instance.SaveNow(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
@@ -791,7 +806,7 @@ public partial class App : Application
         try { Shell.CursorFinder.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         try { Shell.QuickLook.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         try { Shell.AppSwitcher.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // Alt+Tab is Windows' own again
-        try { MenuBar.NotificationBanners.Stop(); Core.NotificationService.RestoreBanners(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // Windows' banners come back
+        try { MenuBar.NotificationBanners.Stop(); Core.NotificationService.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // Windows' banners come back
         try { Shell.MacContextMenu.Instance.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         try { TaskbarController.Show(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         try { _hotCorners?.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
@@ -824,12 +839,13 @@ public partial class App : Application
         try { Finder.Renames.Stop(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // a moment for files that are being renamed
         try { Actions.FileJob.StopAll(); } catch (Exception quiet) { ErrorLog.Note(quiet); }   // half-made files go, ffmpeg stops
         try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; } } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        SettingsStore.Flush();   // what the steps above saved, before a copy that waits for this one reads the file
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        Cleanup();
-        try { _mutex?.ReleaseMutex(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+        if (!_quitting) Cleanup();   // Quit has done it already
+        if (_ownsShell) try { _mutex?.ReleaseMutex(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         base.OnExit(e);
     }
 

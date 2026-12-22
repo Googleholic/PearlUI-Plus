@@ -21,6 +21,7 @@ function Assert-Running($what) {
 Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS='
 $is = (Get-Item $exe).VersionInfo.FileVersion
 if ($is -ne $Version) { throw "Installed $is, expected $Version" }
+foreach ($f in 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'DOTNET-THIRD-PARTY-NOTICES.txt') { if (-not (Test-Path (Join-Path $app $f))) { throw "$f was not installed" } }
 Write-Host "OK  installed $is"
 Start-Process $exe -WorkingDirectory $app
 Assert-Running 'it starts and stays up'

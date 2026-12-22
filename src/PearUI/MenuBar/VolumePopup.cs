@@ -29,9 +29,24 @@ public sealed class VolumePopup : BarPopup
         root.Children.Add(_apps);
         Content = root;
         Refresh();
-        BuildOutputs();
-        BuildApps();
-        if (AudioVolume.GetVolume() < 0 || AudioVolume.GetOutputs().Count == 0) _ = RetryWhileReshuffling();
+        SoundWatch.Changed += OnSoundChanged;
+        Closed += (_, _) => { _closed = true; SoundWatch.Changed -= OnSoundChanged; };
+    }
+
+    private bool _closed;
+
+    private void OnSoundChanged() => Dispatcher.BeginInvoke(() => { if (!_closed) Refresh(); });
+
+    /// <summary>The slider is there at once; asking every device and app for its name takes longer, so the lists follow.</summary>
+    protected override async void OnShown()
+    {
+        try
+        {
+            bool any = await BuildOutputsAsync();
+            await Dispatcher.InvokeAsync(BuildApps, System.Windows.Threading.DispatcherPriority.Background);
+            if (!any || AudioVolume.GetVolume() < 0) await RetryWhileReshuffling();
+        }
+        catch (Exception quiet) { Core.ErrorLog.Note(quiet); }
     }
 
     /// <summary>Windows briefly has no answer while it reshuffles audio devices (plugging in earphones, switching output): ask again a few times so the popup does not stay stuck on "muted".</summary>
@@ -40,20 +55,26 @@ public sealed class VolumePopup : BarPopup
         foreach (int wait in new[] { 150, 400, 900, 2000 })
         {
             await Task.Delay(wait);
-            if (!IsVisible) return;
+            if (_closed) return;
             if (AudioVolume.GetVolume() < 0) continue;
             Refresh();
-            BuildOutputs();
+            await BuildOutputsAsync();
             BuildApps();
             return;
         }
     }
 
-    /// <summary>The playback devices (speakers, headset...): click one to make it the default.</summary>
-    private void BuildOutputs()
+    /// <summary>The playback devices (speakers, headset...): click one to make it the default. False when there are none.</summary>
+    private async Task<bool> BuildOutputsAsync()
+    {
+        var devices = await Task.Run(AudioVolume.GetOutputs);
+        if (!_closed) { ShowOutputs(devices); Fit(); }
+        return devices.Count > 0;
+    }
+
+    private void ShowOutputs(List<AudioVolume.OutputDevice> devices)
     {
         _outputs.Children.Clear();
-        var devices = AudioVolume.GetOutputs();
         if (devices.Count < 2) return;   // nothing to choose between
         _outputs.Children.Add(new TextBlock { Text = Core.Loc.T("Output"), FontWeight = FontWeights.SemiBold, FontSize = 13, Margin = new Thickness(0, 16, 0, 6) });
         foreach (var d in devices)
@@ -69,12 +90,16 @@ public sealed class VolumePopup : BarPopup
             var item = new Border { Padding = new Thickness(6, 5, 6, 5), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand, Background = System.Windows.Media.Brushes.Transparent, Child = line, ToolTip = device.Name };
             item.MouseEnter += (_, _) => item.SetResourceReference(Border.BackgroundProperty, "Brush.Track");
             item.MouseLeave += (_, _) => { item.ClearValue(Border.BackgroundProperty); item.Background = System.Windows.Media.Brushes.Transparent; };
-            item.MouseLeftButtonUp += (_, _) =>
+            item.MouseLeftButtonUp += async (_, _) =>
             {
-                if (!device.IsDefault) AudioVolume.SetDefaultOutput(device.Id);
-                Refresh();
-                BuildOutputs();
-                BuildApps();
+                try
+                {
+                    if (!device.IsDefault) AudioVolume.SetDefaultOutput(device.Id);
+                    Refresh();
+                    await BuildOutputsAsync();
+                    BuildApps();
+                }
+                catch (Exception quiet) { Core.ErrorLog.Note(quiet); }
             };
             _outputs.Children.Add(item);
         }
@@ -82,6 +107,13 @@ public sealed class VolumePopup : BarPopup
 
     /// <summary>The volume mixer: one slider per app that has an audio session.</summary>
     private void BuildApps()
+    {
+        if (_closed) return;
+        ListApps();
+        Fit();
+    }
+
+    private void ListApps()
     {
         _apps.Children.Clear();
         var sessions = AppAudio.GetSessions();

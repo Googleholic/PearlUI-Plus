@@ -1,24 +1,15 @@
-using System.Diagnostics;
 using System.IO;
-using System.Text;
 using PearUI.Core;
 
 namespace PearUI.Terminal;
 
-/// <summary>One shell PearUI Terminal can run.</summary>
-internal sealed record ShellDef(string Id, string Name, string Kind, string Exe)
-{
-    /// <summary>True for Linux-style shells (bash, zsh, fish, sh…).</summary>
-    public bool IsPosix => Kind is "posix" or "zsh" or "fish" or "sh";
-}
-
 /// <summary>
 /// Finds the shells installed on this PC (Command Prompt, PowerShell, and Linux shells from Git for Windows, MSYS2,
-/// Cygwin or WSL) and works out how to start each one with a Mac/Linux-style prompt.
+/// Cygwin or WSL). Looking takes a while on a slow disk, so it is done on another thread; how each one is started is in <see cref="ShellLaunch"/>.
 /// </summary>
 internal static class ShellCatalog
 {
-    private static List<ShellDef> _cache;
+    private static Task<IReadOnlyList<ShellDef>> _look;
     private static readonly object Gate = new();
 
     // id → (display name, kind)
@@ -34,12 +25,20 @@ internal static class ShellCatalog
         ("pwsh", "PowerShell 7", "ps"),
     };
 
-    public static IReadOnlyList<ShellDef> All()
+    /// <summary>Starts looking, if that was not done yet. On the UI thread: await this before anything below.</summary>
+    public static Task<IReadOnlyList<ShellDef>> LookAsync()
     {
-        lock (Gate) return _cache ??= Detect();
+        lock (Gate) return _look ??= Task.Run(Detect);
     }
 
-    public static void Refresh() { lock (Gate) _cache = null; }
+    /// <summary>True when the shells are known, so nothing below has to wait.</summary>
+    public static bool Ready { get { lock (Gate) return _look is { IsCompleted: true }; } }
+
+    /// <summary>The shells on this PC. Waits when they are still being looked for.</summary>
+    public static IReadOnlyList<ShellDef> All() => LookAsync().GetAwaiter().GetResult();
+
+    /// <summary>Looks again, for a shell that was installed just now.</summary>
+    public static void Refresh() { lock (Gate) _look = Task.Run(Detect); }
 
     public static ShellDef Find(string id) => string.IsNullOrEmpty(id) ? null : All().FirstOrDefault(s => s.Id == id);
 
@@ -69,12 +68,13 @@ internal static class ShellCatalog
     }
 
     // ================= detection =================
-    private static List<ShellDef> Detect()
+    private static IReadOnlyList<ShellDef> Detect()
     {
         var list = new List<ShellDef>();
+        var dirs = ShellPlaces.All().ToList();
         foreach (var (id, name, kind) in Known)
         {
-            string exe = FindExe(id);
+            string exe = FindExe(id, dirs);
             if (exe != null) list.Add(new ShellDef(id, name, kind, exe));
         }
 
@@ -98,33 +98,10 @@ internal static class ShellCatalog
         catch { return false; }
     }
 
-    private static IEnumerable<string> SearchDirs()
-    {
-        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        foreach (var git in new[] { Path.Combine(pf, "Git"), Path.Combine(pf86, "Git"), Path.Combine(local, "Programs", "Git") })
-        {
-            yield return Path.Combine(git, "usr", "bin");
-            yield return Path.Combine(git, "bin");
-        }
-        foreach (var root in new[] { @"C:\msys64", @"D:\msys64", @"C:\cygwin64", @"C:\cygwin" })
-        {
-            yield return Path.Combine(root, "usr", "bin");
-            yield return Path.Combine(root, "bin");
-            yield return Path.Combine(root, "ucrt64", "bin");
-            yield return Path.Combine(root, "mingw64", "bin");
-        }
-        yield return Path.Combine(pf, "PowerShell", "7");
-        yield return Path.Combine(local, "Programs", "nu", "bin");
-        yield return Path.Combine(pf, "nu", "bin");
-        foreach (var p in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)) yield return p.Trim('"');
-    }
-
-    private static string FindExe(string name)
+    private static string FindExe(string name, List<string> dirs)
     {
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        foreach (var dir in SearchDirs())
+        foreach (var dir in dirs)
         {
             try
             {
@@ -138,115 +115,10 @@ internal static class ShellCatalog
         return null;
     }
 
-    // ================= starting a shell =================
-    public static string InitDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PearUI", "shell");
-
-    /// <summary>Shell scripts must use Unix line endings, whatever this source file uses.</summary>
-    private static string Lf(string s) => s.Replace("\r\n", "\n") + "\n";
-
-    private static string Fwd(string p) => p.Replace('\\', '/');
-
-    /// <summary>The command line to run and the environment variables to add, for a Linux-style (or Mac-style) prompt.</summary>
     public static (string CommandLine, Dictionary<string, string> Env) BuildLaunch(ShellDef s)
     {
-        string user = Environment.UserName, host = Environment.MachineName;
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string appDir = AppContext.BaseDirectory.TrimEnd('\\');
-        string oldPath = Environment.GetEnvironmentVariable("PATH") ?? "";
-        string shellDir = Path.GetDirectoryName(s.Exe);
-
-        var env = new Dictionary<string, string> { ["TERM_PROGRAM"] = "PearUI", ["COLORTERM"] = "truecolor" };
-        // "info" lives next to PearUI.exe; Linux shells also need their own tools (ls, grep…) on the path.
-        // wg (winget shortcuts) and update (Windows Update) live in their own folder, generated from Core/TerminalCommands.
-        PearUI.Core.TerminalCommands.Install();
-        env["PATH"] = (s.IsPosix ? shellDir + ";" : "") + appDir + ";" + PearUI.Core.TerminalCommands.Directory + ";" + oldPath;
-
-        if (s.IsPosix || s.Kind == "plain")
-        {
-            env["TERM"] = "xterm-256color";
-            if (Environment.GetEnvironmentVariable("LANG") == null) env["LANG"] = "en_US.UTF-8";
-            if (Environment.GetEnvironmentVariable("HOME") == null) env["HOME"] = home;
-            env["CHERE_INVOKING"] = "1";
-        }
-
-        Directory.CreateDirectory(InitDir);
-        string q(string x) => "\"" + x + "\"";
-
-        switch (s.Kind)
-        {
-            case "cmd":
-                env["PROMPT"] = $"$E]0;$P$E\\$E[32m{user.Replace("$", "$$")}@{host.Replace("$", "$$")}$E[0m $E[34m$P$E[0m % ";
-                return (q(s.Exe), env);
-
-            case "ps":
-            {
-                // "user@host folder % ": the " % " lets the history recorder tell the prompt from what was typed.
-                const string prompt = "function prompt { $e=[char]27; \"$e]0;$($PWD.Path)$e\\$e[32m$env:USERNAME@$env:COMPUTERNAME$e[0m $e[34m$($PWD.Path)$e[0m % \" }";
-                return ($"{q(s.Exe)} -NoLogo -NoExit -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(prompt)), env);
-            }
-
-            case "posix":   // bash
-            {
-                string rc = Path.Combine(InitDir, "bashrc");
-                File.WriteAllText(rc, Lf(BashRc), new UTF8Encoding(false));
-                return ($"{q(s.Exe)} --rcfile {q(Fwd(rc))} -i", env);
-            }
-
-            case "sh":      // sh, dash, ksh
-            {
-                string rc = Path.Combine(InitDir, "shrc");
-                File.WriteAllText(rc, Lf(ShRc), new UTF8Encoding(false));
-                env["ENV"] = Fwd(rc);
-                return ($"{q(s.Exe)} -i", env);
-            }
-
-            case "zsh":
-            {
-                string dir = Path.Combine(InitDir, "zsh");
-                Directory.CreateDirectory(dir);
-                File.WriteAllText(Path.Combine(dir, ".zshrc"), Lf(ZshRc), new UTF8Encoding(false));
-                env["ZDOTDIR"] = Fwd(dir);
-                return ($"{q(s.Exe)} -i", env);
-            }
-
-            case "fish":
-                return ($"{q(s.Exe)} -C {q(FishInit)}", env);
-
-            case "wsl":
-                return ($"{q(s.Exe)} --cd ~", env);
-
-            default:        // nushell and anything else: its own prompt
-                return (q(s.Exe), env);
-        }
+        TerminalCommands.Install();
+        string initDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PearUI", "shell");
+        return ShellLaunch.Build(s, initDir, TerminalCommands.Directory);
     }
-
-    // user@host folder %   (green, blue, then a percent sign), with the folder in the window title.
-    private const string BashRc = """
-        [ -f /etc/profile ] && . /etc/profile
-        [ -f ~/.bashrc ] && . ~/.bashrc
-        alias ls='ls --color=auto' 2>/dev/null
-        alias grep='grep --color=auto' 2>/dev/null
-        alias ll='ls -la' 2>/dev/null
-        PS1='\[\e]0;\w\a\]\[\e[1;32m\]\u@\h\[\e[0m\] \[\e[1;34m\]\w\[\e[0m\] % '
-        """;
-
-    private const string ShRc = """
-        if [ -n "$BASH_VERSION" ]; then
-          PS1='\[\e]0;\w\a\]\[\e[1;32m\]\u@\h\[\e[0m\] \[\e[1;34m\]\w\[\e[0m\] % '
-        else
-          PS1='$PWD % '
-        fi
-        """;
-
-    private const string ZshRc = """
-        [[ -f "$HOME/.zshrc" ]] && source "$HOME/.zshrc"
-        precmd() { print -Pn '\e]0;%~\a' }
-        PROMPT='%F{green}%B%n@%m%b%f %F{blue}%B%~%b%f %% '
-        """;
-
-    private const string FishInit =
-        "set -g fish_greeting; " +
-        "function fish_prompt; set_color -o green; printf '%s@%s' $USER (prompt_hostname); set_color normal; printf ' '; " +
-        "set_color -o blue; printf '%s' (prompt_pwd); set_color normal; printf ' %% '; end; " +
-        "function fish_title; prompt_pwd; end";
 }

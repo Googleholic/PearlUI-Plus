@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using PearUI.Core;
 using PearUI.Native;
 
@@ -15,7 +16,7 @@ internal sealed class DockBadges
 {
     public static DockBadges Instance { get; } = new();
 
-    private static readonly string Db = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Windows\Notifications\wpndatabase.db");
+    private static string Db => NotificationDatabase.File;
 
     private Dictionary<string, string> _given = new(StringComparer.OrdinalIgnoreCase);   // app id -> badge
     private readonly List<NotificationItem> _unread = new();
@@ -38,7 +39,26 @@ internal sealed class DockBadges
         NotificationService.Instance.Arrived += OnArrived;
         NotificationService.Instance.Changed += OnListChanged;
         WindowTracker.Instance.ForegroundChanged += OnFront;
+        _soon = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(700) };
+        _soon.Tick += (_, _) => { _soon.Stop(); Poll(); };
+        SettingsStore.Changed += () => _soon.Dispatcher.BeginInvoke(() => { Listen(); Poll(); });   // badges may just have been switched on
+        Listen();
+        Poll();
     }
+
+    private DispatcherTimer _soon;
+    private bool _listening;
+
+    /// <summary>Windows keeps the badges in its notification database: it is read a moment after a write to it. Not while badges are off.</summary>
+    private void Listen()
+    {
+        bool want = SettingsStore.Current.DockBadges;
+        if (want == _listening) return;
+        _listening = want;
+        if (want) NotificationDatabase.Written += OnWritten; else NotificationDatabase.Written -= OnWritten;
+    }
+
+    private void OnWritten() => _soon.Dispatcher.BeginInvoke(() => { if (!_soon.IsEnabled) _soon.Start(); });
 
     /// <summary>The badge for an icon (see <see cref="BadgeText"/>).</summary>
     public string For(PinnedApp pin, RunningApp run)
@@ -53,10 +73,11 @@ internal sealed class DockBadges
         return given == "" || run != null && _flashing.Contains(run.Key) ? "" : null;
     }
 
-    /// <summary>Reads the badges apps gave Windows, when its notification database changed. Call it every few seconds.</summary>
-    public async void Poll()
+    /// <summary>Reads the badges apps gave Windows, when its notification database changed.</summary>
+    private async void Poll()
     {
-        if (_reading) return;
+        if (!SettingsStore.Current.DockBadges) return;
+        if (_reading) { _soon.Start(); return; }
         _reading = true;
         try
         {

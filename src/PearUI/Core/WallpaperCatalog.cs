@@ -104,7 +104,7 @@ public static class WallpaperCatalog
         if (all.Count == 0 || results.Any(r => r == null))
         {
             if (cached?.Items is { Count: > 0 }) return cached.Items;   // offline or rate limited: last complete list
-            if (all.Count == 0) throw new IOException("No wallpaper source could be reached.");
+            if (all.Count == 0) throw new IOException(Loc.T("No wallpaper source could be reached."));
             return all;
         }
         try { Directory.CreateDirectory(Dir); File.WriteAllText(IndexPath, JsonSerializer.Serialize(new IndexFile(DateTime.UtcNow, all))); } catch (Exception quiet) { ErrorLog.Note(quiet); }

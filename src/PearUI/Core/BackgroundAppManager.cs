@@ -50,7 +50,7 @@ public static class BackgroundAppManager
                 var a = result[i];
                 string exe = a.ExePath;
                 bool isApp = a.Target != null
-                    || (exe != null && (hosts.Any(h => TrayActivator.SameProgram(h, exe))
+                    || (exe != null && (hosts.Any(h => SameProgram.Is(h, exe))
                                         || startDirs.Any(d => exe.StartsWith(d + "\\", StringComparison.OrdinalIgnoreCase))));
                 if (isApp) result[i] = a with { IsApp = true };
             }

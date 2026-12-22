@@ -92,7 +92,19 @@ internal static class ToastClick
         Task.Run(() => { try { Find(aumid); } catch (Exception quiet) { ErrorLog.Note(quiet); } });
     }
 
-    private static (Guid? Activator, bool StoreApp) Find(string aumid) => Known.GetOrAdd(aumid, LookUp);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> Unanswered = new(StringComparer.OrdinalIgnoreCase);
+    private const long AskAgain = 10 * 60_000;   // ms
+
+    /// <summary>Remembered for good once found. An app without one may still be installing or updating: it is looked up again after a while.</summary>
+    private static (Guid? Activator, bool StoreApp) Find(string aumid)
+    {
+        if (Known.TryGetValue(aumid, out var known)) return known;
+        if (Unanswered.TryGetValue(aumid, out long since) && Environment.TickCount64 - since < AskAgain) return (null, false);
+        var found = LookUp(aumid);
+        if (found.Activator != null || found.StoreApp) Known[aumid] = found;
+        else Unanswered[aumid] = Environment.TickCount64;
+        return found;
+    }
 
     private static (Guid? Activator, bool StoreApp) LookUp(string aumid)
     {

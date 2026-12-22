@@ -135,6 +135,11 @@ public sealed class ShotEdits
     public bool Unsaved => !ReferenceEquals(_now, _saved);
     public void MarkSaved() => _saved = _now;
 
+    /// <summary>What the picture looks like at this moment, to hand to <see cref="MarkSaved(object)"/> once that is on the disk.</summary>
+    public object Moment => _now;
+    /// <summary>What was marked after that moment stays unsaved.</summary>
+    public void MarkSaved(object moment) => _saved = (State)moment;
+
     private void Set(State next) { _undo.Push(_now); _redo.Clear(); _now = next; }
 
     public void Add(ShotMark m) => Set(_now with { Marks = _now.Marks.Append(m).ToArray() });

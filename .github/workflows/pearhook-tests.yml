@@ -8,11 +8,14 @@ on:
     branches: [main]
     paths: ['native/PearHook/**', '.github/workflows/pearhook-tests.yml']
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the hook
         shell: pwsh
         run: ./native/PearHook/build.ps1

@@ -35,7 +35,7 @@ We do not currently run automated accessibility checks in CI. Manual checks are 
 If PearlUI+ is hard or impossible to use for you, please tell us. You do not need to explain anything about yourself or your circumstances.
 
 - **Open an issue:** <https://github.com/Googleholic/PearlUI-Plus/issues/new/choose>. Mention "accessibility" in the title.
-- **Not comfortable with GitHub?** Start a post in [Discussions](https://github.com/guruswarupa/PearUI/discussions) or contact the maintainer through the profile at <https://github.com/guruswarupa>.
+- **Prefer not to use the form?** Contact the maintainer through the profile at <https://github.com/Googleholic>.
 
 Helpful details, if you can share them (none are required):
 
@@ -69,7 +69,7 @@ PearlUI+ is maintained by a small team, so we can't promise fixed deadlines. Wha
 
 ## Ownership and maintenance
 
-The project maintainer ([@guruswarupa](https://github.com/guruswarupa)) is responsible for accessibility, including triaging reports, reviewing contributions for accessibility, and keeping this document accurate. We review this document when we publish a major release or whenever a known limitation is fixed or discovered. If maintainership changes, this responsibility passes to the new maintainer, and this section will be updated with their name.
+The project maintainer ([@Googleholic](https://github.com/Googleholic)) is responsible for accessibility, including triaging reports, reviewing contributions for accessibility, and keeping this document accurate. We review this document when we publish a major release or whenever a known limitation is fixed or discovered. If maintainership changes, this responsibility passes to the new maintainer, and this section will be updated with their name.
 
 ## Supported environments
 
@@ -94,7 +94,7 @@ Because we haven't done a full evaluation yet, this list is incomplete. What we 
 - **Keyboard access is incomplete in some places.** Features built around the mouse, such as dragging menu bar items to rearrange them, dragging windows to snap them, and hovering over the dock, may not have an equivalent keyboard route yet.
 - **Contrast themes are not fully verified.** PearlUI+ draws its own interface, so some elements may not follow Windows high contrast colors.
 - **Motion.** PearlUI+ uses animations and visual effects such as blur and transparency. Not all of them can be turned off separately yet.
-- **Desktop widgets never take the keyboard focus,** so you can't tab to them. Add, remove, resize and reset them from Settings → Desktop & Stage, which works with the keyboard. Each widget has a screen reader name that includes what it shows (for example the time, or the battery level).
+- **Desktop widgets don't take the keyboard focus** (except Claude Duet, when you click in it), so you can't tab to them. Add, remove, resize and reset them from Settings → Desktop & Stage, which works with the keyboard. Each widget has a screen reader name that includes what it shows (for example the time, or the battery level).
 - **The Shelf can be used entirely from the keyboard.** Open it with a shortcut you set ("Show or hide the Shelf"), then `Ctrl` + `V` adds files you copied, the arrow keys move through the list, `Enter` opens, `Ctrl` + `C` copies, `Delete` removes a file from the Shelf (the file itself is kept) and `Esc` hides it.
 
 Where a workaround exists (for example, using Windows' own taskbar or Alt + Tab alongside PearlUI+), we will list it in the related issue. We plan to track each limitation as an issue labeled `accessibility`.

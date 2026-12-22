@@ -98,6 +98,10 @@ public partial class AppSettings
     /// <summary>"Sonoma" (default): the banner looks like current macOS (rounder, translucent, no time, two lines of text). "BigSur": the older look.</summary>
     public string NotificationStyle { get; set; } = "Sonoma";
     public bool MenuBarShowPrivacy { get; set; } = true;
+    /// <summary>Claude's weekly and monthly use (only there when Claude Code is on this PC).</summary>
+    public bool MenuBarShowClaudeUsage { get; set; } = true;
+    /// <summary>A banner when a Claude session stops working or waits for an answer.</summary>
+    public bool ClaudeSessionBanners { get; set; } = true;
 
     // macOS-style icons from macOSicons.com (each person uses their own free API key)
     /// <summary>"Original", "BigSur" (rounded-square tiles) or "WhiteSur" (the WhiteSur icon theme) for every app. New installs start with BigSur.</summary>
@@ -256,13 +260,20 @@ public static class SettingsStore
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static AppSettings Current { get; private set; } = new();
+    private static readonly LaterSave ToFile = new(text => { Directory.CreateDirectory(Folder); SafeFile.Write(FilePath, text); }, ex => ErrorLog.Note(ex));
     private static bool _maySave = true;   // not while another program kept the file from being read: it would be overwritten with an older copy
 
     /// <summary>Raised (on the UI thread) after settings were saved.</summary>
     public static event Action Changed;
 
+    static SettingsStore() => AppDomain.CurrentDomain.ProcessExit += (_, _) => Flush();   // whichever way it ends
+
+    /// <summary>Waits until everything saved is in the file. Before PearUI closes: <see cref="Save"/> itself writes a moment later, on another thread.</summary>
+    public static void Flush() => ToFile.Flush();
+
     public static void Load()
     {
+        Flush();
         // One-time migration from the app's previous name.
         try
         {
@@ -329,14 +340,8 @@ public static class SettingsStore
 
     public static void Save(bool raiseEvent = true)
     {
-        try
-        {
-            if (_maySave)
-            {
-                Directory.CreateDirectory(Folder);
-                SafeFile.Write(FilePath, JsonSerializer.Serialize(Current, Options));
-            }
-        }
+        // Turned into text here, as the settings are at this moment; only the writing happens later.
+        try { if (_maySave) ToFile.Save(JsonSerializer.Serialize(Current, Options)); }
         catch (Exception ex) { ErrorLog.Note(ex); }
         if (raiseEvent) Changed?.Invoke();
     }

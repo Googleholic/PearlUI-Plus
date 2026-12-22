@@ -217,6 +217,7 @@ public static class ShellIcons
         if (useCache && Cache.TryGetValue(key, out var cached)) return Task.FromResult(cached);
         EnsureWorkers();
         string flightKey = useCache ? key : key + "|nocache";
+        if (Cache.Count > MostKept) Cache.Clear();   // what is on the screen keeps its picture; the rest comes back from the disk
         return InFlight.GetOrAdd(flightKey, k =>
         {
             var tcs = new TaskCompletionSource<ImageSource>();
@@ -262,6 +263,22 @@ public static class ShellIcons
     private static readonly string DiskDir = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PearUI", "icons2");
 
+    private const int MostKept = 2000;
+    private const int DaysGood = 5;
+
+    /// <summary>Deletes saved icons that are too old to be used again, and half-written ones. Once per start, when everything else is done.</summary>
+    public static void TidyLater() => Task.Delay(TimeSpan.FromMinutes(3)).ContinueWith(_ =>
+    {
+        try
+        {
+            if (!System.IO.Directory.Exists(DiskDir)) return;
+            foreach (var f in new System.IO.DirectoryInfo(DiskDir).EnumerateFiles())
+                if ((f.Extension is ".png" or ".tmp") && DateTime.UtcNow - f.LastWriteTimeUtc > TimeSpan.FromDays(f.Extension == ".tmp" ? 1 : DaysGood))
+                    try { f.Delete(); } catch { }   // being read or written: next time
+        }
+        catch (Exception quiet) { Core.ErrorLog.Note(quiet); }
+    }, TaskScheduler.Default);
+
     private static string DiskPath(string key)
     {
         // "v3|": icons saved by older versions were lower quality and are not reused
@@ -274,7 +291,7 @@ public static class ShellIcons
         try
         {
             var fi = new System.IO.FileInfo(DiskPath(key));
-            if (!fi.Exists || DateTime.UtcNow - fi.LastWriteTimeUtc > TimeSpan.FromDays(5)) return null;
+            if (!fi.Exists || DateTime.UtcNow - fi.LastWriteTimeUtc > TimeSpan.FromDays(DaysGood)) return null;
             using var fs = fi.OpenRead();
             var dec = new PngBitmapDecoder(fs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
             var fr = dec.Frames[0];

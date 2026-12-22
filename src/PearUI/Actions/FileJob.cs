@@ -82,6 +82,7 @@ internal sealed class FileJob
             catch (Exception ex) { Finish(a => Outcome.Failed(a, _title, _glyph, Explain(ex))); }
             finally
             {
+                WpfThread.Over();   // the photo actions make WPF pictures on this thread
                 lock (Working) Working.Remove(this);
                 done.TrySetResult();
             }

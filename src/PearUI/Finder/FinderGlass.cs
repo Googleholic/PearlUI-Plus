@@ -37,32 +37,6 @@ internal sealed partial class FinderWindow
     private readonly Border _sidebarPane = new() { Margin = new Thickness(SidebarInset), CornerRadius = new CornerRadius(SidebarRadius), BorderThickness = new Thickness(1) };
     private readonly List<Border> _capsules = new();
 
-    /// <summary>
-    /// Google Drive shows each account as a drive letter whose label starts with the account's address. They belong with the cloud folders,
-    /// by a name that fits: "Google Drive", or with several accounts "Gmail Drive", "Example Drive".
-    /// </summary>
-    private static List<(string Name, string Path, string Root, string Account)> GoogleDrives()
-    {
-        var found = new List<(string Name, string Path, string Root, string Account)>();
-        try
-        {
-            foreach (var d in DriveInfo.GetDrives())
-            {
-                if (!d.IsReady || d.DriveType != DriveType.Fixed || d.DriveFormat != "FAT32") continue;
-                // "name@example.com - Google Drive", cut to 32 characters: a long address leaves only "name@example.com -...".
-                var m = Regex.Match(d.VolumeLabel, @"^([^\s@]+@([^\s@.]+)[^\s@]*?)( -|\.\.\.|$)");
-                if (!m.Success) continue;
-                // Straight into My Drive, unless there is something beside it (shared drives).
-                var inside = d.RootDirectory.EnumerateDirectories().Where(x => (x.Attributes & FileAttributes.Hidden) == 0).Take(2).ToList();
-                string host = m.Groups[2].Value;
-                found.Add((char.ToUpper(host[0]) + host[1..] + " Drive", inside.Count == 1 ? inside[0].FullName : d.Name, d.Name, m.Groups[1].Value));
-            }
-        }
-        catch { }
-        if (found.Count == 1) found[0] = found[0] with { Name = "Google Drive" };
-        return found;
-    }
-
     /// <summary>Buttons that belong together, in one capsule of glass.</summary>
     private Border Capsule(params UIElement[] buttons)
     {

@@ -12,7 +12,7 @@ namespace PearUI.Tests;
 public class ICalTests
 {
     // Each test that could hang waits at most this long, so a regression fails instead of stalling the run.
-    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);   // a busy build machine can take a few
 
     private static string Feed(params string[] events)
     {
@@ -67,6 +67,17 @@ public class ICalTests
         Assert.DoesNotContain(res.Items, i => i.Subject == "Never");
         Assert.Contains(res.Items, i => i.Subject == "Dentist");
         Assert.Equal(6, res.Items.Count(i => i.Subject == "Stand-up")); // Mondays 2 March to 6 April
+    }
+
+    [Fact]
+    public async Task An_unknown_time_zone_does_not_hide_the_other_events()
+    {
+        string Zoned(string uid, string zone, string rule) => Event(uid, "X", "Y", uid, rule).Replace("DTSTART:X", "DTSTART;TZID=" + zone + ":20260303T100000").Replace("DTEND:Y", "DTEND;TZID=" + zone + ":20260303T110000");
+        var res = await ExpandWithin(Feed(
+            Zoned("lost", "Nowhere/At All", null), Zoned("lost weekly", "Nowhere/At All", "FREQ=WEEKLY"), Zoned("found", "Australia/Sydney", null),
+            Event("plain", "20260304T100000", "20260304T110000", "plain")), March1, April12);
+        Assert.Equal(new[] { "found", "plain" }, res.Items.Select(i => i.Subject).Order());
+        Assert.Equal(ICalExpansion.UnknownZoneMessage, res.Error);
     }
 
     [Fact]

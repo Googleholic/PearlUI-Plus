@@ -35,6 +35,8 @@ internal sealed class VtBuffer
     public int Rows { get; private set; }
     private Line[] _screen, _mainScreen;
     public readonly List<Line> Scrollback = new();
+    /// <summary>How many lines have left the scrollback for good. Added to a line's index it names that line even after older ones are gone.</summary>
+    public long Dropped { get; private set; }
 
     public int CursorX { get; private set; }
     public int CursorY { get; private set; }
@@ -55,12 +57,14 @@ internal sealed class VtBuffer
     private bool _wrapNext, _autoWrap = true, _originMode;
     private int _top, _bottom;                       // scroll region (inclusive)
     private int _savedX, _savedY; private uint _savedFg, _savedBg; private CellAttr _savedAttr;
+    private (int X, int Y, uint Fg, uint Bg, CellAttr Attr) _main;   // where the main screen was when a full-screen program took over; apart from what the program saves itself
     private bool[] _tabs;
 
     // parser
     private enum St { Ground, Esc, EscIntermediate, Csi, Osc, OscEsc, Ignore, IgnoreEsc }
     private St _st = St.Ground;
     private readonly StringBuilder _csi = new(), _osc = new();
+    private const int MaxCsi = 256, MaxOsc = 4096;   // a sequence that never ends (a binary file on the screen) is not kept beyond this
     private char _highSurrogate;
 
     public VtBuffer(int cols, int rows)
@@ -89,7 +93,7 @@ internal sealed class VtBuffer
 
     public Line ScreenLine(int row) => _screen[row];
 
-    public void ClearScrollback() => Scrollback.Clear();
+    public void ClearScrollback() { Dropped += Scrollback.Count; Scrollback.Clear(); }
 
     // ================= resize =================
     public void Resize(int cols, int rows)
@@ -117,12 +121,16 @@ internal sealed class VtBuffer
         foreach (var l in _screen) FitLine(l, cols);
         if (_mainScreen != null)
         {
+            // The same for the screen behind a full-screen program: its last lines are where the prompt is.
+            int drop = Math.Max(0, _main.Y - (rows - 1));
+            for (int i = 0; i < drop; i++) PushScrollback(_mainScreen[i]);
+            _main.Y -= drop;
             var ms = new Line[rows];
-            for (int i = 0; i < rows; i++) ms[i] = i < _mainScreen.Length ? _mainScreen[i] : new Line(Cols);
+            for (int i = 0; i < rows; i++) ms[i] = i + drop < _mainScreen.Length ? _mainScreen[i + drop] : new Line(Cols);
             foreach (var l in ms) FitLine(l, cols);
             _mainScreen = ms;
         }
-        foreach (var l in Scrollback) FitLine(l, cols);
+        // The scrollback keeps its lines as they were: everything that reads them goes by each line's own length, and there can be 10,000.
 
         Cols = cols; Rows = rows;
         _top = 0; _bottom = rows - 1;
@@ -153,13 +161,13 @@ internal sealed class VtBuffer
             case St.Csi:
                 if (c >= 0x40 && c <= 0x7E) { RunCsi(c); _st = St.Ground; }
                 else if (c == 0x1B) { _st = St.Esc; }
-                else if (c >= 0x20) _csi.Append(c);
+                else if (c >= 0x20) { if (_csi.Length < MaxCsi) _csi.Append(c); }
                 else Control(c);
                 break;
             case St.Osc:
                 if (c == 0x07) { RunOsc(); _st = St.Ground; }
                 else if (c == 0x1B) _st = St.OscEsc;
-                else _osc.Append(c);
+                else if (_osc.Length < MaxOsc) _osc.Append(c);
                 break;
             case St.OscEsc:
                 if (c == '\\') { RunOsc(); _st = St.Ground; }
@@ -263,6 +271,7 @@ internal sealed class VtBuffer
         // Overwriting half of a wide character blanks the other half.
         if (row[CursorX].Cp == -1 && CursorX > 0) row[CursorX - 1] = default;
         if (row[CursorX].Width == 2 && CursorX + 1 < Cols) row[CursorX + 1] = default;
+        if (w == 2 && CursorX + 2 < Cols && row[CursorX + 1].Width == 2) row[CursorX + 2] = default;
 
         row[CursorX] = new Cell { Cp = cp, Width = (byte)w, Fg = _fg, Bg = _bg, Attr = _attr };
         if (w == 2 && CursorX + 1 < Cols) row[CursorX + 1] = new Cell { Cp = -1, Width = 0, Fg = _fg, Bg = _bg, Attr = _attr };
@@ -289,7 +298,10 @@ internal sealed class VtBuffer
     private void PushScrollback(Line l)
     {
         Scrollback.Add(l);
-        if (Scrollback.Count > MaxScrollback) Scrollback.RemoveRange(0, Scrollback.Count - MaxScrollback);
+        if (Scrollback.Count < MaxScrollback + 500) return;   // some at a time: taking one off the front moves all the others
+        int over = Scrollback.Count - MaxScrollback;
+        Dropped += over;
+        Scrollback.RemoveRange(0, over);
     }
 
     private void ScrollUp(int n)
@@ -332,6 +344,7 @@ internal sealed class VtBuffer
     {
         _fg = _bg = 0; _attr = 0; _autoWrap = true; _originMode = false; CursorVisible = true; AppCursorKeys = false; BracketedPaste = false;
         _top = 0; _bottom = Rows - 1; CursorX = CursorY = 0; _wrapNext = false;
+        AltScreen = false; _mainScreen = null;
         _screen = NewScreen(Rows, Cols); ResetTabs();
     }
 
@@ -359,10 +372,13 @@ internal sealed class VtBuffer
         {
             string p = parts[i];
             int colon = p.IndexOf(':'); if (colon >= 0) p = p.Substring(0, colon);
-            r[i] = int.TryParse(p, out int v) ? v : 0;
+            foreach (char c in p) r[i] = char.IsAsciiDigit(c) ? Math.Min(r[i] * 10 + (c - '0'), MaxNumber) : 0;
         }
         return r;
     }
+
+    /// <summary>Beyond any screen, and small enough to be added to a position.</summary>
+    private const int MaxNumber = 99999;
 
     private static int P(int[] p, int i, int def) => i < p.Length && p[i] > 0 ? p[i] : def;
 
@@ -435,7 +451,7 @@ internal sealed class VtBuffer
         if (alt == AltScreen) return;
         if (alt)
         {
-            if (saveCursor) SaveCursor();
+            _main = (CursorX, CursorY, _fg, _bg, _attr);
             _mainScreen = _screen;
             _screen = NewScreen(Rows, Cols);
             AltScreen = true;
@@ -445,7 +461,11 @@ internal sealed class VtBuffer
             _screen = _mainScreen ?? NewScreen(Rows, Cols);
             _mainScreen = null;
             AltScreen = false;
-            if (saveCursor) RestoreCursor();
+            if (saveCursor)
+            {
+                (CursorX, CursorY, _fg, _bg, _attr) = _main;
+                CursorX = Math.Min(CursorX, Cols - 1); CursorY = Math.Clamp(CursorY, 0, Rows - 1);
+            }
         }
         _top = 0; _bottom = Rows - 1; _wrapNext = false;
     }
@@ -473,7 +493,7 @@ internal sealed class VtBuffer
             case 2:
                 for (int y = 0; y < Rows; y++) ClearCells(_screen[y], 0, Cols);
                 break;
-            case 3: Scrollback.Clear(); break;
+            case 3: ClearScrollback(); break;
         }
     }
 

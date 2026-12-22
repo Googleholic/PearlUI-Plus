@@ -45,6 +45,7 @@ internal sealed class SnapPreview : Window
     /// <summary>Shows the glass over a rectangle in screen pixels.</summary>
     public void ShowAt(System.Drawing.Rectangle r)
     {
+        if (r == _last && IsVisible) return;   // asked again for every move of the mouse
         var handle = new WindowInteropHelper(this).EnsureHandle();
         Win32.AddExStyle(handle, WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
 

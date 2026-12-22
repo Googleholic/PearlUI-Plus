@@ -60,21 +60,27 @@ namespace PearUI.Dock
         }
 
         // ===================== shared timers =====================
-        private static DispatcherTimer _edgeTimer, _slowTimer;
+        private static DispatcherTimer _slowTimer;
+        private static bool _skip;
 
         private static void StartTimers()
         {
-            if (_edgeTimer == null)
+            if (_slowTimer == null)
             {
-                _edgeTimer = new DispatcherTimer();
-                _edgeTimer.Tick += (_, _) => { Frames.Clear(); foreach (var dock in Docks.ToArray()) dock.EdgeTick(); };
                 _slowTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-                _slowTimer.Tick += (_, _) => { foreach (var dock in Docks.ToArray()) dock.SlowTick(); CheckSystem(); };
-                Efficiency.Changed += () => _edgeTimer.Interval = Efficiency.Interval(Poll.DockEdge);
+                _slowTimer.Tick += (_, _) => { foreach (var dock in Docks.ToArray()) dock.SlowTick(); };
             }
-            _edgeTimer.Interval = Efficiency.Interval(Poll.DockEdge);
-            _edgeTimer.Start();
+            FullScreenWatch.Add(QuickTick);
             _slowTimer.Start();
+            WatchTrash();
+        }
+
+        /// <summary>With every check for full-screen apps. The rest (auto-hide, previews) goes half as often in Efficiency mode.</summary>
+        private static void QuickTick()
+        {
+            Frames.Clear();
+            _skip = Efficiency.Active && !_skip;
+            foreach (var dock in Docks.ToArray()) if (_skip) dock.CheckFullScreen(); else dock.EdgeTick();
         }
 
         /// <summary>A Dock closed: with the last one, the shared work stops.</summary>
@@ -82,8 +88,9 @@ namespace PearUI.Dock
         {
             Docks.Remove(this);
             if (Docks.Count > 0) return;
-            _edgeTimer?.Stop();
+            FullScreenWatch.Remove(QuickTick);
             _slowTimer?.Stop();
+            UnwatchTrash();
             Pictures.Clear();
         }
 

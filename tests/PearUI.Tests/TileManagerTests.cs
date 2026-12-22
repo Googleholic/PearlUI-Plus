@@ -825,14 +825,17 @@ public class TileManagerTests
     [Fact]
     public void Random_days_always_settle()
     {
+        int tiled = 0;
         for (int seed = 0; seed < 200; seed++)
         {
             var t = new TileManagerTests();
-            try { t.RandomDay(new Random(seed)); } catch (Exception e) { throw new Exception("seed " + seed, e); }
+            try { tiled += t.RandomDay(new Random(seed)); } catch (Exception e) { throw new Exception("seed " + seed, e); }
         }
+        Assert.True(tiled > 0, "Nothing was tiled at the end of any day.");   // each day only checks the windows the manager says it tiles
     }
 
-    private void RandomDay(Random r)
+    /// <summary>Gives how many windows were tiled at the end.</summary>
+    private int RandomDay(Random r)
     {
         long next = 1;
         _m.Set(Wide1, true);
@@ -885,11 +888,14 @@ public class TileManagerTests
         Run(60_000);
         Assert.Equal(0, _m.Due);
         Assert.False(_w.WrongDesktop);
+        int tiled = 0;
         foreach (var s in _w.Displays)
         {
             if (!_m.On.ContainsKey(new(_w.Desktop, s.Id))) continue;
             var ids = _m.Rects().Where(x => s.Bounds.Contains(x.Value.X + x.Value.W / 2, x.Value.Y + x.Value.H / 2)).Select(x => x.Key).ToArray();
             AssertTiled(s.Id, 2, ids);
+            tiled += ids.Length;
         }
+        return tiled;
     }
 }

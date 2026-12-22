@@ -30,26 +30,48 @@ internal static class ShotStore
         }
     }
 
-    /// <summary>Saves a new screenshot and returns where it went.</summary>
-    public static string SaveNew(BitmapSource picture)
+    /// <summary>The picture as the bytes of a PNG file, for the file and the clipboard both. The picture must be frozen.</summary>
+    public static Task<byte[]> PngAsync(BitmapSource picture) => WpfThread.Run(() => Encode(new PngBitmapEncoder(), picture));
+
+    private static byte[] Encode(BitmapEncoder encoder, BitmapSource picture)
+    {
+        using var stream = new MemoryStream();
+        encoder.Frames.Add(BitmapFrame.Create(picture));
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    /// <summary>Saves a picture in the background and returns where it went.</summary>
+    /// <param name="path">Null: a new file in the Screenshots folder.</param>
+    /// <param name="png">The picture as a PNG, when that is being made already.</param>
+    public static async Task<string> SaveAsync(BitmapSource picture, string path, Task<byte[]> png = null)
+    {
+        bool jpeg = Path.GetExtension(path)?.ToLowerInvariant() is ".jpg" or ".jpeg";
+        byte[] bytes = await (jpeg ? WpfThread.Run(() => Encode(new JpegBitmapEncoder { QualityLevel = 92 }, picture)) : png ?? PngAsync(picture)).ConfigureAwait(false);
+        return await Task.Run(() =>
+        {
+            if (path == null) return SaveNew(bytes);
+            Write(bytes, path);
+            return path;
+        }).ConfigureAwait(false);
+    }
+
+    private static string SaveNew(byte[] png)
     {
         string folder = Folder;
         Directory.CreateDirectory(folder);
         string path = FreeName.In(folder, ShotTarget.FileName(DateTime.Now), ".png");
-        Write(picture, path);
+        Write(png, path);
         return path;
     }
 
     /// <summary>Writes a picture whole or not at all: an interrupted save never leaves half a file in place of the old one.</summary>
-    public static void Write(BitmapSource picture, string path)
+    private static void Write(byte[] picture, string path)
     {
-        bool jpeg = Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg";
-        BitmapEncoder encoder = jpeg ? new JpegBitmapEncoder { QualityLevel = 92 } : new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(picture));
         string part = FreeName.Part(path);
         try
         {
-            using (var file = File.Create(part)) encoder.Save(file);
+            File.WriteAllBytes(part, picture);
             File.Move(part, path, overwrite: true);
         }
         catch { try { File.Delete(part); } catch (Exception quiet) { ErrorLog.Note(quiet); } throw; }
@@ -106,24 +128,32 @@ internal static class ShotStore
     }
 
     /// <summary>Puts a picture on the clipboard, as a plain bitmap and as a PNG (which browsers and chat apps prefer). Another program can hold the clipboard for a moment.</summary>
-    public static async Task<bool> CopyAsync(BitmapSource picture)
+    /// <param name="png">The picture as a PNG, when that is being made already.</param>
+    public static async Task<bool> CopyAsync(BitmapSource picture, Task<byte[]> png = null)
     {
-        var png = await Task.Run(() =>
+        byte[] bytes = null;
+        try { bytes = await (png ?? PngAsync(picture)).ConfigureAwait(false); }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }   // the plain bitmap can still go
+        // On a thread of its own: while another program holds the clipboard, Windows waits up to two seconds inside one try.
+        return await WpfThread.Run(() =>
         {
-            var stream = new MemoryStream();
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(picture));
-            encoder.Save(stream);
-            return stream;
-        });
-        var data = new DataObject();
-        data.SetImage(picture);
-        data.SetData("PNG", png, false);
-        for (int i = 0; i < 8; i++)
-        {
-            try { Clipboard.SetDataObject(data, true); return true; }
-            catch { await Task.Delay(80); }
-        }
-        return false;
+            long until = Environment.TickCount64 + 3000;   // not longer: by then something else may have been copied
+            while (true)
+            {
+                try
+                {
+                    var data = new DataObject();
+                    data.SetImage(picture);
+                    if (bytes != null) data.SetData("PNG", new MemoryStream(bytes), false);
+                    Clipboard.SetDataObject(data, true);
+                    return true;
+                }
+                catch (Exception quiet)
+                {
+                    if (Environment.TickCount64 >= until) { ErrorLog.Note(quiet); return false; }
+                    Thread.Sleep(80);
+                }
+            }
+        }).ConfigureAwait(false);
     }
 }

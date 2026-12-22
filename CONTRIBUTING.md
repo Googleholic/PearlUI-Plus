@@ -9,17 +9,20 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Co
 - **Report a bug:** open an [issue](https://github.com/Googleholic/PearlUI-Plus/issues/new/choose) with your Windows version, what you did and what you expected. A screenshot helps a lot.
 - **Suggest a feature:** describe the problem you want solved, not just the solution.
 - **Pick up work:** issues labelled `good first issue` or `help wanted` are a good place to start. Comment on one so nobody doubles up.
-- **Improve the docs, screenshots or translations.**
+- **Improve the docs, screenshots or translations.** The translations are machine-written, so a native speaker's corrections help a lot (`src/PearUI/Core/Loc*.cs`).
 
 For anything big (a new feature, a large refactor), please open an issue to talk it through before you write the code. It saves everyone time.
 
 ## Build and run
 
-You need Windows 10 or 11 and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+You need Windows 10 or 11 and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). For the window buttons and the liquid glass you also need the Visual Studio Build Tools with the "Desktop development with C++" workload: without the two `native` builds the app still compiles, but those are missing.
 
 ```powershell
 git clone https://github.com/Googleholic/PearlUI-Plus.git
 cd PearlUI-Plus
+git fetch --tags
+powershell -ExecutionPolicy Bypass -File native\PearHook\build.ps1
+powershell -ExecutionPolicy Bypass -File native\PearGlass\build.ps1
 dotnet build src\PearUI\PearUI.csproj
 ```
 
@@ -42,8 +45,12 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall   # remove it 
 ## Project layout
 
 ```
+native/             PearHook (window buttons inside other apps) and PearGlass (the glass renderer), in C++
+fork/               install.ps1, update.ps1 and release.ps1 of PearlUI+
+packaging/          the original project's Microsoft Store package
+tests/              unit tests: dotnet test tests\PearUI.Tests
 installer/          PearUI.iss (Inno Setup), configure.ps1 (Terminal, Linux commands, first-run setup, uninstall), build-installer.ps1
-.github/            issue and pull request templates, release workflow
+.github/            issue and pull request templates, workflows
 docs/               icon and screenshots used by the README
 src/PearUI/
   App.xaml(.cs)     start-up, single instance, tray icon, hotkeys, live settings, clean shutdown
@@ -52,6 +59,7 @@ src/PearUI/
   Shell/            glass window base, glass menus, Wi-Fi and Bluetooth menus, hot corners, Windows-key handling
   Terminal/         PearlUI+ Terminal: ConPTY shell host, VT emulator, renderer, tabs, saved history
   MenuBar/ Dock/ Launcher/ ControlCenter/ AllApps/ StageManager/ Onboarding/ Settings/
+  Actions/ ActivityMonitor/ Finder/ Screenshots/ Tiling/ Widgets/ WindowControls/ Workspaces/
   Themes/           light/dark/accent theme and shared control styles
 ```
 
@@ -65,7 +73,7 @@ src/PearUI/
 
 ### Code style
 
-- C# 14 / .NET 10, nullable-friendly, 4-space indents, file-scoped namespaces.
+- C# 14 / .NET 10, 4-space indents, file-scoped namespaces.
 - Match the style of the file you're editing. Keep methods short and names descriptive.
 - Comments explain *why*, not *what*. Leave out commented-out code and debug logging.
 - Anything that touches the user's system (registry, services, files outside PearlUI+'s folders) must be opt-in and reversible, and must be restored on uninstall or quit.
@@ -81,24 +89,24 @@ src/PearUI/
 
 ## Publishing a release (maintainers)
 
-1. Move the `[Unreleased]` notes in `CHANGELOG.md` under the new version.
-2. Push a tag: `git tag v1.3.0 && git push origin v1.3.0`.
-3. The **Release** workflow (`.github/workflows/release.yml`) builds `PearUI-Setup-1.3.0.exe` and attaches it to a new GitHub release.
+1. Update `CHANGELOG.md` and `fork/RELEASE_NOTES.md`. The version is the PearUI release this is based on and a count of our own, for example `1.7.0.1`.
+2. Push a tag: `git tag fork-v1.7.0.1`, then `git push origin fork-v1.7.0.1`. Don't push `v*` tags: they belong to the original project.
+3. The **Fork release** workflow (`.github/workflows/fork-release.yml`) runs the tests, builds `PearUI-Setup-1.7.0.1.exe`, tries it on a clean Windows and publishes it as a GitHub release.
 
-The tag is the only place the version number is written. The app (Settings → About, and the file's properties in Windows), the installer and the GitHub release all take it from there, and the build stops if the number inside `PearUI.exe` doesn't match. Local builds use the newest tag in your clone, so run `git fetch --tags` first.
+The build stops if the number inside `PearUI.exe` doesn't match the tag. Local builds use the newest `v*` tag in your clone, so run `git fetch --tags` first.
 
 To build the installer locally, install Inno Setup (`winget install JRSoftware.InnoSetup`) and run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1                  # uses the newest git tag, e.g. dist\PearUI-Setup-1.3.0.exe
+powershell -ExecutionPolicy Bypass -File fork\release.ps1 -Version 1.7.0.1    # dist\PearUI-Setup-1.7.0.1.exe
 ```
 
-The installer is self-contained (no .NET needed on the user's PC) and pre-compiled for a quick start. To code-sign a release, sign `dist\publish\PearUI.exe` and the installer with `signtool`.
+The installer is self-contained (no .NET needed on the user's PC) and pre-compiled for a quick start. To code-sign a release, sign `dist\release\PearUI.exe` and the installer with `signtool`.
 
 ## Funding links and other apps
 
-The funding links in Settings → Support, and GitHub's Sponsor button, both come from `.github/FUNDING.yml`. The "More apps" list in Settings → About comes from `.github/apps.json`. Edit either file to change what the app shows; it picks the change up within hours, with no new release.
+The funding links in Settings → Support and the "More apps" list in Settings → About are read from the original PearUI project (its `.github/FUNDING.yml` and `.github/apps.json`), so changing the copies here does not change what the app shows. GitHub's Sponsor button does use the copy here.
 
 ## Questions
 
-Open a [discussion or issue](https://github.com/Googleholic/PearlUI-Plus/issues). No question is too small.
+Open an [issue](https://github.com/Googleholic/PearlUI-Plus/issues). No question is too small.

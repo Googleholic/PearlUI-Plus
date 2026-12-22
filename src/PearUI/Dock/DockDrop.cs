@@ -36,7 +36,7 @@ public partial class DockWindow
 
         // Magnify under the pointer while dragging, like when hovering.
         _mouseX = pos.X;
-        _lastInside = DateTime.Now;
+        _lastInside = DateTime.UtcNow;
         if (!_mouseInside)
         {
             _mouseInside = true;
@@ -91,8 +91,7 @@ public partial class DockWindow
         {
             case Kind.Trash:
                 await FileOps.RecycleAsync(files);
-                _trashCount = -1;
-                CheckSystem();
+                CheckTrash();
                 break;
             case Kind.Downloads:
                 var outside = files.Where(f => !string.Equals(Path.GetDirectoryName(f)?.TrimEnd('\\'), DownloadsPath.TrimEnd('\\'),
@@ -109,11 +108,7 @@ public partial class DockWindow
                 if (exe == null) return;
                 try
                 {
-                    Process.Start(new ProcessStartInfo(exe, string.Join(" ", files.Select(f => "\"" + f + "\"")))
-                    {
-                        UseShellExecute = true,
-                        WorkingDirectory = Path.GetDirectoryName(exe),
-                    });
+                    Process.Start(new ProcessStartInfo(exe, files) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) });
                     Bounce(target);
                 }
                 catch (Exception quiet) { ErrorLog.Note(quiet); }
@@ -161,6 +156,8 @@ public partial class DockWindow
         _stackOpening = true;
         try { files = await Task.Run(() => DownloadsStack.List(folder, it.Folder == null)); }   // a cloud or network folder can take a while
         finally { _stackOpening = false; }
+        if (!it.View.Root.IsVisible) return;   // the icon went while the folder was read
+        var top = it.View.Root.PointToScreen(new Point(it.Size / 2, 0));
         _stackFor = it.Key;
         _stack = new DownloadsStack(folder, it.Name, files, downloads: it.Folder == null);
         _menuOpen = true; // keep an auto-hiding Dock visible while the stack is open
@@ -168,9 +165,8 @@ public partial class DockWindow
         {
             _stack = null;
             _menuOpen = false;
-            _lastInside = DateTime.Now;
+            _lastInside = DateTime.UtcNow;
         };
-        var top = it.View.Root.PointToScreen(new Point(it.Size / 2, 0));
         _stack.ShowAbove((int)top.X, (int)top.Y);
     }
 }

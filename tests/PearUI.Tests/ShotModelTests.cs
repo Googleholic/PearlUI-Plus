@@ -64,6 +64,19 @@ public class ShotModelTests
     }
 
     [Fact]
+    public void What_is_marked_while_it_is_being_saved_stays_unsaved()
+    {
+        var e = new ShotEdits(200, 100);
+        e.Add(StepAt(10, 10));
+        object moment = e.Moment;   // the saving starts here
+        e.Add(StepAt(20, 20));
+        e.MarkSaved(moment);
+        Assert.True(e.Unsaved);
+        e.Undo();                   // back to what is in the file
+        Assert.False(e.Unsaved);
+    }
+
+    [Fact]
     public void Crops_stay_inside_the_last_one_and_tiny_ones_are_ignored()
     {
         var e = new ShotEdits(200, 100);

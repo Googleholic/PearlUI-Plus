@@ -42,6 +42,19 @@ internal sealed class WidgetWindow : OverlayWindow
     /// <summary>True while the widget sits above other windows because the desktop was brought forward (Show Desktop).</summary>
     public bool Raised { get; private set; }
     public bool IsClosed { get; private set; }
+
+    /// <summary>True while nobody can see it: it is then not updated.</summary>
+    public bool Resting
+    {
+        get => _resting;
+        set
+        {
+            if (_resting == value) return;
+            _resting = value;
+            try { Body.Rest(value); } catch (Exception quiet) { Core.ErrorLog.Note(quiet); }
+        }
+    }
+    private bool _resting;
     public bool IsDragging => _dragging;
 
     private bool _down, _dragging;

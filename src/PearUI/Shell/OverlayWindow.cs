@@ -164,12 +164,17 @@ public class OverlayWindow : Window
         {
             var src = HwndSource.FromHwnd(Handle);
             if (src?.CompositionTarget != null) src.CompositionTarget.BackgroundColor = Colors.Transparent;
-            var m = new Win32.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-            Win32.DwmExtendFrameIntoClientArea(Handle, ref m);
+            ExtendFrame();
             ApplyGlass();
             ThemeManager.ThemeChanged += OnThemeChanged;
             Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
         }
+    }
+
+    private void ExtendFrame()
+    {
+        var m = new Win32.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        Win32.DwmExtendFrameIntoClientArea(Handle, ref m);
     }
 
     private void OnThemeChanged() => Dispatcher.BeginInvoke(ApplyGlass);
@@ -194,6 +199,7 @@ public class OverlayWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == 0x031E /* WM_DWMCOMPOSITIONCHANGED: Windows' compositor started again, without our blur */ && IsGlass) { ExtendFrame(); OnThemeChanged(); }
         if (NoActivate && msg == Win32.WM_MOUSEACTIVATE)
         {
             handled = true;

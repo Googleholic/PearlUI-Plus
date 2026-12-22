@@ -60,10 +60,11 @@ internal static class TagArt
 
 internal sealed partial class FinderWindow
 {
-    private static List<FinderItem> ReadTagged(int tag)
+    /// <summary>These files, as far as they are there.</summary>
+    private static List<FinderItem> ReadFiles(IEnumerable<string> paths)
     {
         var found = new List<FinderItem>();
-        foreach (string p in FinderTags.With(tag))
+        foreach (string p in paths)
         {
             // Gone, or on a drive that is not there now: not shown, but the tag is kept.
             try
@@ -93,7 +94,7 @@ internal sealed partial class FinderWindow
         FinderTags.Save();
         foreach (var it in _items) it.TagsChanged();
         foreach (var c in _cols) foreach (var it in c.Items) it.TagsChanged();
-        if (SidebarTags() != _sidebarTags) BuildSidebarRows();   // that asks every drive: only when there is something to change
+        if (SidebarTags() != _sidebarTags) BuildSidebarRows(ask: false);
         UpdatePreview();
         if (FinderTags.TagOf(_path) >= 0) Reload();
     }
@@ -130,11 +131,12 @@ internal sealed partial class FinderWindow
     }
 
     // ---- the tags follow what Finder does with the files
-    private void AfterTrash(IEnumerable<string> paths)
+    private async void AfterTrash(IEnumerable<string> paths)
     {
         _undo.Clear();
         bool any = false;
-        foreach (string p in paths) if (FinderTags.Book.HasAny(p) && !Exists(p)) any |= FinderTags.Book.Trash(p);
+        foreach (var files in paths.Where(FinderTags.Book.HasAny).GroupBy(Disk.PlaceOf, StringComparer.OrdinalIgnoreCase).ToList())
+            foreach (string p in await Disk.Ask(files.First(), () => files.Where(p => !Exists(p)).ToList())) any |= FinderTags.Book.Trash(p);
         if (any) TagsChanged();
     }
 

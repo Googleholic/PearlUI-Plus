@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Threading;
 using PearUI.Core;
@@ -33,7 +32,7 @@ public sealed class WindowHookInjector : IDisposable
     private const string LightsProp = "PearUI.Lights";
     private const string NewWindowProp = "PearUI.NewWindow";   // keep equal to the one in native/PearHook/PearHook.cpp (Attach)
     private const string AnimateMessage = "PearUI.WindowControls.Animate";   // PEAR_ANIMATE_MSG
-    private const string OverlayTitle = "PearUI Window Buttons v23 fork2";   // keep equal to PEAR_OVERLAY_TITLE in native/PearHook/Shared.h
+    private const string OverlayTitle = "PearUI Window Buttons v23 fork3";   // keep equal to PEAR_OVERLAY_TITLE in native/PearHook/Shared.h
     private const int BlockSize = 1056, AnimHwndOffset = 1048, BlockVersion = 3, ExcludedChars = 512;
     private const int WH_GETMESSAGE = 3;
 
@@ -118,7 +117,7 @@ public sealed class WindowHookInjector : IDisposable
 
     // ---------- windows of programs that run as administrator
     private static readonly Lazy<bool> SelfAdmin = new(() => IsElevated(System.Diagnostics.Process.GetCurrentProcess().Handle));
-    private static readonly Dictionary<uint, bool> AboveUsCache = new();
+    private static readonly Dictionary<uint, (long Born, bool Above)> AboveUsCache = new();   // Windows gives an ended process's id to another one
 
     /// <summary>
     /// True when the window belongs to a program running as administrator while PearUI does not. Windows then refuses PearUI's messages
@@ -131,9 +130,14 @@ public sealed class WindowHookInjector : IDisposable
         if (pid == 0) return false;
         lock (AboveUsCache)
         {
-            if (AboveUsCache.TryGetValue(pid, out bool known)) return known;
-            bool above = false;
             IntPtr h = Win32.OpenProcess(Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            long born = h != IntPtr.Zero && GetProcessTimes(h, out long created, out _, out _, out _) ? created : 0;
+            if (AboveUsCache.TryGetValue(pid, out var known) && known.Born == born)
+            {
+                if (h != IntPtr.Zero) Win32.CloseHandle(h);
+                return known.Above;
+            }
+            bool above = false;
             if (h == IntPtr.Zero) above = true;   // cannot even look at it: it is above us
             else
             {
@@ -149,7 +153,8 @@ public sealed class WindowHookInjector : IDisposable
                 }
                 finally { Win32.CloseHandle(h); }
             }
-            AboveUsCache[pid] = above;
+            if (AboveUsCache.Count > 300) AboveUsCache.Clear();
+            AboveUsCache[pid] = (born, above);
             return above;
         }
     }
@@ -208,7 +213,8 @@ public sealed class WindowHookInjector : IDisposable
             var cls = new StringBuilder(32);
             if (GetClassName(h, cls, 32) == 0 || cls.ToString() != "PearUILights") return true;
             var title = new StringBuilder(64);
-            SendMessageTimeout(h, 0x000D /*WM_GETTEXT*/, new IntPtr(64), title, 0x0002 /*SMTO_ABORTIFHUNG*/, 200, out _);
+            // No answer: the app is busy, which says nothing about how old its strip is.
+            if (SendMessageTimeout(h, 0x000D /*WM_GETTEXT*/, new IntPtr(64), title, 0x0002 /*SMTO_ABORTIFHUNG*/, 200, out _) == IntPtr.Zero) return true;
             if (title.ToString() == OverlayTitle) return true;
             IntPtr owner = GetWindow(h, 4 /*GW_OWNER*/);
             PostMessage(h, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
@@ -291,12 +297,14 @@ public sealed class WindowHookInjector : IDisposable
     {
         if (!_on) return;
         var alive = new HashSet<uint>();
+        var processes = new HashSet<uint>();
         foreach (var app in WindowTracker.Instance.Apps)
             foreach (var w in app.Windows)
             {
                 uint tid = Win32.GetWindowThreadProcessId(w.Hwnd, out uint pid);
                 if (tid == 0) continue;
                 alive.Add(tid);
+                processes.Add(pid);
                 if (_hooks.ContainsKey(tid) || !MayHook(pid, w.Hwnd, app.ExePath)) continue;
 
                 IntPtr hook = SetWindowsHookEx(WH_GETMESSAGE, _proc, _module, tid);
@@ -304,6 +312,8 @@ public sealed class WindowHookInjector : IDisposable
                 _hooks[tid] = hook;
                 PostThreadMessage(tid, _refreshMsg, IntPtr.Zero, IntPtr.Zero);   // wakes the hook so it attaches right away
             }
+
+        foreach (uint gone in _processOk.Keys.Where(p => !processes.Contains(p)).ToList()) _processOk.Remove(gone);   // its id may come back as another program
 
         foreach (var tid in _hooks.Keys.Where(t => !alive.Contains(t) && !(_early.TryGetValue(t, out var until) && until > DateTime.UtcNow)).ToList())
         {
@@ -428,13 +438,7 @@ public sealed class WindowHookInjector : IDisposable
         // A packaged app's writes to %LOCALAPPDATA% go to a private store that other apps cannot see, so a copy there could not be
         // loaded into them. The package folder has a new path with every version, so the files never collide anyway.
         if (PackageIdentity.IsPackaged) return source;
-        byte[] bytes = File.ReadAllBytes(source);
-        string id = Convert.ToHexString(SHA256.HashData(bytes))[..12].ToLowerInvariant();
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PearUI", "hook");
-        Directory.CreateDirectory(dir);
-        string target = Path.Combine(dir, $"PearHook64-{id}.dll");
-        if (!File.Exists(target)) File.WriteAllBytes(target, bytes);
-        return target;
+        return HookCopy.Prepare(File.ReadAllBytes(source), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PearUI", "hook"));
     }
 
     private static bool IsElevated(IntPtr process)
@@ -450,6 +454,7 @@ public sealed class WindowHookInjector : IDisposable
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr LoadLibraryW(string path);
     [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)] private static extern IntPtr GetProcAddress(IntPtr module, string name);
+    [DllImport("kernel32.dll")] private static extern bool GetProcessTimes(IntPtr process, out long created, out long ended, out long kernel, out long user);
     [DllImport("kernel32.dll")] private static extern bool IsWow64Process(IntPtr process, out bool wow64);
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int id, IntPtr proc, IntPtr module, uint threadId);
     [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);

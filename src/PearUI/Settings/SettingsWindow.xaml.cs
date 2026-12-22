@@ -35,8 +35,6 @@ public partial class SettingsWindow : Shell.OverlayWindow
     public SettingsWindow() : base(Shell.SurfaceKind.Popup, noActivate: false)
     {
         InitializeComponent();
-        foreach (var (page, create) in FeaturePanels.All)
-            if (FindName("Page" + page) is System.Windows.Controls.StackPanel host) host.Children.Add(create());
         if (Loc.Current == "he")
             SettingsPages.FlowDirection = FlowDirection.RightToLeft;
         // On a small or high-DPI screen the fixed 1060x680 is taller than the work area, and CenterScreen
@@ -52,7 +50,6 @@ public partial class SettingsWindow : Shell.OverlayWindow
         FallbackCornerRadius = 12;
         Shell.GlassChrome.AddCaptionButtons(CaptionButtons, this);
         Shell.GlassChrome.EnableDrag(this, TopBar);
-        ShowWallpaperInHotCorners();
         PreviewKeyDown += OnPageKey;
         SizeChanged += (_, _) => FitWallpaper();
         Shell.PearLogo.ApplyWindowIcon(this);
@@ -63,13 +60,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
 
         LoadValues();
         WireEvents();
-        BuildServices();
-        BuildTerminalCommands();
-        BuildExplorerTweaks();
-        BuildWidgetRows();
-        BuildShortcuts();
-        BuildTerminalKeys();
-        Nav.SelectedIndex = 0;
+        Nav.SelectedIndex = 0;   // builds the first page: see BuildPage
 
         SourceInitialized += (_, _) => ApplyTitleBarTheme();
         ThemeManager.ThemeChanged += OnThemeChanged;
@@ -80,20 +71,38 @@ public partial class SettingsWindow : Shell.OverlayWindow
         // A widget's own menu (resize, remove) or a drag changes the list while this window is open: redraw the rows.
         Widgets.WidgetHost.Instance.WidgetsChanged += OnWidgetsChanged;
         Closed += (_, _) => Widgets.WidgetHost.Instance.WidgetsChanged -= OnWidgetsChanged;
-        FillAllApps();
-        Activated += (_, _) => FillHiddenApps();   // one may have been hidden from All Apps while this window was open
+        Closed += (_, _) => { if (_saveDebounce.IsEnabled) { _saveDebounce.Stop(); SettingsStore.Save(); } };   // changed a moment ago: not lost when PearUI quits now
+        Activated += (_, _) => { if (_builtPages.Contains("Desktop")) FillHiddenApps(); };   // one may have been hidden from All Apps while this window was open
     }
 
     private void OnThemeChanged() => Dispatcher.BeginInvoke(ApplyTitleBarTheme);
     // Deferred: the event can fire from inside a row's own handler, and the rebuild replaces that row.
-    private void OnWidgetsChanged() => Dispatcher.BeginInvoke(BuildWidgetRows);
-    private void OnCatalogLoaded() => Dispatcher.BeginInvoke(FillAllApps);
-
-    private void FillAllApps()
+    private void OnWidgetsChanged() => Dispatcher.BeginInvoke(() => { if (_builtPages.Contains("Desktop")) BuildWidgetRows(); });
+    private void OnCatalogLoaded() => Dispatcher.BeginInvoke(() =>
     {
-        AllApps.ItemsSource = AppCatalog.Instance.Apps.ToList();
-        FillHiddenApps();
+        if (_builtPages.Contains("Dock")) FillAllApps();
+        if (_builtPages.Contains("Desktop")) FillHiddenApps();
+    });
+
+    private readonly HashSet<string> _builtPages = new();
+
+    /// <summary>What a page shows besides its switches is made when the page is first opened: asking Windows about services, apps and pictures for every page made the window slow to open.</summary>
+    private void BuildPage(string page)
+    {
+        if (!_builtPages.Add(page)) return;
+        switch (page)
+        {
+            case "General": FillTerminalShells(); break;
+            case "Desktop": ShowWallpaperInHotCorners(); BuildExplorerTweaks(); BuildWidgetRows(); FillHiddenApps(); break;
+            case "Dock": FillAllApps(); ReloadPins(); break;
+            case "Shortcuts": BuildTerminalCommands(); BuildShortcuts(); BuildTerminalKeys(); break;
+            case "Performance": BuildServices(); break;
+        }
+        if (FindName("Page" + page) is System.Windows.Controls.StackPanel host)
+            foreach (var (_, create) in FeaturePanels.All.Where(p => p.Page == page)) host.Children.Add(create());
     }
+
+    private void FillAllApps() => AllApps.ItemsSource = AppCatalog.Instance.Apps.ToList();
 
     /// <summary>The apps hidden from All Apps, each with a button to put it back.</summary>
     private void FillHiddenApps()
@@ -152,7 +161,6 @@ public partial class SettingsWindow : Shell.OverlayWindow
         TerminalOpacity.Value = S.TerminalOpacity;
         TerminalDropdown.IsChecked = S.TerminalDropdown;
         TerminalDropdownAutoHide.IsChecked = S.TerminalDropdownAutoHide;
-        FillTerminalShells();
 
         MenuBarEnabled.IsChecked = S.MenuBarEnabled;
         MenuBarAllDisplays.IsChecked = S.MenuBarAllDisplays;
@@ -220,7 +228,6 @@ public partial class SettingsWindow : Shell.OverlayWindow
             FillHotCorner(box, value);
         TransparencyWarning.Visibility = Backdrop.SystemTransparencyEnabled ? Visibility.Collapsed : Visibility.Visible;
 
-        ReloadPins();
         _loading = false;
     }
 
@@ -270,15 +277,22 @@ public partial class SettingsWindow : Shell.OverlayWindow
 
     private void ExcludeAdd_Click(object sender, RoutedEventArgs e) => AddExcludedApp(ExcludeInput.Text);
 
-    private void ExcludeBrowse_Click(object sender, RoutedEventArgs e)
+    private async void ExcludeBrowse_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Programs (*.exe)|*.exe", Title = "Choose an app to exclude" };
-        if (dlg.ShowDialog(this) == true) AddExcludedApp(dlg.FileName);
+        if (await Pick.File("Choose an app to exclude", "Programs (*.exe)|*.exe") is { } file) AddExcludedApp(file);
     }
 
-    private void ExcludeInput_DropDownOpened(object sender, EventArgs e)
+    private async void ExcludeInput_DropDownOpened(object sender, EventArgs e)
     {
-        // The apps running now that have a window, as program file names.
+        // The apps running now that have a window, as program file names. Asking every process takes a while, so not on this thread.
+        var names = await Task.Run(RunningPrograms);
+        string typed = ExcludeInput.Text;
+        ExcludeInput.ItemsSource = names;
+        ExcludeInput.Text = typed;
+    }
+
+    private static SortedSet<string> RunningPrograms()
+    {
         var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in System.Diagnostics.Process.GetProcesses())
         {
@@ -286,9 +300,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
             catch { }
             finally { p.Dispose(); }
         }
-        string typed = ExcludeInput.Text;
-        ExcludeInput.ItemsSource = names;
-        ExcludeInput.Text = typed;
+        return names;
     }
 
     private void WireEvents()
@@ -336,7 +348,6 @@ public partial class SettingsWindow : Shell.OverlayWindow
             S.WeatherUnits = item.Tag as string ?? "Auto";
             Changed();
         };
-        WeatherCityBox.TextChanged += (_, _) => { if (_loading) return; S.WeatherCity = WeatherCityBox.Text.Trim(); Changed(); };
         Bool(ShowBatteryPercent, v => S.ShowBatteryPercent = v);
         ExternalStatusItemsBox.Click += (_, _) => { if (ExternalStatusItemsBox.IsChecked == true) MenuBar.MenuBarWindow.EnsureSampleFile(); };
         ExternalOpenFolderButton.Click += (_, _) => MenuBar.MenuBarWindow.OpenExternalItemsFolder();
@@ -376,7 +387,10 @@ public partial class SettingsWindow : Shell.OverlayWindow
             MacIcons.RaiseChanged();
         };
         Bool(MacIconsEnabledBox, v => { S.MacIconsEnabled = v; RefreshMacIcons(); });
-        MacIconsKeyBox.PasswordChanged += (_, _) => { if (_loading) return; S.MacIconsApiKey = MacIconsKeyBox.Password.Trim(); Changed(); };
+        void KeepIconsKey() { string key = MacIconsKeyBox.Password.Trim(); if (!_loading && key != (S.MacIconsApiKey ?? "")) { S.MacIconsApiKey = key; Changed(); } }
+        MacIconsKeyBox.LostKeyboardFocus += (_, _) => KeepIconsKey();
+        MacIconsKeyBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) KeepIconsKey(); };
+        Closing += (_, _) => KeepIconsKey();
         Bool(DockEnabled, v => S.DockEnabled = v);
         Bool(DockAllDisplays, v => S.DockAllDisplays = v);
         Bool(DockMagnification, v => S.DockMagnification = v);
@@ -409,6 +423,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
             box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Save(); };
             Closing += (_, _) => Save();
         }
+        Finished(WeatherCityBox, () => S.WeatherCity ?? "", v => S.WeatherCity = v);
         Finished(ServerHostBox, () => Widgets.ServerWatch.Host, v => S.ServerHost = v);
         Finished(ServerPageBox, () => S.ServerPage ?? "", v => S.ServerPage = v);
         WidgetsResetButton.Click += (_, _) => Widgets.WidgetHost.Instance.ResetPositions();
@@ -463,14 +478,18 @@ public partial class SettingsWindow : Shell.OverlayWindow
     }
 
     /// <summary>The shells found on this PC, so the terminal's starting shell can be chosen.</summary>
-    private void FillTerminalShells()
+    private async void FillTerminalShells()
     {
+        var shells = await Terminal.ShellCatalog.LookAsync();
+        bool wasLoading = _loading;
+        _loading = true;   // filling the list is not a choice
         TerminalShellBox.Items.Clear();
         TerminalShellBox.Items.Add(new ComboBoxItem { Content = "Automatic (Bash if installed)", Tag = "" });
-        foreach (var shell in Terminal.ShellCatalog.All())
+        foreach (var shell in shells)
             TerminalShellBox.Items.Add(new ComboBoxItem { Content = shell.Name, Tag = shell.Id, ToolTip = shell.Exe });
         TerminalShellBox.SelectedIndex = 0;
         foreach (ComboBoxItem i in TerminalShellBox.Items) if ((i.Tag as string ?? "") == (S.TerminalShell ?? "")) TerminalShellBox.SelectedItem = i;
+        _loading = wasLoading;
     }
 
     // ---------- File Explorer tweaks ----------
@@ -584,7 +603,6 @@ public partial class SettingsWindow : Shell.OverlayWindow
         foreach (var b in list.ToList())
         {
             if (ShortcutsList.Children.Count > 0) ShortcutsList.Children.Add(new Separator());
-            var action = Shell.ShortcutActions.Find(b.Action);
 
             var keys = new Border
             {
@@ -593,8 +611,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
             };
             keys.SetResourceReference(Border.BackgroundProperty, "Brush.Hover");
 
-            string what = action == null ? "Unknown action" : action.Title;
-            if (action != null && action.Arg != Shell.ArgKind.None && !string.IsNullOrWhiteSpace(b.Arg)) what += ": " + b.Arg;
+            string what = Shell.ShortcutActions.Describe(b);
             var label = new TextBlock { Text = what, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(12, 0, 12, 0), ToolTip = what };
             Grid.SetColumn(label, 1);
 
@@ -648,7 +665,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
     {
         string url = sender == StarButton ? ProjectInfo.RepoUrl
             : sender == IssuesButton ? Updater.IssuesUrl
-            : sender == ContributeButton ? ProjectInfo.RepoUrl + "/blob/main/CONTRIBUTING.md"
+            : sender == ContributeButton ? ForkVersion.RepoUrl + "/blob/main/CONTRIBUTING.md"
             : sender == AllContributorsButton ? ProjectInfo.RepoUrl + "/graphs/contributors"
             : (sender as FrameworkElement)?.Tag as string;
         if (!string.IsNullOrEmpty(url) && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps) Core.Launch.Open(u.AbsoluteUri);
@@ -917,6 +934,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         var dialog = new KeyRecordDialog(def.Title, Terminal.TerminalKeys.Get(def.Id), keys =>
         {
             if (!Shell.Shortcuts.IsSafe(keys)) return Loc.T("Add Ctrl, Alt, Shift or the Windows key (function keys can stand alone).");
+            if (Shell.Shortcuts.IsTyping(keys)) return Loc.T("Shift with a letter or a sign is normal typing. Add Ctrl, Alt or the Windows key.");
             var other = Terminal.TerminalKeys.Conflict(def.Id, keys);
             return other == null ? null : $"\"{other.Title}\" already uses these keys.";
         }) { Owner = this };
@@ -940,7 +958,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         var dialog = new ShortcutDialog(existing, S.Shortcuts.Where(x => x != existing)) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         if (existing == null) S.Shortcuts.Add(dialog.Result);
-        else { existing.Keys = dialog.Result.Keys; existing.Action = dialog.Result.Action; existing.Arg = dialog.Result.Arg; existing.Enabled = true; }
+        else { existing.Keys = dialog.Result.Keys; existing.Action = dialog.Result.Action; existing.Arg = dialog.Result.Arg; existing.App = dialog.Result.App; existing.Steps = dialog.Result.Steps; existing.Enabled = true; }
         Changed();
         BuildShortcuts();
     }
@@ -1058,6 +1076,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
     private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         string tag = (Nav.SelectedItem as ListBoxItem)?.Tag as string ?? "General";
+        BuildPage(tag);
         foreach (var (name, page) in new (string, FrameworkElement)[]
                  {
                      ("General", PageGeneral), ("MenuBar", PageMenuBar), ("Dock", PageDock), ("Desktop", PageDesktop), ("Wallpaper", PageWallpaper),
@@ -1113,23 +1132,15 @@ public partial class SettingsWindow : Shell.OverlayWindow
         PinsChanged();
     }
 
-    private void PinBrowse_Click(object sender, RoutedEventArgs e)
+    private async void PinBrowse_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog
+        if (await Pick.File("Add a program to the Dock", "Programs and shortcuts|*.exe;*.lnk;*.appref-ms;*.bat;*.cmd|All files|*.*",
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)) is not { } path) return;
+        string name = await Task.Run(() =>
         {
-            Title = "Add a program to the Dock",
-            Filter = "Programs and shortcuts|*.exe;*.lnk;*.appref-ms;*.bat;*.cmd|All files|*.*",
-            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-        };
-        if (dlg.ShowDialog(this) != true) return;
-        string path = dlg.FileName;
-        string name = Path.GetFileNameWithoutExtension(path);
-        try
-        {
-            var vi = System.Diagnostics.FileVersionInfo.GetVersionInfo(path);
-            if (!string.IsNullOrWhiteSpace(vi.FileDescription)) name = vi.FileDescription.Trim();
-        }
-        catch { }
+            try { if (System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim() is { Length: > 0 } said) return said; } catch { }
+            return Path.GetFileNameWithoutExtension(path);
+        });
         S.PinnedApps.Add(new PinnedApp
         {
             Name = name, Target = path,
@@ -1157,6 +1168,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         SettingsStore.Load(); // recreates the defaults
         SettingsStore.Save();
         ReloadPins();
+        if (_builtPages.Contains("Shortcuts")) BuildShortcuts();     // its rows held the settings from before the reload: changes to them went nowhere
     }
 
     // ---------- about ----------
@@ -1193,7 +1205,7 @@ public partial class SettingsWindow : Shell.OverlayWindow
         MacIcons.RaiseChanged();
     }
 
-    private void Privacy_Click(object sender, RoutedEventArgs e) => Launch.Open(ProjectInfo.RepoUrl + "/blob/main/PRIVACY.md");
+    private void Privacy_Click(object sender, RoutedEventArgs e) => Launch.Open(ForkVersion.RepoUrl + "/blob/main/PRIVACY.md");
 
     private void Quit_Click(object sender, RoutedEventArgs e) => App.Instance.Quit();
 }

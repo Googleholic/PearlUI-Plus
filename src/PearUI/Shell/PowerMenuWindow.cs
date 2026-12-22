@@ -36,6 +36,7 @@ public sealed class PowerMenuWindow : OverlayWindow
         Title = "PearUI Power";
         Content = BuildUi();
         _timer.Tick += (_, _) => Tick();
+        Closed += (_, _) => _timer.Stop();   // however it was closed: no countdown without a window
         Deactivated += (_, _) => { if (IsVisible && !_closing) CloseMenu(); };
         PreviewKeyDown += (_, e) =>
         {
@@ -235,17 +236,20 @@ public sealed class PowerMenuWindow : OverlayWindow
     }
 
     /// <summary>The wallpaper, blurred and a little darker, exactly as behind All Apps. Without a wallpaper, the window's own glass shows.</summary>
-    private void BuildBackdrop(double w, double h)
+    private async void BuildBackdrop(double w, double h)
     {
         _backdrop.Children.Clear();
-        string path = AllAppsWindow.WallpaperPath();
-        if (path == null) return;
+        _backdrop.Children.Add(new Rectangle { Fill = new SolidColorBrush(Color.FromArgb(0x48, 0, 0, 0)) });
         try
         {
-            _backdrop.Children.Add(new Image { Source = AllAppsWindow.RenderBlurred(path, w / h), Stretch = Stretch.Fill });
-            _backdrop.Children.Add(new Rectangle { Fill = new SolidColorBrush(Color.FromArgb(0x48, 0, 0, 0)) });
+            // Reading and blurring the picture takes a moment: the menu does not wait for it.
+            var picture = await Actions.WpfThread.Run(() => AllAppsWindow.WallpaperPath() is { } path ? AllAppsWindow.RenderBlurred(path, w / h) : null);
+            if (picture == null || _closing) return;
+            var image = new Image { Source = picture, Stretch = Stretch.Fill };
+            _backdrop.Children.Insert(0, image);
+            image.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
         }
-        catch { _backdrop.Children.Clear(); }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private void CloseMenu(Action then = null)

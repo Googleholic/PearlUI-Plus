@@ -42,6 +42,9 @@ internal abstract class WidgetContent
     /// <summary>The widget was clicked (pressed and released without being dragged).</summary>
     public virtual void OnClick() { }
 
+    /// <summary>Nobody can see the widget now (a window over it, a full-screen game, a locked PC), or it can be seen again: then <see cref="Update"/> follows.</summary>
+    public virtual void Rest(bool resting) { }
+
     /// <summary>The widget's window closed: drop work that is still running.</summary>
     public virtual void Dispose() { }
 

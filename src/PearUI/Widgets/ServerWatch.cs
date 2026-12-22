@@ -37,10 +37,17 @@ internal static class ServerWatch
         catch { return ""; }   // no such file: nothing to guess from
     });
 
+    /// <summary>
+    /// Time for another look: once an hour, for another server, or while the last one failed because this PC was offline (as long as it still
+    /// is, that look stops before it reaches for the server). Being unlocked or leaving full screen is no reason by itself.
+    /// </summary>
+    public static bool IsDue(string host) =>
+        Last is not { } l || l.Host != host || l.PcOffline || (DateTime.Now - l.At).Duration() >= TimeSpan.FromHours(1);
+
     /// <summary>Call on the UI thread. Widgets that ask at the same moment get the same answer.</summary>
     public static async Task<Look> LookAsync(string host)
     {
-        if (Last is { } l && l.Host == host && DateTime.Now - l.At < TimeSpan.FromSeconds(10)) return l;
+        if (Last is { } l && l.Host == host && (DateTime.Now - l.At).Duration() < TimeSpan.FromSeconds(10)) return l;
         if (_running == null || _running.IsCompleted || _runningFor != host)
         {
             _runningFor = host;

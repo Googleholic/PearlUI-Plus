@@ -140,11 +140,13 @@ public static class StartupManager
     </Exec>
   </Actions>
 </Task>";
-            string file = Path.Combine(Path.GetTempPath(), "pearui-logon-task.xml");
-            File.WriteAllText(file, xml, System.Text.Encoding.Unicode);
-            int code = RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{file}\" /F");
-            try { File.Delete(file); } catch (Exception quiet) { ErrorLog.Note(quiet); }
-            return code == 0;
+            string file = Path.Combine(Path.GetTempPath(), "pearui-" + Path.GetRandomFileName() + ".xml");   // a name nobody can put a file of their own under beforehand
+            try
+            {
+                File.WriteAllText(file, xml, System.Text.Encoding.Unicode);
+                return RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{file}\" /F") == 0;
+            }
+            finally { try { File.Delete(file); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
         }
         catch { return false; }
     }
@@ -160,9 +162,10 @@ public static class StartupManager
         {
             CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
         });
-        p.StandardOutput.ReadToEnd(); p.StandardError.ReadToEnd();
-        p.WaitForExit(15000);
-        return p.ExitCode;
+        // Both at once: reading one to its end first can wait for ever when the other is full.
+        _ = p.StandardOutput.ReadToEndAsync();
+        _ = p.StandardError.ReadToEndAsync();
+        return p.WaitForExit(15000) ? p.ExitCode : -1;
     }
 
     private static void CreateStartupShortcut()

@@ -521,7 +521,7 @@ public sealed class PcInfo
         return $"{bytes / 1024.0:0} KB";
     }
 
-    public string UptimeText => Uptime.TotalDays >= 1 ? $"{(int)Uptime.TotalDays} d {Uptime.Hours} h {Uptime.Minutes} min" : $"{Uptime.Hours} h {Uptime.Minutes} min";
+    public string UptimeText => Uptime.TotalDays >= 1 ? Loc.F("{0} d {1} h {2} min", (int)Uptime.TotalDays, Uptime.Hours, Uptime.Minutes) : Loc.F("{0} h {1} min", Uptime.Hours, Uptime.Minutes);
 
     public string RamSummary
     {

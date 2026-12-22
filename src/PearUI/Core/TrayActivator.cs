@@ -33,7 +33,7 @@ public static class TrayActivator
             {
                 Win32.GetWindowThreadProcessId(host, out uint pid);
                 string path = Win32.GetProcessPath(pid);
-                if (path != null && SameProgram(path, exePath)) return true;
+                if (path != null && SameProgram.Is(path, exePath)) return true;
             }
         }
         catch (Exception quiet) { ErrorLog.Note(quiet); }
@@ -62,7 +62,7 @@ public static class TrayActivator
                 Win32.GetWindowThreadProcessId(h, out uint pid);
                 if (pid == 0) return true;
                 string path = Win32.GetProcessPath(pid);
-                if (path == null || !SameProgram(path, exePath)) return true;
+                if (path == null || !SameProgram.Is(path, exePath)) return true;
                 bool visible = Win32.IsWindowVisible(h);
                 if (skipHidden && !visible) return true;
                 if (Win32.GetTitle(h).Length == 0) return true;
@@ -105,7 +105,7 @@ public static class TrayActivator
             {
                 Win32.GetWindowThreadProcessId(host, out uint pid);
                 string path = Win32.GetProcessPath(pid);
-                if (path == null || !SameProgram(path, exePath)) continue;
+                if (path == null || !SameProgram.Is(path, exePath)) continue;
                 // Electron's NotifyIconHost::WndProc handles (WM_APP + 1, wParam = icon_id, lParam = WM_LBUTTONDOWN / WM_LBUTTONDBLCLK);
                 // WM_LBUTTONUP is ignored by Electron. Icon IDs start at kBaseIconId = 2 and increment on recreation (QQ uses 3+);
                 // unknown IDs are ignored immediately.
@@ -148,7 +148,7 @@ public static class TrayActivator
                 if (!screen.Bounds.IntersectsWith(new System.Drawing.Rectangle(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top))) return true;
                 Win32.GetWindowThreadProcessId(hwnd, out uint pid);
                 string path = Win32.GetProcessPath(pid);
-                if (path != null && SameProgram(path, exePath)) { found = true; return false; }
+                if (path != null && SameProgram.Is(path, exePath)) { found = true; return false; }
                 return true;
             }, IntPtr.Zero);
         }
@@ -177,20 +177,6 @@ public static class TrayActivator
             if (ui != null && fallback != null) ui.BeginInvoke(fallback);
         });
         return true;
-    }
-
-    internal static bool SameProgram(string running, string wanted)
-    {
-        if (running.Equals(wanted, StringComparison.OrdinalIgnoreCase)) return true;
-        // An app's Start menu entry often points at its updater or launcher (Update.exe, Discord.exe) while the program that runs is
-        // in the same folder tree: accept the same folder.
-        try
-        {
-            string a = Path.GetDirectoryName(running), b = Path.GetDirectoryName(wanted);
-            return a != null && b != null && (a.Equals(b, StringComparison.OrdinalIgnoreCase)
-                || a.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase) || b.StartsWith(a + "\\", StringComparison.OrdinalIgnoreCase));
-        }
-        catch { return false; }
     }
 
     /// <summary>The tray host windows of every running Electron app: some are ordinary hidden windows, some are message-only.</summary>

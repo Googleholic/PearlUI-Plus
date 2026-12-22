@@ -23,6 +23,14 @@ $built = (Get-Item (Join-Path $publish 'PearUI.exe')).VersionInfo.FileVersion
 if ($built -ne $Version) { throw "Asked for $Version but PearUI.exe is $built." }
 if (-not (Test-Path (Join-Path $publish 'PearGlass64.dll'))) { throw 'PearGlass64.dll is missing from the build.' }
 
+# Nothing in it may say where on this PC it was built. Text in a program is stored in one-byte or two-byte letters.
+foreach ($file in Get-ChildItem $publish -Recurse -File -Include 'Pear*.dll', 'Pear*.exe', 'Pear*.json') {
+    $bytes = [IO.File]::ReadAllBytes($file.FullName)
+    foreach ($text in [Text.Encoding]::GetEncoding(28591).GetString($bytes), [Text.Encoding]::Unicode.GetString($bytes), [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)) {
+        if ($text.IndexOf($root, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$($file.Name) contains the folder it was built in ($root)." }
+    }
+}
+
 $owner = $Repo.Split('/')[0]
 & $iscc "/DAppVersion=$Version" "/DAppVersionNumeric=$Version" "/DSourceDir=$publish" "/DPublisher=$owner" "/DDisplayName=PearlUI+" (Join-Path $root 'installer\PearUI.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }

@@ -26,12 +26,26 @@ public sealed class HotCorners : IDisposable
     public HotCorners()
     {
         _timer.Tick += (_, _) => Tick();
-        _timer.Start();
+        Use();
+        SettingsStore.Changed += Use;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
     }
 
     /// <summary>How often the pointer is checked (Efficiency mode checks less often).</summary>
     public TimeSpan Interval { get => _timer.Interval; set => _timer.Interval = value; }
+
+    /// <summary>With no action on any corner there is nothing to look for.</summary>
+    private void Use()
+    {
+        if (!_timer.Dispatcher.CheckAccess()) { _timer.Dispatcher.BeginInvoke(Use); return; }
+        var s = SettingsStore.Current;
+        bool any = !_disposed && new[] { s.HotCornerTopLeft, s.HotCornerTopRight, s.HotCornerBottomLeft, s.HotCornerBottomRight }.Any(a => !string.IsNullOrEmpty(a) && a != "None");
+        if (any == _timer.IsEnabled) return;
+        if (any) _timer.Start();
+        else { _timer.Stop(); _current = null; _fired = false; }
+    }
+
+    private bool _disposed;
 
     private void OnDisplaysChanged(object sender, EventArgs e) => _screens = null;
 
@@ -41,8 +55,6 @@ public sealed class HotCorners : IDisposable
     private void Tick()
     {
         var s = SettingsStore.Current;
-        if (s.HotCornerTopLeft == "None" && s.HotCornerTopRight == "None" &&
-            s.HotCornerBottomLeft == "None" && s.HotCornerBottomRight == "None") return;
         if (!Win32.GetCursorPos(out var p)) return;
         // Most ticks end here: the pointer has not moved, and no corner is waiting for its dwell or re-arm.
         bool moved = p.X != _lastX || p.Y != _lastY;
@@ -89,7 +101,9 @@ public sealed class HotCorners : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _timer.Stop();
+        SettingsStore.Changed -= Use;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
     }
 }

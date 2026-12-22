@@ -63,13 +63,23 @@ public sealed class AppSwitcher : IDisposable
     {
         if (_hook != IntPtr.Zero) return;
         _hook = InputHookThread.Install(WH_KEYBOARD_LL, _proc);
+        Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
     }
 
     public void Stop()
     {
+        Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
         if (_hook != IntPtr.Zero) { InputHookThread.Uninstall(_hook); _hook = IntPtr.Zero; }
         _active = false;
         Application.Current?.Dispatcher.BeginInvoke(Close);
+    }
+
+    /// <summary>The PC was locked while the switcher was open: Alt is let go on the lock screen, which is never seen here, and Tab and the arrow keys would stay taken.</summary>
+    private void OnSessionSwitch(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        if (!_active) return;
+        _active = false;
+        Post(Cancel);
     }
 
     public void Dispose() => Stop();

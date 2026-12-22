@@ -8,7 +8,7 @@ public sealed class TileOriginsTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("pearui-tiles").FullName;
     private string Json => Path.Combine(_folder, "tiling.json");
-    public void Dispose() => Directory.Delete(_folder, true);
+    public void Dispose() => TestFolder.Delete(_folder);
 
     private static readonly WindowMark Brave = new(40, 1234, "Chrome_WidgetWin_1");
     private static TileOrigin Origin(long id, WindowMark mark) => new(id, mark, new(10, -20, 900, 700), true, new("wide", new(0, 0, 5120, 1440), new(0, 32, 5120, 1330), 1.5));

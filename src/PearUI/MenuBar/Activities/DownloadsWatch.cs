@@ -29,25 +29,28 @@ internal sealed class DownloadsWatch : IActivitySource
     public DownloadsWatch(string folder = null)
     {
         _given = folder;
-        _tick = new Timer(_ => Tick());
+        _tick = new Timer(_ => { try { Tick(); } catch (Exception quiet) { ErrorLog.Note(quiet); } });   // on this thread an error would end PearUI
     }
 
     public void Start()
     {
-        lock (_gate)
-        {
-            _folder = _given ?? Folder();
-            if (_folder == null || !Directory.Exists(_folder)) return;
-            _watcher = new FileSystemWatcher(_folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite };
-            foreach (string x in PartialDownload.Extensions) _watcher.Filters.Add("*" + x);
-            _watcher.Created += (_, e) => Noticed(e.FullPath);
-            _watcher.Changed += (_, e) => Noticed(e.FullPath);
-            _watcher.Renamed += (_, e) => Renamed(e.OldFullPath, e.FullPath);
-            _watcher.Deleted += (_, e) => Gone(e.FullPath);
-            _watcher.Error += (s, _) => Task.Delay(30000).ContinueWith(_ => { lock (_gate) if (s == _watcher) { Stop(); Start(); } });   // the drive went away
-            _watcher.EnableRaisingEvents = true;
-        }
+        lock (_gate) Watch();
         TaskbarProgress.BrowserMoved += LookAround;
+    }
+
+    /// <summary>Nothing when the folder is not there (yet): the next download looks again.</summary>
+    private void Watch()
+    {
+        _folder = _given ?? DownloadsFolder.Path;
+        if (!Directory.Exists(_folder)) return;
+        _watcher = new FileSystemWatcher(_folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite };
+        foreach (string x in PartialDownload.Extensions) _watcher.Filters.Add("*" + x);
+        _watcher.Created += (_, e) => Noticed(e.FullPath);
+        _watcher.Changed += (_, e) => Noticed(e.FullPath);
+        _watcher.Renamed += (_, e) => Renamed(e.OldFullPath, e.FullPath);
+        _watcher.Deleted += (_, e) => Gone(e.FullPath);
+        _watcher.Error += (s, _) => Task.Delay(30000).ContinueWith(_ => { lock (_gate) if (s == _watcher) { Stop(); Start(); } });   // the drive went away
+        _watcher.EnableRaisingEvents = true;
     }
 
     public void Stop()
@@ -70,8 +73,19 @@ internal sealed class DownloadsWatch : IActivitySource
     {
         lock (_gate)
         {
-            if (_watcher == null || _files.Count > 0) return;
-            try { foreach (string f in Directory.EnumerateFiles(_folder, "*.*").Where(PartialDownload.IsPartial)) Noticed(f); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+            if (_files.Count > 0) return;
+            try
+            {
+                if (_watcher == null || _folder != (_given ?? DownloadsFolder.Path))   // it was missing, or has been moved
+                {
+                    _watcher?.Dispose();
+                    _watcher = null;
+                    Watch();
+                    if (_watcher == null) return;
+                }
+                foreach (string f in Directory.EnumerateFiles(_folder, "*.*").Where(PartialDownload.IsPartial)) Noticed(f);
+            }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
     }
 
@@ -156,14 +170,6 @@ internal sealed class DownloadsWatch : IActivitySource
         return !h.IsInvalid && GetFileSizeEx(h, out long size) ? size : null;
     }
 
-    /// <summary>Where Downloads really is: it can be moved to another drive.</summary>
-    private static string Folder()
-    {
-        if (SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out IntPtr p) != 0) return null;
-        try { return Marshal.PtrToStringUni(p); } finally { Marshal.FreeCoTaskMem(p); }
-    }
-
-    [DllImport("shell32.dll")] private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
     [DllImport("kernel32.dll")] private static extern bool GetFileSizeEx(SafeFileHandle file, out long size);
 }

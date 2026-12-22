@@ -53,8 +53,6 @@ public sealed class OnboardingWindow : OverlayWindow
         Content = BuildShell();
 
         PreviewKeyDown += OnKey;
-        ThemeManager.ThemeChanged += OnThemeChanged;
-        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
     }
 
     // ===================== opening / closing =====================
@@ -137,28 +135,6 @@ public sealed class OnboardingWindow : OverlayWindow
         root.Children.Add(_card);
         return root;
     }
-
-    private static UIElement Glow(double size, double opacity, Point at, Func<Color> color)
-    {
-        var e = new Ellipse
-        {
-            Width = size, Height = size, Opacity = opacity, IsHitTestVisible = false,
-            Fill = new SolidColorBrush(color()),
-            Effect = new BlurEffect { Radius = 150, KernelType = KernelType.Gaussian },
-        };
-        // Position as a fraction of the window once it is laid out.
-        e.Loaded += (_, _) =>
-        {
-            if (e.Parent is Canvas c && Window.GetWindow(e) is Window w)
-            {
-                Canvas.SetLeft(e, w.ActualWidth * at.X - size / 2);
-                Canvas.SetTop(e, w.ActualHeight * at.Y - size / 2);
-            }
-        };
-        return e;
-    }
-
-    private void OnThemeChanged() { }
 
     // ===================== navigation =====================
     private void Step(int delta)
@@ -402,6 +378,7 @@ public sealed class OnboardingWindow : OverlayWindow
         // A very slow bob: the page feels alive without being distracting.
         var bob = new TranslateTransform();
         disc.RenderTransform = bob;
+        disc.Unloaded += (_, _) => bob.BeginAnimation(TranslateTransform.YProperty, null);   // a page that is gone must not keep the screen drawing
         disc.Loaded += (_, _) => bob.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-4, 4, TimeSpan.FromSeconds(3.2))
         {
             AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,

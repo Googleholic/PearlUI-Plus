@@ -28,8 +28,8 @@ internal static class StatusFeed
     private static readonly Shared<bool> MicMuted = new(AudioVolume.GetMicMute);
     private static readonly Shared<List<string>> Mic = new(() => PrivacyUsage.InUse("microphone")), Camera = new(() => PrivacyUsage.InUse("webcam"));
 
-    public static (float Volume, bool Mute) VolumeAndMute => Sound.Value;
-    public static bool MicMute => MicMuted.Value;
+    public static (float Volume, bool Mute) VolumeAndMute => SoundWatch.Working ? SoundWatch.Sound : Sound.Value;
+    public static bool MicMute => SoundWatch.Working ? SoundWatch.MicMute : MicMuted.Value;
     public static List<string> MicUsers => Mic.Value;
     public static List<string> CameraUsers => Camera.Value;
 

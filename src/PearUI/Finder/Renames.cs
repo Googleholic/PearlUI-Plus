@@ -50,14 +50,14 @@ internal static class Renames
         return tags;
     }
 
-    /// <summary>At start-up, in the background: takes back what was cut off. Cloud drives come late at sign-in, so it tries again until all is done.</summary>
+    /// <summary>At start-up, in the background: takes back what was cut off. Cloud drives come late at sign-in, so it tries again until all is done: soon at first, then once an hour.</summary>
     public static async void Repair()
     {
         if (Interlocked.Exchange(ref _repairing, 1) == 1) return;
         string folder = Folder;
         try
         {
-            for (int wait = 10; ; wait = Math.Min(wait * 2, 600))
+            for (int wait = 10; ; wait = wait < 160 ? wait * 2 : 3600)
             {
                 var (finished, waiting) = await Task.Run(() => RenameJournal.Repair(folder));
                 foreach (var journal in finished) Follow(journal);

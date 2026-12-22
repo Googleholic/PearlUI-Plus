@@ -31,7 +31,7 @@ public sealed class SafeFileTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("pearui-test").FullName;
     private string Path => System.IO.Path.Combine(_dir, "settings.json");
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose() => TestFolder.Delete(_dir);
 
     private string Read(out SafeFileState state) => SafeFile.Read(Path, t => t.StartsWith("ok") ? t : throw new FormatException(), out state);
 

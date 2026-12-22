@@ -14,11 +14,13 @@ internal static class ActionUi
     /// <summary>Shows the window in the middle of the display the pointer is on, a fifth of the way down, like search.</summary>
     public static void ShowCentered(OverlayWindow w)
     {
-        var b = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
+        var screen = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
+        var b = screen.WorkingArea;
+        double scale = Win32.GetScaleForScreen(screen);   // of the display it goes to, which can differ from the one it opened on
         w.WindowStartupLocation = WindowStartupLocation.Manual;
         w.Show();
         w.UpdateLayout();
-        Win32.SetWindowPos(w.Handle, Win32.HWND_TOPMOST, b.Left + (b.Width - (int)(w.ActualWidth * w.DpiScale)) / 2, b.Top + (int)(b.Height * 0.2), 0, 0, Win32.SWP_NOSIZE);
+        Win32.SetWindowPos(w.Handle, Win32.HWND_TOPMOST, b.Left + (b.Width - (int)(w.ActualWidth * scale)) / 2, b.Top + (int)(b.Height * 0.2), 0, 0, Win32.SWP_NOSIZE);
         w.Activate();
         Win32.ActivateWindow(w.Handle);
     }

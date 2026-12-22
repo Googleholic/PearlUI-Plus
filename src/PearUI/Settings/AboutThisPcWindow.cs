@@ -13,6 +13,7 @@ using IoPath = System.IO.Path;
 using PearUI.Core;
 using PearUI.Shell;
 using PearUI.Themes;
+using static PearUI.ActivityMonitor.SoftFill;
 
 namespace PearUI.Settings;
 
@@ -26,7 +27,12 @@ internal sealed class AboutThisPcWindow : OverlayWindow
 
     public static void ShowWindow()
     {
-        if (_current != null) { _current.Activate(); return; }
+        if (_current != null)
+        {
+            if (_current.WindowState == WindowState.Minimized) _current.WindowState = WindowState.Normal;
+            _current.Activate();
+            return;
+        }
         _current = new AboutThisPcWindow();
         _current.Show();
         _current.Activate();
@@ -42,8 +48,6 @@ internal sealed class AboutThisPcWindow : OverlayWindow
     private string _selected = "Overview";
 
     private static bool Dark => ThemeManager.IsDark;
-    private static Brush Soft(double darkAlpha, double lightAlpha) =>
-        new SolidColorBrush(Dark ? Color.FromArgb((byte)(255 * darkAlpha), 255, 255, 255) : Color.FromArgb((byte)(255 * lightAlpha), 0, 0, 0));
 
     /// <summary>Frosted glass that stays readable in the light theme.</summary>
     protected override Color GlassTint => ThemeManager.ReadableGlassTint;
@@ -101,7 +105,12 @@ internal sealed class AboutThisPcWindow : OverlayWindow
         Loaded += async (_, _) =>
         {
             try { _info = await Task.Run(PcInfo.Gather); }
-            catch { return; }
+            catch (Exception ex)
+            {
+                ErrorLog.Note(ex);
+                if (_content.Child is TextBlock t) t.Text = "Could not read the system information.";
+                return;
+            }
             Populate();
         };
     }

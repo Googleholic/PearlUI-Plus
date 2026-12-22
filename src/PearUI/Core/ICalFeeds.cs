@@ -18,6 +18,8 @@ public static class ICalFeeds
     private static string FilePath => Path.Combine(SettingsStore.Folder, "calendars.dat");
 
     private static List<ICalFeed> _feeds;
+    private static bool _keepFile;   // calendars.dat is there but could be neither read nor copied aside: don't write over it
+    private static bool _unread;     // calendars.dat was only busy: read it again at the next chance, and don't write before that
     private record Cached(DateTime At, ICalParsed Cal);
     private static readonly Dictionary<string, Cached> Cache = new();
 
@@ -26,23 +28,42 @@ public static class ICalFeeds
 
     private static void Load()
     {
-        if (_feeds != null) return;
-        _feeds = new();
+        if (_feeds != null && !_unread) return;
+        var added = _feeds ?? new();   // added while the file could not be read
+        _feeds = added;
+        _unread = false;
         try
         {
             if (!File.Exists(FilePath)) return;
             var plain = ProtectedData.Unprotect(File.ReadAllBytes(FilePath), null, DataProtectionScope.CurrentUser);
             _feeds = JsonSerializer.Deserialize<List<ICalFeed>>(Encoding.UTF8.GetString(plain)) ?? new();
+            var more = added.Where(a => _feeds.All(f => f.Url != a.Url)).ToList();
+            if (more.Count == 0) return;
+            _feeds.AddRange(more);
+            Save();
         }
-        catch { _feeds = new(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ErrorLog.Note(ex);
+            _unread = true;
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Note(ex);
+            _feeds = added;
+            // Adding a calendar writes the list anew: keep what could not be read, or every link would be gone.
+            try { File.Copy(FilePath, FilePath + ".damaged", overwrite: true); }
+            catch (Exception quiet) { ErrorLog.Note(quiet); _keepFile = true; }
+        }
     }
 
     private static void Save()
     {
+        if (_keepFile || _unread) return;
         try
         {
             Directory.CreateDirectory(SettingsStore.Folder);
-            File.WriteAllBytes(FilePath, ProtectedData.Protect(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(_feeds)), null, DataProtectionScope.CurrentUser));
+            AtomicFile.Write(FilePath, ProtectedData.Protect(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(_feeds)), null, DataProtectionScope.CurrentUser));
         }
         catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
@@ -81,7 +102,7 @@ public static class ICalFeeds
         catch (Exception ex)
         {
             if (ICalDownload.IsTooLarge(ex)) return Loc.T(ICalDownload.TooLargeMessage);
-            return "Couldn't read that calendar (" + Describe(ex).TrimEnd('.') + "). Check the link and try again.";
+            return Loc.F("Couldn't read that calendar ({0}). Check the link and try again.", Describe(ex).TrimEnd('.'));
         }
     }
 
@@ -136,7 +157,7 @@ public static class ICalFeeds
             }
             catch (Exception ex)
             {
-                error ??= "Couldn't update \"" + f.Name + "\" (" + Describe(ex).TrimEnd('.') + ").";
+                error ??= Loc.F("Couldn't update “{0}” ({1}).", f.Name, Describe(ex).TrimEnd('.'));
             }
             return found;
         });

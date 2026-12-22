@@ -59,7 +59,8 @@ internal static class FolderRequests
                 using var limit = new CancellationTokenSource(5000);
                 var paths = await Read(pipe, limit.Token);
                 long window = 0;
-                if (paths.Length > 0 && Path.IsPathFullyQualified(paths[0]) && await Task.Run(() => Directory.Exists(paths[0])))
+                if (paths.Length > 0 && Path.IsPathFullyQualified(paths[0]) && await Task.Run(() => Directory.Exists(paths[0]))
+                    && !limit.IsCancellationRequested)   // too late: the copy that asked opens File Explorer, and one window is enough
                     window = await Application.Current.Dispatcher.InvokeAsync(() => FinderWindow.ShowFolder(paths[0], paths.Skip(1).ToList()).ToInt64());
                 await pipe.WriteAsync(BitConverter.GetBytes(window), limit.Token);
                 await pipe.FlushAsync(limit.Token);

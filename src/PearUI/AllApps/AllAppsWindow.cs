@@ -57,7 +57,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
                 if (_tileImages.TryGetValue(a.Aumid, out var img))
                 {
                     var tileImg = img;
-                    ShellIcons.GetAsync(AppCatalog.Instance.IconFor(a.Target), ShellIcons.PixelsFor(96))
+                    ShellIcons.GetAsync(a.IconSource, ShellIcons.PixelsFor(96))
                         .ContinueWith(r => { if (r.Result != null) Dispatcher.BeginInvoke(() => tileImg.Source = r.Result); });
                 }
         });
@@ -66,7 +66,9 @@ public sealed partial class AllAppsWindow : OverlayWindow
         Content = BuildUi();
         Deactivated += (_, _) => { if (IsVisible && !_closing) CloseGrid(animated: false); };
         PreviewKeyDown += OnKey;
-        AppCatalog.Instance.Loaded += () => Dispatcher.BeginInvoke(() => { if (IsVisible) Rebuild(); });
+        Action catalogRead = () => Dispatcher.BeginInvoke(() => { if (IsVisible) Rebuild(); });
+        AppCatalog.Instance.Loaded += catalogRead;
+        Closed += (_, _) => AppCatalog.Instance.Loaded -= catalogRead;   // the window is made again when the glass is switched on or off
     }
 
     private UIElement BuildUi()
@@ -224,6 +226,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
     {
         if (!IsVisible || _closing) return;
         _closing = true;
+        AbortDrag();
         if (_openFolder != null)
         {
             _openFolder = null;
@@ -267,6 +270,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
         _page = 0;
         _pageOffset.BeginAnimation(TranslateTransform.XProperty, null);
         _pageOffset.X = 0;
+        FillPages(0, 1);
         BuildDots();
     }
 
@@ -318,20 +322,11 @@ public sealed partial class AllAppsWindow : OverlayWindow
         foreach (UniformGrid g in _pagesHost.Children.OfType<Grid>().SelectMany(p => p.Children.OfType<UniformGrid>())) g.Children.Clear();
         _pagesHost.Children.Clear();
 
-        for (int pi = 0; pi < _pageCount; pi++)
-        {
-            var grid = new UniformGrid
-            {
-                Columns = _cols, Rows = _rows,
-                Width = _cols * _cellW, Height = _rows * _cellH,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-            };
-            foreach (var item in items.Skip(pi * perPage).Take(perPage))
-                grid.Children.Add(item is AppFolder folder ? MakeFolderTile(folder) : GetTile((AppEntry)item));
-            var page = new Grid { Width = _viewW };
-            page.Children.Add(grid);
-            _pagesHost.Children.Add(page);
-        }
+        for (int pi = 0; pi < _pageCount; pi++) _pagesHost.Children.Add(new Grid { Width = _viewW });
+        _items = items;
+        _filled.Clear();
+        FillPages(_page - 1, _page + 1);   // the others come when they are needed, or when nothing else is going on
+        if (q.Length == 0) FillRest(++_build); else _build++;
 
         if (q.Length > 0 && _visible.Count == 0)
         {
@@ -352,6 +347,39 @@ public sealed partial class AllAppsWindow : OverlayWindow
         _pageOffset.X = -_page * _viewW;
         _builtKey = BuildKey();
     }
+
+    private List<object> _items = new();              // what is on the pages, in order
+    private readonly HashSet<int> _filled = new();    // pages that have their tiles
+    private int _build;
+
+    /// <summary>Puts the tiles on these pages, if they are not there yet.</summary>
+    private void FillPages(int from, int to)
+    {
+        int perPage = _cols * _rows;
+        for (int pi = Math.Max(0, from); pi <= Math.Min(to, _pageCount - 1); pi++)
+        {
+            if (!_filled.Add(pi)) continue;
+            var grid = new UniformGrid
+            {
+                Columns = _cols, Rows = _rows,
+                Width = _cols * _cellW, Height = _rows * _cellH,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+            };
+            foreach (var item in _items.Skip(pi * perPage).Take(perPage))
+                grid.Children.Add(item is AppFolder folder ? MakeFolderTile(folder) : GetTile((AppEntry)item));
+            ((Grid)_pagesHost.Children[pi]).Children.Add(grid);
+        }
+    }
+
+    /// <summary>The other pages one by one while nothing else needs doing. Not while searching: the next letter makes them all again.</summary>
+    private void FillRest(int build) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+    {
+        if (build != _build) return;
+        int next = Enumerable.Range(0, _pageCount).FirstOrDefault(p => !_filled.Contains(p), -1);
+        if (next < 0) return;
+        FillPages(next, next);
+        FillRest(build);
+    });
 
     /// <summary>Highlights the app Tab has chosen; every other tile goes back to plain.</summary>
     private void UpdateSelection()
@@ -399,6 +427,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
     {
         page = Math.Clamp(page, 0, _pageCount - 1);
         bool changed = page != _page;
+        FillPages(Math.Min(page, _page) - 1, Math.Max(page, _page) + 1);   // all that goes by on the way there, and what a swipe can bring in next
         _page = page;
         double target = -_page * _viewW;
 
@@ -638,6 +667,7 @@ public sealed partial class AllAppsWindow : OverlayWindow
         ApplyTileSize(tile);
         var cached = ShellIcons.TryGetCached(app.IconSource, ShellIcons.PixelsFor(96)) ?? ShellIcons.TryGetCached(app.IconSource, 64);
         if (cached != null) img.Source = cached;
+        else ShellIcons.LoadInto(img, app.IconSource, ShellIcons.PixelsFor(96));   // made after the others were loaded
         return tile;
     }
 
@@ -708,6 +738,10 @@ public sealed partial class AllAppsWindow : OverlayWindow
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        // The one window is hidden and shown again: Alt+F4 must not close it, or it could not open again until PearUI restarts.
+        if (e.Key == Key.System && e.SystemKey == Key.F4) { e.Handled = true; CloseGrid(animated: true); return; }
+        // Typing a folder's name: Enter and the arrows are for that field, not for the grid behind it.
+        if (e.Key != Key.Escape && e.OriginalSource is TextBox box && box != _search) return;
         switch (e.Key)
         {
             case Key.Escape:
@@ -719,7 +753,11 @@ public sealed partial class AllAppsWindow : OverlayWindow
                 break;
             case Key.Enter:
                 if (_sel >= 0 && _sel < _visible.Count) LaunchApp(_visible[_sel]);
-                else if (_visible.Count > 0) LaunchApp(_visible.Skip(_page * _cols * _rows).FirstOrDefault() ?? _visible[0]);
+                else if (_openFolder == null) switch (_items.ElementAtOrDefault(_page * _cols * _rows))   // the first one on the page
+                {
+                    case AppEntry app: LaunchApp(app); break;
+                    case AppFolder folder: OpenFolder(folder); break;
+                }
                 e.Handled = true;
                 break;
             case Key.Tab:

@@ -68,6 +68,23 @@ internal sealed class DuetWidget : WidgetContent
         if (_web == null && !_pointless && Root.IsLoaded) Load();
     }
 
+    private System.Windows.Threading.DispatcherTimer _restSoon;
+
+    /// <summary>
+    /// A page nobody sees is told so after a while: it stops drawing, as a browser tab in the background does. An answer that is still coming in
+    /// goes on. Not at once: it would have to be drawn again each time a window passes over it.
+    /// </summary>
+    public override void Rest(bool resting)
+    {
+        if (_restSoon == null)
+        {
+            _restSoon = new() { Interval = TimeSpan.FromSeconds(20) };
+            _restSoon.Tick += (_, _) => { _restSoon.Stop(); _page.Visibility = Visibility.Hidden; };
+        }
+        _restSoon.Stop();
+        if (resting) _restSoon.Start(); else _page.Visibility = Visibility.Visible;
+    }
+
     public override void OnClick()
     {
         if (_web == null) Load(); else _web.Focus();
@@ -149,5 +166,5 @@ internal sealed class DuetWidget : WidgetContent
         try { web.Dispose(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
-    public override void Dispose() { _closed = true; DropPage(); }
+    public override void Dispose() { _closed = true; _restSoon?.Stop(); DropPage(); }
 }

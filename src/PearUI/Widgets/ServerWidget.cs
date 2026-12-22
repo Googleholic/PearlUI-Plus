@@ -8,8 +8,9 @@ using PearUI.Core;
 namespace PearUI.Widgets;
 
 /// <summary>
-/// A server's processor, memory and fullest disk, looked up once a minute over ssh. The dot is green, orange (something stopped or is
-/// filling up) or red (out of reach or nearly full). Medium adds the amounts and names what stopped. A click opens the server's own page.
+/// A server's processor, memory and fullest disk, looked up over ssh when the widget opens, once an hour after that, and on a click. The time
+/// at the top right says when that was. The dot is green, orange (something stopped or is filling up) or red (out of reach or nearly full).
+/// Medium adds the amounts and names what stopped. A click also opens the server's own page.
 /// Reading order: name, processor, memory, disk, then the line that says what is going on.
 /// </summary>
 internal sealed class ServerWidget : WidgetContent
@@ -17,11 +18,12 @@ internal sealed class ServerWidget : WidgetContent
     private static readonly Brush Good = Frozen(0x30, 0xB1, 0x4B), Warning = Frozen(0xFF, 0x9F, 0x0A), Bad = Frozen(0xFF, 0x45, 0x3A), Unknown = Frozen(0x98, 0x98, 0x9D);
 
     private readonly Ellipse _dot = new() { Width = 9, Height = 9, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, Fill = Unknown };
-    private readonly TextBlock _name = Label(13, FontWeights.SemiBold), _status = Label(11, FontWeights.Normal, "Brush.SecondaryText");
+    private readonly TextBlock _name = Label(13, FontWeights.SemiBold), _status = Label(11, FontWeights.Normal, "Brush.SecondaryText"), _checked = Label(10.5, FontWeights.Normal, "Brush.SecondaryText");
     private readonly Meter _cpu, _memory, _disk;
-    private bool _closed;
+    private bool _opened, _closed;
 
     public override string Kind => "Server";
+    /// <summary>Only how often it asks itself whether a look is due (<see cref="ServerWatch.IsDue"/>); that does not touch the server.</summary>
     public override TimeSpan? Interval => TimeSpan.FromMinutes(1);
 
     public ServerWidget(string size) : base(size)
@@ -30,6 +32,10 @@ internal sealed class ServerWidget : WidgetContent
         var head = new DockPanel { VerticalAlignment = VerticalAlignment.Top };
         DockPanel.SetDock(_dot, System.Windows.Controls.Dock.Left);
         head.Children.Add(_dot);
+        DockPanel.SetDock(_checked, System.Windows.Controls.Dock.Right);
+        _checked.Margin = new Thickness(6, 0, 0, 0);
+        _checked.VerticalAlignment = VerticalAlignment.Center;
+        head.Children.Add(_checked);
         head.Children.Add(_name);
         _status.VerticalAlignment = VerticalAlignment.Bottom;
 
@@ -59,7 +65,13 @@ internal sealed class ServerWidget : WidgetContent
         Root = root;
     }
 
-    public override async void Update(DateTime now)
+    public override void Update(DateTime now)
+    {
+        Refresh(byHand: !_opened);
+        _opened = true;
+    }
+
+    private async void Refresh(bool byHand)
     {
         string host = ServerWatch.Host;
         if (host.Length == 0)
@@ -69,6 +81,8 @@ internal sealed class ServerWidget : WidgetContent
         }
         if (ServerWatch.Last is { } last && last.Host == host) Show(last);
         else Show(host, Unknown, Loc.T("Checking…"), null);
+        if (!byHand && !ServerWatch.IsDue(host)) return;
+        if (byHand) _status.Text = Loc.T("Checking…");
         try
         {
             var look = await ServerWatch.LookAsync(host);
@@ -81,7 +95,7 @@ internal sealed class ServerWidget : WidgetContent
     {
         if (look.Report is not { } r)
         {
-            Show(look.Host, look.PcOffline ? Unknown : Bad, Loc.T(look.Problem), null);
+            Show(look.Host, look.PcOffline ? Unknown : Bad, Loc.T(look.Problem), null, look.At);
             return;
         }
         string up = Loc.F("Up {0}", r.Uptime.TotalDays >= 1 ? Loc.F("{0}d {1}h", (int)r.Uptime.TotalDays, r.Uptime.Hours) : Loc.F("{0}h {1}m", (int)r.Uptime.TotalHours, r.Uptime.Minutes));
@@ -95,12 +109,12 @@ internal sealed class ServerWidget : WidgetContent
             _ when IsMedium => Loc.F("{0} stopped: {1}", r.Stopped.Count, string.Join(", ", r.Stopped)),
             _ => Loc.F("{0} services stopped", r.Stopped.Count),
         };
-        Show(look.Host, r.Health switch { ServerHealth.Bad => Bad, ServerHealth.Warning => Warning, _ => Good }, status, r);
-        Root.ToolTip = string.Join("\n", new[] { up, Loc.F("Checked at {0}", look.At.ToString("t", CultureInfo.CurrentCulture)) }
+        Show(look.Host, r.Health switch { ServerHealth.Bad => Bad, ServerHealth.Warning => Warning, _ => Good }, status, r, look.At);
+        Root.ToolTip = string.Join("\n", new[] { up, CheckedAt(look.At) }
             .Concat(r.Stopped.Take(12).Select(s => Loc.F("Stopped: {0}", s))));
     }
 
-    private void Show(string name, Brush dot, string status, ServerReport r)
+    private void Show(string name, Brush dot, string status, ServerReport r, DateTime? at = null)
     {
         _name.Text = name;
         _dot.Fill = dot;
@@ -109,18 +123,23 @@ internal sealed class ServerWidget : WidgetContent
         _cpu.Set(r?.Cpu, r == null ? "" : r.Cores == 1 ? Loc.T("1 core") : Loc.F("{0} cores", r.Cores));
         _memory.Set(r?.Memory, r == null ? "" : Amount(r.MemoryUsedKb, r.MemoryTotalKb));
         _disk.Set(r?.Disk, r == null ? "" : Amount(r.DiskUsedKb, r.DiskTotalKb));
-        Root.ToolTip = null;
+        // The small one has room for the time alone; its tooltip says what it is.
+        _checked.Text = at is not { } t ? "" : IsMedium ? CheckedAt(t) : t.ToString("t", CultureInfo.CurrentCulture);
+        Root.ToolTip = at is { } seen ? CheckedAt(seen) : null;
         AccessibleName = r == null ? Loc.F("Server widget, {0}, {1}", name, status)
             : Loc.F("Server widget, {0}, CPU {1} percent, memory {2} percent, disk {3} percent, {4}", name, r.Cpu, r.Memory, r.Disk, status);
+        if (at is { } said) AccessibleName += ", " + CheckedAt(said);
     }
+
+    private static string CheckedAt(DateTime at) => Loc.F("Checked at {0}", at.ToString("t", CultureInfo.CurrentCulture));
 
     private static string Amount(long usedKb, long totalKb) => Loc.F("{0:0} of {1:0} GB", usedKb / 1048576.0, totalKb / 1048576.0);
 
     public override void OnClick()
     {
+        Refresh(byHand: true);
         string page = (SettingsStore.Current.ServerPage ?? "").Trim();
         if (Uri.TryCreate(page, UriKind.Absolute, out var u) && u.Scheme is "https" or "http") Launch.Open(u.AbsoluteUri);
-        else Update(DateTime.Now);
     }
 
     public override void Dispose() => _closed = true;

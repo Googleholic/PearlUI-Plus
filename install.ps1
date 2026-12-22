@@ -19,6 +19,7 @@ $ErrorActionPreference = 'Stop'
 $root      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $project   = Join-Path $root 'src\PearUI\PearUI.csproj'
 $configure = Join-Path $root 'installer\configure.ps1'
+$build     = Join-Path $root 'dist\dev'
 $installTo = Join-Path $env:LOCALAPPDATA 'PearUI\app'
 $appExe    = Join-Path $installTo 'PearUI.exe'
 $appDll    = Join-Path $installTo 'PearUI.dll'
@@ -33,8 +34,10 @@ $sac = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Err
 function Stop-PearUI {
     if (-not (Test-Path $appDll)) { return }
     if ((Test-Path $appExe) -and (-not $sac)) { Start-Process $appExe -ArgumentList '--quit' -Wait -WindowStyle Hidden }
-    else { & $dotnet $appDll --quit | Out-Null }
-    Start-Sleep -Seconds 3
+    else { & $dotnet $appDll --quit | Out-Null; Start-Sleep -Seconds 3 }
+    # It puts windows and the taskbar back before it ends; its files can only be replaced after that.
+    for ($i = 0; $i -lt 60 -and (Get-Process PearUI -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $appExe }); $i++) { Start-Sleep -Milliseconds 500 }
+    if (Get-Process PearUI -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $appExe }) { throw 'PearUI did not quit. Nothing was changed.' }
 }
 
 if ($Uninstall) {
@@ -46,14 +49,20 @@ if ($Uninstall) {
     return
 }
 
+# Built in a folder of its own first: when the build fails, the installed PearUI is still there and still running.
 Step 'Building PearUI (Release)'
+if (Test-Path $build) { Remove-Item $build -Recurse -Force }
+& $dotnet publish $project -c Release -o $build --nologo -v quiet
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $build 'PearUI.dll'))) { throw 'Build failed. The installed PearUI was not changed.' }
+
+Step 'Installing'
 Stop-PearUI
-# Publishing over an older self-contained install (the Setup.exe one) leaves its runtime files (hostfxr.dll, coreclr.dll)
+# Copying over an older self-contained install (the Setup.exe one) leaves its runtime files (hostfxr.dll, coreclr.dll)
 # beside this framework-dependent build, and PearUI.exe then fails with ".NET not found". Start from an empty folder.
 # (aliases.doskey is kept: configure.ps1 wrote it for Command Prompt's AutoRun, and -SkipLinuxTools does not write it again.)
 if (Test-Path $installTo) { Get-ChildItem $installTo -Force | Where-Object Name -ne 'aliases.doskey' | Remove-Item -Recurse -Force -ErrorAction Stop }
-& $dotnet publish $project -c Release -o $installTo --nologo -v quiet
-if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+New-Item $installTo -ItemType Directory -Force | Out-Null
+Copy-Item (Join-Path $build '*') $installTo -Recurse -Force
 
 Step 'Creating the Start Menu shortcut'
 $iconPath = Join-Path $installTo 'PearUI.ico'

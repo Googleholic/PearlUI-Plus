@@ -81,7 +81,7 @@ public static class NetworkMenus
                     if (connected != null)
                     {
                         entries.Add(null);
-                        entries.Add(new GlassMenu.Entry("Disconnect from “" + connected + "”", Action: () => adapter.Disconnect()));
+                        entries.Add(new GlassMenu.Entry(Loc.F("Disconnect from “{0}”", connected), Action: () => adapter.Disconnect()));
                     }
                 }
             }
@@ -186,7 +186,7 @@ public static class NetworkMenus
         if (!ok)
             MessageBox.Show(connect
                     ? Loc.F("Couldn't connect to “{0}”. Make sure it's turned on and in range.", dev.Name)
-                    : $"Couldn't disconnect “{dev.Name}”.",
+                    : Loc.F("Couldn't disconnect “{0}”.", dev.Name),
                 "PearUI", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
@@ -264,10 +264,10 @@ internal sealed class PasswordPrompt : OverlayWindow
         FallbackCornerRadius = 14;
 
         var panel = new StackPanel { Margin = new Thickness(20, 18, 20, 18) };
-        panel.Children.Add(new TextBlock { Text = $"Enter the password for “{ssid}”", FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = Loc.F("Enter the password for “{0}”", ssid), FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         var hint = new TextBlock
         {
-            Text = wrong ? "That password didn't work. Try again." : "The Wi‑Fi network is protected.",
+            Text = wrong ? Loc.T("That password didn't work. Try again.") : Loc.T("The Wi‑Fi network is protected."),
             FontSize = 12, Margin = new Thickness(0, 4, 0, 12), Opacity = wrong ? 1 : 0.6,
         };
         if (wrong) hint.Foreground = System.Windows.Media.Brushes.IndianRed;

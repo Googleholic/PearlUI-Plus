@@ -52,12 +52,20 @@ public static class ThemeManager
         SystemEvents.UserPreferenceChanged += (_, e) =>
         {
             if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle)
-                Application.Current?.Dispatcher.BeginInvoke(Apply);
+                Application.Current?.Dispatcher.BeginInvoke(() => Apply(force: true));   // Windows may have reset our windows' look too
         };
         Apply();
     }
 
-    public static void Apply()
+    private static (bool Dark, Color Accent, bool Blur, bool Liquid)? _applied;
+
+    /// <summary>
+    /// Sets the colours for the current settings. Every saved setting comes through here, and passing on a theme redraws every window,
+    /// so nothing happens when the look is still the same.
+    /// </summary>
+    public static void Apply() => Apply(force: false);
+
+    private static void Apply(bool force)
     {
         var s = SettingsStore.Current;
         IsDark = s.Theme switch
@@ -69,6 +77,9 @@ public static class ThemeManager
         Accent = AccentPresets.TryGetValue(s.Accent ?? "", out var c) ? c : SystemStatus.GetSystemAccent() ?? AccentPresets["Blue"];
 
         bool blur = Native.Backdrop.BlurAvailable;
+        var look = (IsDark, Accent, blur, Shell.LiquidGlass.Available);
+        if (!force && _applied == look) return;
+        _applied = look;
         var r = Application.Current.Resources;
 
         Color text = IsDark ? Color.FromRgb(0xF5, 0xF5, 0xF7) : Color.FromRgb(0x1D, 0x1D, 0x1F);

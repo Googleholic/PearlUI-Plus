@@ -17,6 +17,8 @@ internal sealed class FrontSelection
     /// <summary>The folder it shows, or null.</summary>
     public string Folder { get; private set; }
 
+    private static int _asking;   // threads still waiting for Explorer
+
     /// <summary>Call before search takes the focus. Explorer is asked on another thread; <paramref name="ready"/> runs there if it had something to say.</summary>
     public static FrontSelection Look(Action ready)
     {
@@ -25,6 +27,8 @@ internal sealed class FrontSelection
         if (FinderWindow.SelectionOf(front) is { } finder) { s.Paths = finder.Paths; s.Folder = finder.Folder; return s; }
         string cls = Win32.GetClass(front);
         if (cls is not ("CabinetWClass" or "Progman" or "WorkerW")) return s;
+        if (Volatile.Read(ref _asking) >= 3) return s;   // Explorer hangs: don't add a waiting thread each time search opens
+        Interlocked.Increment(ref _asking);
         var t = new Thread(() =>
         {
             try
@@ -35,6 +39,7 @@ internal sealed class FrontSelection
                 ready();
             }
             catch { }   // Explorer is busy or closing: the same as nothing selected
+            finally { Interlocked.Decrement(ref _asking); }
         }) { IsBackground = true };
         t.SetApartmentState(ApartmentState.STA);   // the Shell COM objects want an STA thread
         t.Start();

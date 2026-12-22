@@ -38,11 +38,7 @@ public static class WindowSlots
     {
         var windows = Windows();
         if (slot >= 1 && slot <= windows.Count && Win32.IsWindow(windows[slot - 1]))
-        {
-            IntPtr hwnd = windows[slot - 1];
-            if (Win32.IsIconic(hwnd)) Win32.ShowWindow(hwnd, Win32.SW_RESTORE);
-            Win32.ActivateWindow(hwnd);
-        }
+            Win32.ActivateWindow(windows[slot - 1]);   // restores it too, the way each kind of window needs (a game is not just restored)
         // A number with no window does nothing.
     }
 }

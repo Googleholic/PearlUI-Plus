@@ -42,7 +42,8 @@ public sealed class CursorFinder
     private const double MaxScale = 2.4;   // how many times bigger the pointer grows when shaken
     private const int Pad = 150; // device pixels the overlay extends around the pointer's hot spot
 
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(12) };
+    private static readonly TimeSpan Moving = TimeSpan.FromMilliseconds(12), Still = TimeSpan.FromMilliseconds(100);
+    private readonly DispatcherTimer _timer = new() { Interval = Moving };
     private readonly Axis _x = new(), _y = new();
     private Window _overlay;
     private Image _image;
@@ -59,7 +60,8 @@ public sealed class CursorFinder
 
     public void Start()
     {
-        RestoreRealCursor(); // in case an earlier run was cut short while the pointer was hidden
+        _realHidden = true;   // in case an earlier run was cut short while the pointer was hidden: that run knew, this one can't
+        RestoreRealCursor();
         AppDomain.CurrentDomain.ProcessExit -= OnExit;
         AppDomain.CurrentDomain.ProcessExit += OnExit;
         _timer.Start();
@@ -129,11 +131,27 @@ public sealed class CursorFinder
 
     private long _gameCheckedAt;
     private bool _gameInFront;
+    private Win32.POINT _at;
+    private long _movedAt;
 
     private void Tick()
     {
         long now = Environment.TickCount64;
         if (!Win32.GetCursorPos(out var p)) return;
+
+        // A pointer that lies still can't be shaken: look 10 times a second instead of 80 until it moves again. A shake takes several strokes, so
+        // the first tenth of a second is not missed.
+        if (p.X != _at.X || p.Y != _at.Y)
+        {
+            _at = p;
+            _movedAt = now;
+            if (_timer.Interval != Moving) _timer.Interval = Moving;
+        }
+        else if (!_grown && !_shrinking && !_realHidden && now - _movedAt > 700)
+        {
+            if (_timer.Interval != Still) { _timer.Interval = Still; _x.Reset(); _y.Reset(); }
+            return;
+        }
 
         // Not in a game: moving the mouse in its menus looks like a shake, and the big pointer is a window over the game, which knocks it out of
         // full screen.

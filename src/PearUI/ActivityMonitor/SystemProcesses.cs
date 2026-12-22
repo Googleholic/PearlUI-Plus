@@ -7,6 +7,8 @@ internal sealed class ProcSample
 {
     public int Pid;
     public string Name = "";
+    public int Parent;                          // may have ended, and its number may be another process by now
+    public long Started;                        // in 100 ns units; with the number it tells two processes apart
     public int Threads, Handles;
     public long WorkingSet, PrivateWs, Commit;
     public long Cpu100ns;                       // user + kernel time, in 100 ns units
@@ -40,7 +42,7 @@ internal static class SystemProcesses
 
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
 
-    /// <summary>Every process. Offsets are those of SYSTEM_PROCESS_INFORMATION on 64-bit Windows 10 and 11.</summary>
+    /// <summary>Every process; null when Windows did not answer. Offsets are those of SYSTEM_PROCESS_INFORMATION on 64-bit Windows 10 and 11.</summary>
     public static List<ProcSample> Read()
     {
         var list = new List<ProcSample>(400);
@@ -55,7 +57,7 @@ internal static class SystemProcesses
                 size = Math.Max(size * 2, need + 65536);
                 buf = Marshal.AllocHGlobal(size);
             }
-            if (status < 0) return list;
+            if (status < 0) return null;
 
             long off = 0;
             while (true)
@@ -69,6 +71,8 @@ internal static class SystemProcesses
                 {
                     Pid = pid,
                     Name = nameLen > 0 && nameBuf != IntPtr.Zero ? Marshal.PtrToStringUni(nameBuf, nameLen / 2) : pid == 0 ? "System Idle Process" : "System",
+                    Parent = (int)Marshal.ReadInt64(p, 88),
+                    Started = Marshal.ReadInt64(p, 32),
                     Threads = Marshal.ReadInt32(p, 4),
                     PrivateWs = Marshal.ReadInt64(p, 8),
                     Cpu100ns = Marshal.ReadInt64(p, 40) + Marshal.ReadInt64(p, 48),
@@ -108,12 +112,15 @@ internal static class SystemProcesses
     /// Bytes and packets that went through the real network adapters since they came up. Windows also lists every filter on top of an adapter
     /// with the same numbers, and a VPN's traffic goes through the real adapter as well: adding them all up gave several times the truth.
     /// </summary>
-    public static NetTotals Network()
+    public static NetTotals Network() => ReadNetwork() ?? default;
+
+    /// <summary>The same; null when the reading failed.</summary>
+    public static NetTotals? ReadNetwork()
     {
         long bi = 0, bo = 0, pi = 0, po = 0;
         try
         {
-            if (GetIfTable2(out IntPtr table) != 0) return default;
+            if (GetIfTable2(out IntPtr table) != 0) return null;
             try
             {
                 int rows = Marshal.ReadInt32(table);
@@ -129,43 +136,44 @@ internal static class SystemProcesses
             }
             finally { FreeMibTable(table); }
         }
-        catch (Exception quiet) { PearUI.Core.ErrorLog.Note(quiet); }
+        catch (Exception quiet) { PearUI.Core.ErrorLog.Note(quiet); return null; }
         return new NetTotals(bi, bo, pi, po);
     }
 
     private static System.Diagnostics.PerformanceCounterCategory _disk;
 
     /// <summary>Bytes read from and written to the drives since Windows started. What the processes read and write is not the same: it has
-    /// files that are still in memory, and data passed between programs.</summary>
-    public static (long Read, long Written) Disk()
+    /// files that are still in memory, and data passed between programs. Null when the reading failed.</summary>
+    public static (long Read, long Written)? Disk()
     {
         try
         {
             var data = (_disk ??= new("PhysicalDisk")).ReadCategory();
-            long Raw(string counter) => data[counter]?["_Total"]?.RawValue ?? 0;
-            return (Raw("Disk Read Bytes/sec"), Raw("Disk Write Bytes/sec"));
+            long? Raw(string counter) => data[counter]?["_Total"]?.RawValue;
+            return Raw("Disk Read Bytes/sec") is { } read && Raw("Disk Write Bytes/sec") is { } written ? (read, written) : null;
         }
-        catch (Exception quiet) { PearUI.Core.ErrorLog.Note(quiet); return (0, 0); }
+        catch (Exception quiet) { PearUI.Core.ErrorLog.Note(quiet); return null; }
     }
 
-    /// <summary>For each process: how many TCP connections it has open and how many ports it listens on.</summary>
+    /// <summary>For each process: how many TCP connections it has open and how many ports it listens on. Null when the reading failed.</summary>
     public static Dictionary<int, (int Established, int Listening)> TcpByProcess()
     {
         var result = new Dictionary<int, (int, int)>();
-        CountTcp(result, 2 /*AF_INET*/, rowSize: 24, stateAt: 0, pidAt: 20);     // MIB_TCPROW_OWNER_PID: state, local addr, local port, remote addr, remote port, pid
-        CountTcp(result, 23 /*AF_INET6*/, rowSize: 56, stateAt: 48, pidAt: 52);  // MIB_TCP6ROW_OWNER_PID: the state comes after the addresses
-        return result;
+        bool all = CountTcp(result, 2 /*AF_INET*/, rowSize: 24, stateAt: 0, pidAt: 20);     // MIB_TCPROW_OWNER_PID: state, local addr, local port, remote addr, remote port, pid
+        all &= CountTcp(result, 23 /*AF_INET6*/, rowSize: 56, stateAt: 48, pidAt: 52);      // MIB_TCP6ROW_OWNER_PID: the state comes after the addresses
+        return all ? result : null;
     }
 
-    private static void CountTcp(Dictionary<int, (int, int)> result, int family, int rowSize, int stateAt, int pidAt)
+    private static bool CountTcp(Dictionary<int, (int, int)> result, int family, int rowSize, int stateAt, int pidAt)
     {
         int size = 0;
         GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, 5 /*TCP_TABLE_OWNER_PID_ALL*/, 0);
-        if (size <= 0) return;
+        if (size <= 0) return true;
+        size += 4096;   // room for the connections that are made in between
         IntPtr buf = Marshal.AllocHGlobal(size);
         try
         {
-            if (GetExtendedTcpTable(buf, ref size, false, family, 5, 0) != 0) return;
+            if (GetExtendedTcpTable(buf, ref size, false, family, 5, 0) != 0) return false;
             int rows = Marshal.ReadInt32(buf);
             for (int i = 0; i < rows; i++)
             {
@@ -176,6 +184,7 @@ internal static class SystemProcesses
                 else if (state == 2) c.Item2++;   // listening
                 result[pid] = c;
             }
+            return true;
         }
         finally { Marshal.FreeHGlobal(buf); }
     }
@@ -203,16 +212,18 @@ internal sealed class GpuSampler
     private readonly System.Diagnostics.PerformanceCounterCategory _processMemory = new("GPU Process Memory");
     private readonly System.Diagnostics.PerformanceCounterCategory _adapterMemory = new("GPU Adapter Memory");
     private Dictionary<string, System.Diagnostics.CounterSample> _previous = new();
-    private bool _broken;
+    private readonly Retry _retry = new();
 
+    /// <summary>Null when a reading failed: what was shown stays. Empty when it keeps failing, as on a PC without these counters (an old
+    /// driver, a virtual machine); it is still tried once a minute, as the counters also stop for a while when the driver restarts.</summary>
     public GpuInfo Read()
     {
         var info = new GpuInfo();
-        if (_broken) return info;
+        if (!_retry.Due(DateTime.UtcNow)) return _retry.Lasting ? info : null;
         try
         {
             var data = _engine.ReadCategory();
-            if (!data.Contains("Utilization Percentage")) { _broken = true; return info; }
+            if (!data.Contains("Utilization Percentage")) throw new InvalidOperationException("Windows has no GPU load counter.");
             var current = new Dictionary<string, System.Diagnostics.CounterSample>();
             var perEngine = new Dictionary<string, double>();   // adapter + engine → load of all processes together
             foreach (System.Collections.DictionaryEntry e in data["Utilization Percentage"])
@@ -259,8 +270,14 @@ internal sealed class GpuSampler
             var adapters = _adapterMemory.ReadCategory();
             if (adapters.Contains("Dedicated Usage")) foreach (System.Collections.DictionaryEntry e in adapters["Dedicated Usage"]) info.DedicatedUsed += ((System.Diagnostics.InstanceData)e.Value).RawValue;
             if (adapters.Contains("Shared Usage")) foreach (System.Collections.DictionaryEntry e in adapters["Shared Usage"]) info.SharedUsed += ((System.Diagnostics.InstanceData)e.Value).RawValue;
+            _retry.Worked();
+            return info;
         }
-        catch { _broken = true; }   // no such counters on this PC (an old driver, a virtual machine): the GPU tab stays empty
-        return info;
+        catch (Exception quiet)
+        {
+            PearUI.Core.ErrorLog.Note(quiet);
+            _retry.Failed(DateTime.UtcNow);
+            return _retry.Lasting ? new GpuInfo() : null;
+        }
     }
 }

@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   build:
+    if: github.repository == 'guruswarupa/PearUI'   # the original project's release: a v* tag pushed to PearlUI+ must not start it (see fork-release.yml)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

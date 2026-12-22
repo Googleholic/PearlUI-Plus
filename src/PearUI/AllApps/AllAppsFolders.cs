@@ -228,7 +228,7 @@ public sealed partial class AllAppsWindow
         void CommitName()
         {
             string n = title.Text.Trim();
-            if (n.Length > 0 && n != folder.Name) { folder.Name = n; SaveFolders(); }
+            if (n.Length > 0 && n != folder.Name) { folder.Name = n; SaveFolders(); _builtKey = null; }   // the tile in the grid still has the old name
         }
         title.LostKeyboardFocus += (_, _) => CommitName();
         title.KeyDown += (_, e) =>
@@ -468,6 +468,30 @@ public sealed partial class AllAppsWindow
         SettingsStore.Current.AllAppsOrder = list.Select(IdOf).ToList();
         SettingsStore.Save(raiseEvent: false);
         Rebuild();
+    }
+
+    /// <summary>All Apps closes while an app is being dragged (another window came to the front): nothing moves, and the next opening starts clean.</summary>
+    private void AbortDrag()
+    {
+        _holdTimer.Stop();
+        _dragStart = null;
+        bool swiping = _dragging;
+        _dragging = false;
+        if (!_tileDragging)
+        {
+            _holdApp = null; _holdTile = null;
+            if (swiping) _rootGrid.ReleaseMouseCapture();
+            return;
+        }
+        _tileDragging = false;
+        UpdateDropHighlightClear();
+        HideInsertBar();
+        if (_holdTile != null) _holdTile.Opacity = 1;
+        _holdApp = null; _holdTile = null;
+        _dragLayer.Children.Clear();
+        _ghost = null;
+        _edgeSince = DateTime.MaxValue;
+        _rootGrid.ReleaseMouseCapture();
     }
 
     private void EndTileDrag(Point p)

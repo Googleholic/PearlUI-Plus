@@ -3,26 +3,12 @@ using PearUI.Core;
 
 namespace PearUI.Shell;
 
-/// <summary>One user-defined shortcut: a key combination that runs an action, like a key binding in a Linux window manager.</summary>
-public sealed class ShortcutBinding
-{
-    /// <summary>For example "Win+Alt+Left" or "Ctrl+Shift+F1".</summary>
-    public string Keys { get; set; } = "";
-    /// <summary>The id of an action from <see cref="ShortcutActions"/>.</summary>
-    public string Action { get; set; } = "";
-    /// <summary>The program, command or address for the actions that need one.</summary>
-    public string Arg { get; set; } = "";
-    public bool Enabled { get; set; } = true;
-}
-
-[Flags]
-public enum KeyMods { None = 0, Ctrl = 1, Alt = 2, Shift = 4, Win = 8 }
-
 /// <summary>The table of active shortcuts, looked up by the keyboard hook, plus reading and writing key names.</summary>
 public static class Shortcuts
 {
-    private static Dictionary<(KeyMods, int), ShortcutBinding> _map = new();
-    private static HashSet<int> _keys = new();
+    private static volatile ShortcutTable _table = new();
+    private static volatile string _front;   // the program in front, kept for the keyboard hook, which must not go and ask
+    private static bool _following;
     private static Dictionary<string, int> _byName;
 
     public static List<ShortcutBinding> Defaults() => new()
@@ -36,11 +22,12 @@ public static class Shortcuts
     /// <summary>Rebuilds the lookup table from the settings. Called at start-up and whenever settings change.</summary>
     public static void Reload()
     {
-        var map = new Dictionary<(KeyMods, int), ShortcutBinding>();
+        FollowFront();
+        var table = new ShortcutTable();
         foreach (var b in SettingsStore.Current.Shortcuts ?? new())
         {
             if (!b.Enabled || !TryParse(b.Keys, out var mods, out int vk) || ShortcutActions.Find(b.Action) == null) continue;
-            map[(mods, vk)] = b;
+            table.Add(mods, vk, b);
         }
         // Built-in number keys (the user's own shortcuts on the same keys win):
         //   Win+1 … Win+0        switch to virtual desktop 1 … 10
@@ -49,10 +36,7 @@ public static class Shortcuts
         for (int i = 1; i <= WindowSlots.Count; i++)
         {
             int vk = 0x30 + i % 10;                    // '1' … '9', then '0' for number 10
-            void Add(KeyMods mods, string prefix, string action)
-            {
-                if (!map.ContainsKey((mods, vk))) map[(mods, vk)] = new ShortcutBinding { Keys = prefix + (i % 10), Action = action + i };
-            }
+            void Add(KeyMods mods, string prefix, string action) => table.AddOwn(mods, vk, new ShortcutBinding { Keys = prefix + (i % 10), Action = action + i });
             if (SettingsStore.Current.VirtualDesktopShortcuts)
             {
                 Add(KeyMods.Win, "Win+", "desktop-");
@@ -61,7 +45,7 @@ public static class Shortcuts
             //   Win+Alt+1 … 9        go to workspace 1 … 9; with Shift, move the window in front there (only the ones that exist); Win+Alt+0 lists them
             if (Workspaces.WorkspaceManager.HasShortcut(i % 10))
             {
-                if (i == 10) map.TryAdd((KeyMods.Win | KeyMods.Alt, vk), new ShortcutBinding { Keys = "Win+Alt+0", Action = "workspaces" });
+                if (i == 10) table.AddOwn(KeyMods.Win | KeyMods.Alt, vk, new ShortcutBinding { Keys = "Win+Alt+0", Action = "workspaces" });
                 else
                 {
                     Add(KeyMods.Win | KeyMods.Alt, "Win+Alt+", "workspace-");
@@ -71,15 +55,31 @@ public static class Shortcuts
             if (SettingsStore.Current.WindowNumberShortcuts) Add(KeyMods.Alt, "Alt+", "slot-");
         }
         // Win+Shift+S: PearUI's own screenshots (Settings → General), unless the user gave those keys another job
-        if (SettingsStore.Current.ScreenshotTool) map.TryAdd((KeyMods.Win | KeyMods.Shift, 'S'), new ShortcutBinding { Keys = "Win+Shift+S", Action = "screenshot" });
-        _keys = map.Keys.Select(k => k.Item2).ToHashSet();
-        _map = map;
+        if (SettingsStore.Current.ScreenshotTool) table.AddOwn(KeyMods.Win | KeyMods.Shift, 'S', new ShortcutBinding { Keys = "Win+Shift+S", Action = "screenshot" });
+        _table = table;
+    }
+
+    private static void FollowFront()
+    {
+        if (_following) return;
+        _following = true;
+        RunningApp seen = null;
+        void Look()
+        {
+            var app = WindowTracker.Instance.ForegroundApp;
+            if (ReferenceEquals(app, seen)) return;   // only its title changed
+            seen = app;
+            _front = ShortcutRules.AppKey(app?.ExePath);
+        }
+        WindowTracker.Instance.ForegroundChanged += Look;
+        Look();
     }
 
     /// <summary>Quick test used on every key press: is this key part of any shortcut?</summary>
-    public static bool HasKey(int vk) => _keys.Contains(vk);
+    public static bool HasKey(int vk) => _table.HasKey(vk);
 
-    public static bool TryGet(KeyMods mods, int vk, out ShortcutBinding binding) => _map.TryGetValue((mods, vk), out binding);
+    /// <summary>The shortcut for these keys: the one of the app in front, otherwise the one for everywhere. For the keyboard hook.</summary>
+    public static bool TryGet(KeyMods mods, int vk, out ShortcutBinding binding) => _table.TryGet(mods, vk, _front, out binding);
 
     // ---------- key names ----------
     public static string KeyName(int vk)
@@ -154,4 +154,7 @@ public static class Shortcuts
     /// <summary>A shortcut needs a modifier (or must be a function key), so ordinary typing never triggers it.</summary>
     public static bool IsSafe(string spec) =>
         TryParse(spec, out var mods, out int vk) && (mods != KeyMods.None || vk is >= 0x70 and <= 0x87);
+
+    /// <summary>Shift with a letter or a sign: fine to press for someone (hot corners), but as a shortcut it would eat capitals.</summary>
+    public static bool IsTyping(string spec) => TryParse(spec, out var mods, out int vk) && ShortcutRules.IsTyping(mods, vk);
 }

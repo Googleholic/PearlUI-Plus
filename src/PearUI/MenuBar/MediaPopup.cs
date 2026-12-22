@@ -24,7 +24,7 @@ public sealed class MediaPopup : BarPopup
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     private TimeSpan _position, _duration;
-    private DateTime _stamp = DateTime.Now;
+    private DateTime _stamp = DateTime.UtcNow;
     private bool _playing, _canSeek, _dragging;
     private int _polls;
 
@@ -136,7 +136,7 @@ public sealed class MediaPopup : BarPopup
     {
         SystemStatus.MediaChanged += OnMediaChanged;
         await PollAsync();
-        _tick.Start();
+        if (IsVisible) _tick.Start();   // closed meanwhile: nothing would ever stop it
     }
 
     private async Task PollAsync()
@@ -162,7 +162,7 @@ public sealed class MediaPopup : BarPopup
         _playing = has && d.Playing;
         _playGlyph.Text = _playing ? "" : "";
         _canSeek = has && d.CanSeek;
-        if (!_dragging) { _position = has ? d.Position : TimeSpan.Zero; _stamp = DateTime.Now; }
+        if (!_dragging) { _position = has ? d.Position : TimeSpan.Zero; _stamp = DateTime.UtcNow; }
         _duration = has ? d.Duration : TimeSpan.Zero;
         _prev.IsEnabled = has && d.CanPrevious;
         _next.IsEnabled = has && d.CanNext;
@@ -174,10 +174,10 @@ public sealed class MediaPopup : BarPopup
     {
         if (_playing && !_dragging)
         {
-            _position += DateTime.Now - _stamp;
+            _position += DateTime.UtcNow - _stamp;
             if (_duration > TimeSpan.Zero && _position > _duration) _position = _duration;
         }
-        _stamp = DateTime.Now;
+        _stamp = DateTime.UtcNow;
         UpdateBar();
         if (++_polls % 6 == 0 && !_dragging) _ = PollAsync(); // pick up track changes made elsewhere
     }

@@ -18,21 +18,7 @@ internal static class FinderThumbs
 {
     private const long MemoryLimit = 96L * 1024 * 1024;
 
-    // The shell's thumbnail handlers want STA threads.
-    private static readonly BlockingCollection<Action> Queue = new();
-    private static int _started;
-
-    private static void Run(Action job)
-    {
-        if (Interlocked.Exchange(ref _started, 1) == 0)
-            for (int i = 0; i < 3; i++)
-            {
-                var t = new Thread(() => { foreach (var j in Queue.GetConsumingEnumerable()) try { j(); } catch { } }) { IsBackground = true, Name = "PearUI.Finder.Thumbs" + i };
-                t.SetApartmentState(ApartmentState.STA);
-                t.Start();
-            }
-        Queue.Add(job);
-    }
+    private static readonly DriveThreads Threads = new("PearUI.Finder.Thumbs", 3);
 
     // ---- what was loaded, the least recently used forgotten first
     private static readonly LinkedList<(string Key, ImageSource Image, long Bytes)> Recent = new();
@@ -74,7 +60,7 @@ internal static class FinderThumbs
     public static void Request(FinderItem it, int size, Func<bool> wanted, Action<ImageSource> done)
     {
         var ui = System.Windows.Application.Current.Dispatcher;
-        Run(() =>
+        Threads.Run(it.Path, () =>
         {
             if (!wanted()) return;
             var img = Load(it.Path, size);
@@ -154,20 +140,23 @@ internal static class FinderThumbs
     }
 
     /// <summary>The icon for files with this extension, without looking at any file.</summary>
-    private static ImageSource KindIcon(string ext)
+    private static ImageSource KindIcon(string ext) => Kind(ext, false).Icon;
+
+    /// <summary>The icon and the name of a kind of file, or of folders.</summary>
+    public static (ImageSource Icon, string Name) Kind(string ext, bool folder)
     {
         var info = new SHFILEINFO();
-        const uint SysIconIndex = 0x4000, UseFileAttributes = 0x10;
-        if (SHGetFileInfo("file" + ext, 0x80, ref info, Marshal.SizeOf<SHFILEINFO>(), SysIconIndex | UseFileAttributes) == IntPtr.Zero) return null;
+        const uint SysIconIndex = 0x4000, TypeName = 0x400, UseFileAttributes = 0x10;
+        if (SHGetFileInfo("file" + ext, folder ? 0x10u : 0x80, ref info, Marshal.SizeOf<SHFILEINFO>(), SysIconIndex | TypeName | UseFileAttributes) == IntPtr.Zero) return default;
         var iid = typeof(IImageList).GUID;
         const int Jumbo = 4;   // 256 pixels
-        if (SHGetImageList(Jumbo, ref iid, out var list) != 0 || list == null) return null;
-        if (list.GetIcon(info.iIcon, 1 /* transparent */, out IntPtr icon) != 0 || icon == IntPtr.Zero) return null;
+        if (SHGetImageList(Jumbo, ref iid, out var list) != 0 || list == null) return (null, info.szTypeName);
+        if (list.GetIcon(info.iIcon, 1 /* transparent */, out IntPtr icon) != 0 || icon == IntPtr.Zero) return (null, info.szTypeName);
         try
         {
             var img = Imaging.CreateBitmapSourceFromHIcon(icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
             img.Freeze();
-            return img;
+            return (img, info.szTypeName);
         }
         finally { DestroyIcon(icon); }
     }

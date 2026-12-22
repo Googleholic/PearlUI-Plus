@@ -69,7 +69,7 @@ public static class LiquidGlass
         catch (Exception ex)
         {
             // Composition is not usable here: fall back to the painted surfaces for good, rather than menus with nothing behind them.
-            System.Diagnostics.Debug.WriteLine("LiquidGlass: " + ex);
+            PearUI.Core.ErrorLog.Note(ex);
             _failed = true;
             ThemeManager.Apply();
         }

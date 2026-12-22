@@ -30,14 +30,17 @@ internal static unsafe class ColorEmoji
     [StructLayout(LayoutKind.Sequential)]
     private struct TargetProperties { public int Type, Format, AlphaMode; public float DpiX, DpiY; public int Usage, MinLevel; }
 
+    private static IntPtr _d2d, _write, _wic;   // made once: a list of notifications or an emoji panel draws dozens in a row
+
     private static BitmapSource Draw(string text)
     {
-        IntPtr d2d = IntPtr.Zero, write = IntPtr.Zero, wic = IntPtr.Zero, bitmap = IntPtr.Zero, target = IntPtr.Zero, format = IntPtr.Zero, brush = IntPtr.Zero;
+        IntPtr bitmap = IntPtr.Zero, target = IntPtr.Zero, format = IntPtr.Zero, brush = IntPtr.Zero;
         try
         {
-            Check(D2D1CreateFactory(0, new Guid("06152247-6f50-465a-9245-118bfd3b6007"), IntPtr.Zero, out d2d));
-            Check(DWriteCreateFactory(0, new Guid("b859ee5a-d838-4b5b-a2e8-1adc7d93db48"), out write));
-            Check(CoCreateInstance(new Guid("cacaf262-9370-4615-a13b-9f5539da4c0a"), IntPtr.Zero, 1, new Guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70"), out wic));
+            if (_d2d == IntPtr.Zero) Check(D2D1CreateFactory(0, new Guid("06152247-6f50-465a-9245-118bfd3b6007"), IntPtr.Zero, out _d2d));
+            if (_write == IntPtr.Zero) Check(DWriteCreateFactory(0, new Guid("b859ee5a-d838-4b5b-a2e8-1adc7d93db48"), out _write));
+            if (_wic == IntPtr.Zero) Check(CoCreateInstance(new Guid("cacaf262-9370-4615-a13b-9f5539da4c0a"), IntPtr.Zero, 1, new Guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70"), out _wic));
+            IntPtr d2d = _d2d, write = _write, wic = _wic;
             Guid pixels = new("6fddc324-4e03-4bfe-b185-3d77768dc910");   // 32 bit BGRA, premultiplied
             // The numbers are places in each interface's table of functions, counted in the Windows headers.
             Check(((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, Guid*, int, IntPtr*, int>)Table(wic)[17])(wic, Size, Size, &pixels, 2 /*on load*/, &bitmap));   // CreateBitmap
@@ -62,6 +65,6 @@ internal static unsafe class ColorEmoji
             image.Freeze();
             return image;
         }
-        finally { foreach (IntPtr com in new[] { brush, format, target, bitmap, wic, write, d2d }) if (com != IntPtr.Zero) Marshal.Release(com); }
+        finally { foreach (IntPtr com in new[] { brush, format, target, bitmap }) if (com != IntPtr.Zero) Marshal.Release(com); }
     }
 }

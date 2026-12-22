@@ -77,14 +77,16 @@ internal static class DeviceAccess
             Set(Find(desktopSwitch), allowed);
             Thread.Sleep(900);
 
-            if (openedByUs)
-            {
-                try { (SettingsWindow()?.GetCurrentPattern(WindowPattern.Pattern) as WindowPattern)?.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
-            }
             return true;
         }
         catch { return false; }
-        finally { GiveFocusBack(returnTo); Interlocked.Exchange(ref _busy, 0); }
+        finally
+        {
+            // Also when a switch was not found: the page would stay open out of sight, and Settings would open there from then on.
+            if (openedByUs) try { (SettingsWindow()?.GetCurrentPattern(WindowPattern.Pattern) as WindowPattern)?.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+            GiveFocusBack(returnTo);
+            Interlocked.Exchange(ref _busy, 0);
+        }
     }
 
     private static AutomationElement Find(string automationId)

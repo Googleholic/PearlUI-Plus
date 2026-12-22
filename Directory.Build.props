@@ -1,14 +1,26 @@
 <Project>
   <!-- Fork: remembers where this copy was built from, so "Update" in the app can merge the original project's release into our source. -->
-  <ItemGroup Condition="'$(PearUIForkRelease)' == ''">
+  <!-- Only in a copy built to be used here: every script that makes something for other people locks the version. -->
+  <ItemGroup Condition="'$(PearUIForkRelease)' == '' And '$(PearUIVersionLocked)' != 'true'">
     <AssemblyMetadata Include="PearUI.ForkSource" Value="$([System.IO.Path]::TrimEndingDirectorySeparator('$(MSBuildThisFileDirectory)'))" />
   </ItemGroup>
   <!-- Fork: the copy other people download (fork\release.ps1). It updates from this fork's own releases and knows nothing about the PC it was built on. -->
   <ItemGroup Condition="'$(PearUIForkRelease)' != ''">
     <AssemblyMetadata Include="PearUI.ForkRelease" Value="$(PearUIForkRelease)" />
   </ItemGroup>
+  <!-- Fork: the compiler writes each source file's full path into the program (for the error log). A copy for other people gets "/_/src/..." instead. -->
+  <PropertyGroup Condition="'$(PearUIForkRelease)' != '' Or '$(PearUIVersionLocked)' == 'true'">
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+  </PropertyGroup>
   <!-- Fork: the renderer of the glass menus; build it with native\PearGlass\build.ps1 (fork\install.ps1 does). -->
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'PearUI' And Exists('$(MSBuildThisFileDirectory)native\PearGlass\out\PearGlass64.dll')">
     <Content Include="$(MSBuildThisFileDirectory)native\PearGlass\out\PearGlass64.dll" Link="PearGlass64.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- Fork: the licences of what is inside travel with every build (the installer packs the whole publish folder). .NET's own list comes from the SDK. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'PearUI'">
+    <Content Include="$(MSBuildThisFileDirectory)LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(NetCoreRoot)\ThirdPartyNotices.txt" Link="DOTNET-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="Exists('$(NetCoreRoot)\ThirdPartyNotices.txt')" />
   </ItemGroup>
 </Project>

@@ -34,8 +34,10 @@ public abstract class BarPopup : OverlayWindow
         {
             root.Measure(new Size(Width, double.PositiveInfinity));
             Height = Math.Ceiling(root.DesiredSize.Height);
-            var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x, y)).WorkingArea;
-            int w = (int)Math.Ceiling(Width * s), h = (int)Math.Ceiling(Height * s);
+            var display = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x, y));
+            var screen = display.WorkingArea;
+            double there = Win32.GetScaleForScreen(display);   // the window is still on the display it was made on, which can have another scale
+            int w = (int)Math.Ceiling(Width * there), h = (int)Math.Ceiling(Height * there);
             if (centered) x -= w / 2;
             if (x + w > screen.Right) x = screen.Right - w - 8;
             if (y + h > screen.Bottom) y = Math.Max(screen.Top, screen.Bottom - h - 4);
@@ -52,6 +54,22 @@ public abstract class BarPopup : OverlayWindow
     }
 
     protected virtual void OnShown() { }
+
+    /// <summary>Call it when something came or went while the popup is open: it does not follow its content by itself.</summary>
+    protected void Fit()
+    {
+        if (!IsVisible || _closing || Content is not UIElement root) return;
+        root.Measure(new Size(Width, double.PositiveInfinity));
+        double height = Math.Ceiling(root.DesiredSize.Height);
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (Win32.GetWindowRect(handle, out var at))
+        {
+            // It grows downwards, at most to the edge of its display.
+            var display = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(at.Left, at.Top));
+            height = Math.Min(height, Math.Max(Height, (display.WorkingArea.Bottom - at.Top) / Win32.GetScaleForScreen(display) - 4));
+        }
+        if (Math.Abs(height - Height) >= 1) Height = height;
+    }
 
     public void CloseMenu()
     {

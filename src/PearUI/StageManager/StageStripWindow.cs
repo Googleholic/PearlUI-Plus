@@ -126,8 +126,8 @@ public sealed class StageStripWindow : OverlayWindow
             bool atEdge = !buttons && p.X <= b.Left + 1 && p.Y > wa.Top && p.Y < wa.Bottom;
             if (atEdge)
             {
-                if (_atEdgeSince == DateTime.MaxValue) _atEdgeSince = DateTime.Now;
-                if ((DateTime.Now - _atEdgeSince).TotalMilliseconds >= 120) { _revealedByEdge = true; _awaySince = DateTime.MaxValue; }
+                if (_atEdgeSince == DateTime.MaxValue) _atEdgeSince = DateTime.UtcNow;
+                if ((DateTime.UtcNow - _atEdgeSince).TotalMilliseconds >= 120) { _revealedByEdge = true; _awaySince = DateTime.MaxValue; }
             }
             else _atEdgeSince = DateTime.MaxValue;
         }
@@ -136,8 +136,8 @@ public sealed class StageStripWindow : OverlayWindow
             bool away = p.X > stripRight + (int)(24 * s) || p.Y < wa.Top || p.Y > wa.Bottom;
             if (away)
             {
-                if (_awaySince == DateTime.MaxValue) _awaySince = DateTime.Now;
-                if ((DateTime.Now - _awaySince).TotalMilliseconds >= 350) { _revealedByEdge = false; _atEdgeSince = DateTime.MaxValue; }
+                if (_awaySince == DateTime.MaxValue) _awaySince = DateTime.UtcNow;
+                if ((DateTime.UtcNow - _awaySince).TotalMilliseconds >= 350) { _revealedByEdge = false; _atEdgeSince = DateTime.MaxValue; }
             }
             else _awaySince = DateTime.MaxValue;
         }
@@ -177,10 +177,10 @@ public sealed class StageStripWindow : OverlayWindow
     /// <summary>Visible strip windows still have live content: capture fresh images (at most every few seconds).</summary>
     private void RefreshSnapshots()
     {
-        if ((DateTime.Now - _lastSnapshots).TotalSeconds < 3) return;
-        _lastSnapshots = DateTime.Now;
+        if ((DateTime.UtcNow - _lastSnapshots).TotalSeconds < 3) return;
+        _lastSnapshots = DateTime.UtcNow;
         foreach (var (_, w) in _manager.StripWindows)
-            if (!Win32.IsIconic(w.Hwnd)) _manager.TakeSnapshot(w.Hwnd);
+            if (!Win32.IsIconic(w.Hwnd)) _ = _manager.TakeSnapshotAsync(w.Hwnd);
     }
 
     // ===================== cards =====================
@@ -195,7 +195,7 @@ public sealed class StageStripWindow : OverlayWindow
         public ImageSource Snap;
         public IntPtr Thumb;   // a live Windows window preview, used while there is no saved picture
         public DateTime ThumbSince;
-        public bool Captured;
+        public bool Captured, Asked;
         public string IconSource;
         public AxisAngleRotation3D Rotation;
         public readonly ScaleTransform Scale = new(1, 1);
@@ -217,7 +217,7 @@ public sealed class StageStripWindow : OverlayWindow
         {
             try
             {
-                if (Win32.DwmRegisterThumbnail(Handle, card.Window.Hwnd, out var th) == 0 && th != IntPtr.Zero) { card.Thumb = th; card.ThumbSince = DateTime.Now; }
+                if (Win32.DwmRegisterThumbnail(Handle, card.Window.Hwnd, out var th) == 0 && th != IntPtr.Zero) { card.Thumb = th; card.ThumbSince = DateTime.UtcNow; }
             }
             catch { }
         }
@@ -235,6 +235,12 @@ public sealed class StageStripWindow : OverlayWindow
     /// <summary>Puts each live picture where its card is now (cards slide, grow and fade, and so does the picture).</summary>
     private void SyncThumbs()
     {
+        if (_cards.Values.All(c => c.Thumb == IntPtr.Zero))   // none left: EnsureThumb starts this again
+        {
+            CompositionTarget.Rendering -= OnThumbFrame;
+            _thumbTimerHooked = false;
+            return;
+        }
         double s = Win32.GetScaleForWindow(Handle);
         foreach (var card in _cards.Values)
         {
@@ -258,7 +264,7 @@ public sealed class StageStripWindow : OverlayWindow
                     props.opacity = (byte)Math.Clamp((int)(255 * fade), 0, 255);
                 }
                 Win32.DwmUpdateThumbnailProperties(card.Thumb, ref props);
-                if (show && !card.Captured && (DateTime.Now - card.ThumbSince).TotalMilliseconds > 500
+                if (show && !card.Captured && (DateTime.UtcNow - card.ThumbSince).TotalMilliseconds > 500
                     && _list.Opacity > 0.98 && card.Root.Opacity > 0.98 && Math.Abs(_slide.X) < 0.5 && card.Scale.ScaleX < 1.02)
                 {
                     card.Captured = true;
@@ -421,10 +427,10 @@ public sealed class StageStripWindow : OverlayWindow
     {
         var top = card.Window;
         var snap = _manager.Snapshot(top.Hwnd);
-        if (snap == null && !Win32.IsIconic(top.Hwnd))
+        if (snap == null && !card.Asked && !Win32.IsIconic(top.Hwnd))
         {
-            _manager.TakeSnapshot(top.Hwnd);
-            snap = _manager.Snapshot(top.Hwnd);
+            card.Asked = true;   // the card is updated again when the picture is there
+            _ = _manager.TakeSnapshotAsync(top.Hwnd);
         }
 
         string icon = card.App.IconSource;

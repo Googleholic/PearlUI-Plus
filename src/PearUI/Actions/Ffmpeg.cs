@@ -35,12 +35,9 @@ internal static class Ffmpeg
         yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WinGet\Links");
         yield return Path.Combine(home, @"scoop\shims");
         yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"chocolatey\bin");
-        foreach (char d in local)
-        {
-            yield return d + @":\Program Files\ffmpeg\bin";
-            yield return d + @":\ffmpeg\bin";
-            yield return d + @":\ffmpeg";
-        }
+        // Not C:\ffmpeg and the like: any account on the PC can make a folder in the root of a drive and put its own program there. An
+        // ffmpeg that was unpacked there is still found when it is in the PATH.
+        foreach (char d in local) yield return d + @":\Program Files\ffmpeg\bin";
     }
 
     private static Process Launch(IEnumerable<string> args, bool input)

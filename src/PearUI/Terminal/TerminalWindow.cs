@@ -41,7 +41,7 @@ public sealed class TerminalWindow : Window
             }
             if (_instance.WindowState == WindowState.Minimized) _instance.WindowState = WindowState.Normal;
             // Already open: a folder always gets its own new tab.
-            if (newTab || !string.IsNullOrWhiteSpace(directory)) _instance.NewTab(ShellCatalog.Default(), directory);
+            if (newTab || !string.IsNullOrWhiteSpace(directory)) _instance.OpenTab(ShellCatalog.Default, directory);
         }
         _instance.Activate();
         _instance.FocusActive();
@@ -55,7 +55,7 @@ public sealed class TerminalWindow : Window
             _instance = new TerminalWindow { _firstRun = (shell, line) };
             if (DropMode) _instance.SlideIn(); else _instance.Show();
         }
-        else { _instance.NewTab(shell, run: line); ShowOrActivate(); return; }
+        else { _instance.OpenTab(() => shell, run: line); ShowOrActivate(); return; }
         _instance.Activate();
         _instance.FocusActive();
     }
@@ -163,6 +163,8 @@ public sealed class TerminalWindow : Window
 
     private TerminalWindow()
     {
+        TerminalHistory.Load();
+        _ = ShellCatalog.LookAsync();
         Title = "Terminal";
         Width = 940;
         Height = 600;
@@ -194,7 +196,7 @@ public sealed class TerminalWindow : Window
         Content = root;
 
         SourceInitialized += (_, _) => ApplyLook();
-        Loaded += (_, _) => NewTab(_firstRun?.Shell ?? ShellCatalog.Default(), _firstTabDirectory, _firstRun?.Line);
+        Loaded += (_, _) => OpenTab(() => _firstRun?.Shell ?? ShellCatalog.Default(), _firstTabDirectory, _firstRun?.Line);
         PreviewKeyDown += OnWindowKey;
         Activated += (_, _) => FocusActive();
         Deactivated += (_, _) =>
@@ -206,6 +208,7 @@ public sealed class TerminalWindow : Window
             ThemeManager.ThemeChanged -= OnLookChanged;
             SettingsStore.Changed -= OnLookChanged;
             foreach (var t in _tabs.ToList()) t.View.Close();
+            _closed = true;
             _instance = null;
         };
         ThemeManager.ThemeChanged += OnLookChanged;
@@ -371,8 +374,10 @@ public sealed class TerminalWindow : Window
     }
 
     /// <summary>Lists the shells found on this PC; choosing one opens a tab with it and makes it the one used next time.</summary>
-    private void ShowShellMenu(FrameworkElement anchor)
+    private async void ShowShellMenu(FrameworkElement anchor)
     {
+        if (!ShellCatalog.Ready) await ShellCatalog.LookAsync();
+        if (_closed) return;
         var menu = new ContextMenu { PlacementTarget = anchor ?? this, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         string current = ShellCatalog.Default().Id;
         foreach (var shell in ShellCatalog.All())
@@ -393,8 +398,9 @@ public sealed class TerminalWindow : Window
     /// When you type the name of a shell at the prompt (bash, zsh, fish, sh, pwsh…), PearUI Terminal
     /// starts with that shell the next time it opens.
     /// </summary>
-    private void RememberTypedShell(string command)
+    private async void RememberTypedShell(string command)
     {
+        if (!ShellCatalog.Ready) await ShellCatalog.LookAsync();   // being looked for again
         string id = ShellCatalog.IdFromCommand(command);
         if (id == null || id == SettingsStore.Current.TerminalShell) return;
         var shell = ShellCatalog.Find(id);
@@ -404,6 +410,15 @@ public sealed class TerminalWindow : Window
     }
 
     // ================= tabs =================
+    private bool _closed;
+
+    /// <summary>Opens a tab once the shells are known. The window is there already: the first look can take a while.</summary>
+    private async void OpenTab(Func<ShellDef> shell, string directory = null, string run = null)
+    {
+        if (!ShellCatalog.Ready) await ShellCatalog.LookAsync();
+        if (!_closed && shell() is { } found) NewTab(found, directory, run);
+    }
+
     private void NewTab(ShellDef shell, string directory = null, string run = null)
     {
         var view = new TerminalView(shell) { HistoryProvider = SessionHistory, StartDirectory = directory, FirstLine = run };
@@ -486,7 +501,7 @@ public sealed class TerminalWindow : Window
         _titleText.Visibility = manyTabs ? Visibility.Collapsed : Visibility.Visible;
         foreach (var t in _tabs) _tabBar.Children.Add(t.Pill);
         var add = new TextBlock { Text = "+", FontSize = 18, Margin = new Thickness(8, -3, 8, 0), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Foreground = Text, Opacity = 0.6, Tag = "nodrag" };
-        add.MouseLeftButtonUp += (_, _) => NewTab(ShellCatalog.Default());
+        add.MouseLeftButtonUp += (_, _) => OpenTab(ShellCatalog.Default);
         _tabBar.Children.Add(add);
     }
 
@@ -504,7 +519,7 @@ public sealed class TerminalWindow : Window
 
     // ================= history =================
     private static IReadOnlyList<string> SessionHistory() =>
-        TerminalHistory.All().Select(e => e.Text).Distinct().ToList();
+        !TerminalHistory.On ? Array.Empty<string>() : TerminalHistory.All().Select(e => e.Text).Distinct().ToList();
 
     private void BuildHistoryPanel()
     {
@@ -653,10 +668,9 @@ public sealed class TerminalWindow : Window
     {
         switch (id)
         {
-            case "new-tab": NewTab(ShellCatalog.Default()); return true;
+            case "new-tab": OpenTab(ShellCatalog.Default); return true;
             case "new-powershell-tab":
-                var ps = ShellCatalog.Find("pwsh") ?? ShellCatalog.Find("powershell");
-                if (ps != null) NewTab(ps);
+                OpenTab(() => ShellCatalog.Find("pwsh") ?? ShellCatalog.Find("powershell"));
                 return true;
             case "shell-menu": ShowShellMenu(_toolbarShell); return true;
             case "close-tab": if (_active != null) CloseTab(_active); return true;

@@ -102,10 +102,11 @@ public sealed class QuickLook : IDisposable
 
     private void Show(string path, IntPtr returnTo)
     {
+        // The window asks the drive itself, in the background: it is there at once, also when the drive sleeps.
         try { _window?.Close(); } catch { }
-        _window = new QuickLookWindow(path, returnTo);
-        _window.Closed += (_, _) => _window = null;
-        _window.ShowPreview();
+        var window = _window = new QuickLookWindow(path, returnTo);
+        window.Closed += (_, _) => { if (_window == window) _window = null; };
+        window.ShowPreview();
     }
 
     // ---------- which file is selected? ----------
@@ -123,103 +124,11 @@ public sealed class QuickLook : IDisposable
         }
         catch { return null; }
 
-        if (cls is "Progman" or "WorkerW") return FindOnDesktop(focusedName);
-
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
-        string fallback = null;
-        foreach (dynamic w in shell.Windows())
-        {
-            try
-            {
-                if ((long)w.HWND != fg.ToInt64()) continue;
-                dynamic selected = w.Document.SelectedItems();
-                int count = selected.Count;
-                for (int i = 0; i < count; i++)
-                {
-                    dynamic item = selected.Item(i);
-                    string path = item.Path;
-                    fallback ??= path;
-                    if (NameMatches(path, focusedName)) return path;
-                }
-            }
-            catch { }
-        }
-        return fallback;
+        bool desktop = cls is "Progman" or "WorkerW";
+        if (ShellSelection.Focused(fg, desktop) is { } focused && focused.IsShownAs(focusedName)) return Real(focused.Path);
+        return ShellSelection.Selected(fg, desktop) is { Count: 1 } one && one[0].IsShownAs(focusedName) ? Real(one[0].Path) : null;
     }
 
-    /// <summary>Every selected item of an Explorer window (empty when none).</summary>
-    internal static List<string> ExplorerSelection(IntPtr window)
-    {
-        var result = new List<string>();
-        try
-        {
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
-            foreach (dynamic w in shell.Windows())
-            {
-                try
-                {
-                    if ((long)w.HWND != window.ToInt64()) continue;
-                    dynamic selected = w.Document.SelectedItems();
-                    int count = selected.Count;
-                    for (int i = 0; i < count; i++) result.Add((string)selected.Item(i).Path);
-                    if (result.Count > 0) return result;
-                }
-                catch { }
-            }
-        }
-        catch { }
-        return result;
-    }
-
-    /// <summary>The folder an Explorer window shows. With several tabs, the one that contains an item called <paramref name="itemName"/>.</summary>
-    internal static string ExplorerFolder(IntPtr window, string itemName)
-    {
-        string first = null;
-        try
-        {
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
-            foreach (dynamic w in shell.Windows())
-            {
-                try
-                {
-                    if ((long)w.HWND != window.ToInt64()) continue;
-                    string folder = w.Document.Folder.Self.Path;
-                    if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) continue;
-                    first ??= folder;
-                    if (itemName == null) return folder;
-                    foreach (var entry in Directory.EnumerateFileSystemEntries(folder))
-                        if (NameMatches(entry, itemName)) return folder;
-                }
-                catch { }
-            }
-        }
-        catch { }
-        return first;
-    }
-
-    internal static string FindOnDesktop(string name)
-    {
-        foreach (var dir in new[]
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
-        })
-        {
-            try
-            {
-                foreach (var entry in Directory.EnumerateFileSystemEntries(dir))
-                    if (NameMatches(entry, name)) return entry;
-            }
-            catch { }
-        }
-        return null;
-    }
-
-    internal static bool NameMatches(string path, string shown)
-    {
-        if (string.IsNullOrEmpty(shown)) return false;
-        string file = Path.GetFileName(path.TrimEnd('\\'));
-        return string.Equals(file, shown, StringComparison.CurrentCultureIgnoreCase) ||
-               string.Equals(Path.GetFileNameWithoutExtension(file), shown, StringComparison.CurrentCultureIgnoreCase);
-    }
+    /// <summary>Nothing to preview for This PC, the Recycle Bin and the like.</summary>
+    private static string Real(string path) => Path.IsPathFullyQualified(path) ? path : null;
 }

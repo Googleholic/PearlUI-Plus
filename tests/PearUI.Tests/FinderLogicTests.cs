@@ -8,7 +8,7 @@ public sealed class FinderLogicTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("pearui-finder-").FullName;
     private readonly string _journals = Directory.CreateTempSubdirectory("pearui-journals-").FullName;
-    public void Dispose() { Directory.Delete(_dir, true); Directory.Delete(_journals, true); }
+    public void Dispose() { TestFolder.Delete(_dir); TestFolder.Delete(_journals); }
     private void Run(IReadOnlyList<(string From, string To)> steps) => RenameJournal.Run(_journals, steps).Close();
 
     private string At(string name) => Path.Combine(_dir, name);

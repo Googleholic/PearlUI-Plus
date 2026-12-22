@@ -65,17 +65,18 @@ public static class GameDetector
             if (hwnd == IntPtr.Zero) return false;
             Win32.GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == 0) return false;
+            lock (ByProcess) if (ByProcess.TryGetValue(pid, out bool known)) return known;
+            // Looks at files, which can take a while: not inside the lock, or a question about any other window would wait for it too.
+            string path = Win32.GetProcessPath(pid);
+            string lower = path?.ToLowerInvariant() ?? "";
+            bool launcher = lower.Contains(@"\epic games\launcher\") || Path.GetFileName(lower) is "steam.exe" or "steamwebhelper.exe";
+            bool game = !launcher && IsGameExe(path);
             lock (ByProcess)
             {
-                if (ByProcess.TryGetValue(pid, out bool known)) return known;
-                string path = Win32.GetProcessPath(pid);
-                string lower = path?.ToLowerInvariant() ?? "";
-                bool launcher = lower.Contains(@"\epic games\launcher\") || Path.GetFileName(lower) is "steam.exe" or "steamwebhelper.exe";
-                bool game = !launcher && IsGameExe(path);
                 if (ByProcess.Count > 400) ByProcess.Clear();
                 ByProcess[pid] = game;
-                return game;
             }
+            return game;
         }
         catch { return false; }
     }

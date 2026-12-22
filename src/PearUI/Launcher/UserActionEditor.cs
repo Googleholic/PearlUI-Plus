@@ -174,12 +174,12 @@ internal sealed class UserActionEditor : OverlayWindow
         Ask = _ask.IsChecked == true, InTerminal = _terminal.IsChecked == true,
     };
 
-    private void Browse()
+    private async void Browse()
     {
-        var d = new Microsoft.Win32.OpenFileDialog { Title = Loc.T("Choose what to open"), CheckFileExists = true, DereferenceLinks = false };
-        if (d.ShowDialog(this) != true) return;
-        _target.Text = d.FileName;
-        if (_name.Text.Trim().Length == 0) _name.Text = System.IO.Path.GetFileNameWithoutExtension(d.FileName);
+        var into = _target;
+        if (await Settings.Pick.File(Loc.T("Choose what to open"), followLinks: false) is not { } file || into != _target) return;   // another kind was chosen meanwhile
+        into.Text = file;
+        if (_name.Text.Trim().Length == 0) _name.Text = System.IO.Path.GetFileNameWithoutExtension(file);
     }
 
     private void Save(bool enable)

@@ -21,8 +21,8 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
     private DateTime _shownAt;
     private DateTime _hiddenAt;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromSeconds(2) };
-    // Sliders follow the keyboard volume/brightness keys, so poll them quickly while the panel is open.
-    private readonly DispatcherTimer _sync = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    // The brightness slider follows the keyboard keys while the panel is open. Windows says when the volume changes (SoundWatch).
+    private readonly DispatcherTimer _sync = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _syncing;
 
     public ControlCenterWindow() : base(Shell.SurfaceKind.Transparent, noActivate: false) // no box behind the cards: each card is its own glass
@@ -32,12 +32,28 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
         BuildQuick();
         WireRightClickMenu(WifiToggle, (x, y) => Shell.NetworkMenus.ShowWifiMenuAsync(x, y));
         WireRightClickMenu(BluetoothToggle, (x, y) => Shell.NetworkMenus.ShowBluetoothMenuAsync(x, y));
-        ThemeManager.ThemeChanged += () => Dispatcher.BeginInvoke(ApplyTileBrushes); // follow dark/light switches live
-        Deactivated += (_, _) => { if ((DateTime.Now - _shownAt).TotalMilliseconds > 150) HidePanel(); };
+        ThemeManager.ThemeChanged += OnThemeChanged; // follow dark/light switches live
+        // The one window is hidden and shown again: Alt+F4 must not close it, or it could never open again.
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.System && e.SystemKey == Key.F4) { e.Handled = true; HidePanel(); } };
+        Deactivated += (_, _) => { if ((DateTime.UtcNow - _shownAt).TotalMilliseconds > 150) HidePanel(); };
         _refresh.Tick += async (_, _) => await RefreshAsync(lightweight: true);
         _sync.Tick += async (_, _) => await SyncSlidersAsync();
-        SystemStatus.MediaChanged += () => Dispatcher.BeginInvoke(async () => { if (IsVisible) await RefreshAsync(lightweight: true); });
+        SystemStatus.MediaChanged += OnMediaChanged;
+        SoundWatch.Changed += OnSoundChanged;
+        SoundWatch.Start();
+        Closed += (_, _) =>
+        {
+            _refresh.Stop();
+            _sync.Stop();
+            ThemeManager.ThemeChanged -= OnThemeChanged;
+            SystemStatus.MediaChanged -= OnMediaChanged;
+            SoundWatch.Changed -= OnSoundChanged;
+        };
     }
+
+    private void OnSoundChanged() => Dispatcher.BeginInvoke(() => { if (IsVisible) SyncVolume(); });
+    private void OnThemeChanged() => Dispatcher.BeginInvoke(ApplyTileBrushes);
+    private void OnMediaChanged() => Dispatcher.BeginInvoke(async () => { if (IsVisible) await RefreshAsync(lightweight: true); });
 
     private void Stage_Click(object sender, RoutedEventArgs e)
     {
@@ -49,7 +65,7 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
     {
         if (IsVisible) { HidePanel(); return; }
         // Clicking the menu bar icon deactivates us first; don't immediately reopen.
-        if ((DateTime.Now - _hiddenAt).TotalMilliseconds < 250) return;
+        if ((DateTime.UtcNow - _hiddenAt).TotalMilliseconds < 250) return;
         ShowPanel(screen);
     }
 
@@ -72,7 +88,7 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
         if (_editing) { _editing = false; BuildQuick(); }
         ApplyTileBrushes();
         double s = Win32.GetScaleForScreen(screen);
-        _shownAt = DateTime.Now;
+        _shownAt = DateTime.UtcNow;
         _screen = screen;
         Show();
         var hwnd = new WindowInteropHelper(this).Handle;
@@ -91,7 +107,7 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
     {
         _refresh.Stop();
         _sync.Stop();
-        _hiddenAt = DateTime.Now;
+        _hiddenAt = DateTime.UtcNow;
         Hide();
     }
 
@@ -100,7 +116,17 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
         _updating = true;
         try
         {
-            var net = SystemStatus.GetNetwork();
+            // What is known at once comes first: the radios, a monitor's brightness and the tiles take a while to answer.
+            bool stage = StageManager.StageManager.Instance.Enabled;
+            StageToggle.IsChecked = stage;
+
+            FocusToggle.IsChecked = FocusModes.IsOn;
+            DarkToggle.IsChecked = ThemeManager.IsDark; // what PearUI shows, not only what Windows is set to
+            FocusSub.Text = FocusModes.Label;
+            DarkSub.Text = DarkToggle.IsChecked == true ? Loc.T("On") : Loc.T("Off");
+            SyncVolume();
+
+            var net = lightweight ? SystemStatus.GetNetworkCached() : SystemStatus.GetNetwork();
             if (!lightweight)
             {
                 var wifi = await SystemStatus.GetRadioStateAsync(RadioKind.WiFi);
@@ -115,18 +141,9 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
             }
 
             WifiName.Text = net.Connected ? (net.IsWifi ? net.Name ?? Loc.T("Connected") : "Ethernet: " + (net.Name ?? Loc.T("Connected")))
-                : WifiToggle.IsChecked == true ? "Not connected" : "Off";
+                : WifiToggle.IsChecked == true ? Loc.T("Not connected") : Loc.T("Off");
 
-            bool stage = StageManager.StageManager.Instance.Enabled;
-            StageToggle.IsChecked = stage;
-
-            FocusToggle.IsChecked = FocusModes.IsOn;
-            DarkToggle.IsChecked = ThemeManager.IsDark; // what PearUI shows, not only what Windows is set to
-            FocusSub.Text = FocusModes.Label;
             BluetoothSub.Text = !BluetoothToggle.IsEnabled ? Loc.T("Unavailable") : BluetoothToggle.IsChecked == true ? Loc.T("On") : Loc.T("Off");
-            DarkSub.Text = DarkToggle.IsChecked == true ? Loc.T("On") : Loc.T("Off");
-
-            SyncVolume();
 
             var media = await SystemStatus.GetMediaDetailAsync();
             bool hasMedia = media != null && !string.IsNullOrWhiteSpace(media.Title);
@@ -146,7 +163,7 @@ public partial class ControlCenterWindow : Shell.OverlayWindow
         _syncing = true;
         try
         {
-            SyncVolume();
+            if (!SoundWatch.Working) SyncVolume();
             await SyncBrightnessAsync(first: false);
         }
         finally { _syncing = false; }

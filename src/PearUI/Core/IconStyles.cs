@@ -12,7 +12,7 @@ internal static class IconStyles
 {
     /// <summary>Sources of the Dock's own items (the Recycle Bin, Downloads and All Apps), so they follow the icon style too.</summary>
     public const string BinSource = "::{645FF040-5081-101B-9F08-00AA002F954E}", BinFullKey = "special:trash-full", AllAppsKey = "special:allapps";
-    public static readonly string DownloadsSource = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    public static string DownloadsSource => DownloadsFolder.Path;
     public const string ExplorerExe = @"C:\Windows\explorer.exe";
 
     public const string Original = "Original", BigSur = "BigSur", WhiteSur = "WhiteSur", Mixed = "Mixed";
@@ -139,8 +139,8 @@ internal static class IconStyles
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Choose an icon file",
-            Filter = "Icon / Image files (*.icns;*.png;*.ico;*.jpg;*.jpeg;*.webp)|*.icns;*.png;*.ico;*.jpg;*.jpeg;*.webp|All files (*.*)|*.*",
+            Title = Loc.T("Choose an icon file"),
+            Filter = Loc.T("Pictures") + " (*.icns;*.png;*.ico;*.jpg;*.jpeg;*.webp)|*.icns;*.png;*.ico;*.jpg;*.jpeg;*.webp|" + Loc.T("All files") + " (*.*)|*.*",
             InitialDirectory = System.IO.Directory.Exists(DownloadsSource) ? DownloadsSource : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         };
         if (dlg.ShowDialog() == true)
@@ -148,7 +148,7 @@ internal static class IconStyles
             bool ok = false;
             try { ok = MacIcons.ApplyLocalFile(source, dlg.FileName); }
             catch (Exception quiet) { ErrorLog.Note(quiet); }
-            if (!ok) MessageBox.Show("That file couldn't be used as an icon. Pick a .png, .ico, .jpg, .webp or an .icns that contains a PNG image.", "PearUI", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!ok) MessageBox.Show(Loc.T("That file couldn't be used as an icon. Pick a .png, .ico, .jpg, .webp or an .icns that contains a PNG image."), "PearUI", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

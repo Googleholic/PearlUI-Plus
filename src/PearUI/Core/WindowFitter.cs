@@ -106,7 +106,7 @@ public sealed class WindowFitter : IDisposable
         Win32.GetWindowRect(hwnd, out var wr);
         int dl = f.Left - wr.Left, dt = f.Top - wr.Top, dr = wr.Right - f.Right, db = wr.Bottom - f.Bottom;
         Win32.SetWindowPos(hwnd, IntPtr.Zero, x - dl, y - dt, w + dl + dr, ht + dt + db,
-            Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
+            Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER | Win32.SWP_ASYNCWINDOWPOS);   // not waiting for a window that hangs
     }
 
     public void Dispose()

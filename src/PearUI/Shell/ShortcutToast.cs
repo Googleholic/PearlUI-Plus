@@ -12,18 +12,19 @@ internal sealed class ShortcutToast : OverlayWindow
 {
     private static ShortcutToast _current;
 
-    public static void Show(string keys, string message)
+    /// <param name="longer">For something that went wrong: there is more to read, and it was not expected.</param>
+    public static void Show(string keys, string message, bool longer = false)
     {
         try
         {
             _current?.Close();
-            _current = new ShortcutToast(keys, message);
+            _current = new ShortcutToast(keys, message, longer);
             _current.Show();
         }
         catch { }
     }
 
-    private ShortcutToast(string keys, string message) : base(SurfaceKind.Popup, noActivate: true, liquid: true)
+    private ShortcutToast(string keys, string message, bool longer) : base(SurfaceKind.Popup, noActivate: true, liquid: true)
     {
         Title = "PearUI Shortcut";
         FallbackCornerRadius = 14;
@@ -36,7 +37,7 @@ internal sealed class ShortcutToast : OverlayWindow
         var keyText = new TextBlock { Text = keys, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5 };
         keyText.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
         chip.Child = keyText;
-        var text = new TextBlock { Text = message, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock { Text = message, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 640, TextWrapping = TextWrapping.Wrap };
         text.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
         if (!string.IsNullOrEmpty(keys)) row.Children.Add(chip);
         row.Children.Add(text);
@@ -50,7 +51,7 @@ internal sealed class ShortcutToast : OverlayWindow
             int w = (int)Math.Ceiling(ActualWidth * s), h = (int)Math.Ceiling(ActualHeight * s);
             PlacePx(screen.WorkingArea.Left + (screen.WorkingArea.Width - w) / 2, screen.WorkingArea.Bottom - h - (int)(70 * s), w, h);
 
-            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(350)) { BeginTime = TimeSpan.FromMilliseconds(1100) };
+            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(350)) { BeginTime = TimeSpan.FromMilliseconds(longer ? 3500 : 1100) };
             fade.Completed += (_, _) => Close();
             BeginAnimation(OpacityProperty, fade);
         };

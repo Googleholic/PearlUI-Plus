@@ -63,7 +63,7 @@ public static class Win32
     public static readonly IntPtr HWND_BOTTOM = new(1);
 
     public const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004,
-        SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040, SWP_HIDEWINDOW = 0x0080, SWP_NOOWNERZORDER = 0x0200;
+        SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040, SWP_HIDEWINDOW = 0x0080, SWP_NOOWNERZORDER = 0x0200, SWP_ASYNCWINDOWPOS = 0x4000;
 
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_SYSCOMMAND = 0x0112;
@@ -173,7 +173,7 @@ public static class Win32
     [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHEmptyRecycleBin(IntPtr hWnd, string root, uint flags);
 
-    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    [StructLayout(LayoutKind.Sequential)]   // no Pack: with one, 64-bit Windows refuses the size
     public struct SHQUERYRBINFO { public int cbSize; public long i64Size; public long i64NumItems; }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHQueryRecycleBin(string root, ref SHQUERYRBINFO info);
 
@@ -329,7 +329,8 @@ public static class Win32
         // it as a key press; either can knock it out of full screen.
         if (PearUI.Core.GameDetector.IsGameProcess(hWnd)) { PearUI.Core.GameDetector.RaiseAboutToActivate(); SwitchToThisWindow(hWnd, true); return; }
 
-        if (IsIconic(hWnd)) ShowWindow(hWnd, SW_RESTORE);
+        // Restoring waits until the window has answered: one that hangs would take PearUI with it, so it is only asked to.
+        if (IsIconic(hWnd)) { if (Answers(hWnd)) ShowWindow(hWnd, SW_RESTORE); else ShowWindowAsync(hWnd, SW_RESTORE); }
         if (!SetForegroundWindow(hWnd))
         {
             // Tapping ALT lets this process take the foreground.
@@ -337,8 +338,13 @@ public static class Win32
             keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
             SetForegroundWindow(hWnd);
         }
-        BringWindowToTop(hWnd);
+        SetWindowPos(hWnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
     }
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] private static extern IntPtr Ping(IntPtr hWnd, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+
+    /// <summary>Whether the program behind a window handles its messages now.</summary>
+    public static bool Answers(IntPtr hWnd) => Ping(hWnd, 0 /*WM_NULL*/, IntPtr.Zero, IntPtr.Zero, 0x0002 /*SMTO_ABORTIFHUNG*/, 200, out _) != IntPtr.Zero;
 
     public static double GetScaleForWindow(IntPtr hWnd)
     {

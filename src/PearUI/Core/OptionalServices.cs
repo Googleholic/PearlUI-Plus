@@ -50,7 +50,7 @@ public static class OptionalServices
         {
             var psi = new ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
             using var p = Process.Start(psi);
-            p?.WaitForExit(30000);
+            p?.WaitForExit(5 * 60_000);   // stopping a service can take a while; the caller says "Done" after this
             return true;
         }
         catch (Win32Exception) { return false; } // UAC declined

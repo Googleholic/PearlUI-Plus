@@ -74,6 +74,7 @@ public class LocTablesTests
         Assert.Contains(ICalExpansion.NeverHappensMessage, NewKeys);
         Assert.Contains(ICalExpansion.TooSlowMessage, NewKeys);
         Assert.Contains(ICalExpansion.TooFrequentMessage, NewKeys);
+        Assert.All(Tables(), t => Assert.Contains(ICalExpansion.UnknownZoneMessage, Table((string)t[0]).Keys));
     }
 
     /// <summary>Every language table (Loc.Languages lists the same 15; Loc itself needs WPF, so they are found by name here).</summary>
@@ -92,6 +93,39 @@ public class LocTablesTests
 
     private static List<string> Placeholders(string s) =>
         Placeholder.Matches(s).Select(m => m.Value).OrderBy(v => v, StringComparer.Ordinal).ToList();
+
+    /// <summary>How many texts a language still lacks. Once a table is complete, delete its line: from then on every missing text fails.</summary>
+    private static readonly Dictionary<string, int> KnownGaps = new()
+    {
+    };
+
+    private static readonly string[] SameInEveryLanguage = { "Shell" };
+
+    public static IEnumerable<object[]> AllTables() => Tables().Append(new object[] { "He" });
+
+    [Fact]
+    public void Every_table_in_the_app_is_tested()
+    {
+        var there = typeof(ICalDownload).Assembly.GetTypes().Where(t => t.Namespace == "PearUI.Core" && t.Name.StartsWith("Loc") && t.GetField("Strings") != null).Select(t => t.Name[3..]);
+        Assert.Equal(there.Order(StringComparer.Ordinal), AllTables().Select(t => (string)t[0]).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>A text that most languages have must be in all of them, or PearUI shows it in English there.</summary>
+    [Theory]
+    [MemberData(nameof(AllTables))]
+    public void Every_table_has_every_text(string name)
+    {
+        var tables = AllTables().Select(t => Table((string)t[0])).ToList();
+        var table = Table(name);
+        var missing = tables.SelectMany(t => t.Keys).Distinct().Where(k => !table.ContainsKey(k) && tables.Count(t => t.ContainsKey(k)) * 2 > tables.Count)
+            .Except(SameInEveryLanguage).ToList();
+        Assert.True(missing.Count <= KnownGaps.GetValueOrDefault(name), $"Loc{name} is missing {missing.Count}: " + string.Join(" | ", missing));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllTables))]
+    public void Every_translation_has_text_and_the_same_placeholders(string name) =>
+        Assert.Empty(Table(name).Where(t => string.IsNullOrWhiteSpace(t.Value) || !Placeholders(t.Key).SequenceEqual(Placeholders(t.Value))).Select(t => t.Key));
 
     [Fact]
     public void The_key_list_has_no_duplicates()

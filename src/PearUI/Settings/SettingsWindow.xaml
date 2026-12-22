@@ -370,7 +370,7 @@
                                          Background="{DynamicResource Brush.GlassCard}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Separator}"/>
                             </Grid>
                             <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,6" TextWrapping="Wrap"
-                                       Text="Any Linux server you can reach with ssh and a key: a name from your ssh settings, user@address, or user@address:port. Connect to a new one once in Terminal first, so this PC knows it. The widget looks once a minute, only reads, and leaves nothing on the server."/>
+                                       Text="Any Linux server you can reach with ssh and a key: a name from your ssh settings, user@address, or user@address:port. Connect to a new one once in Terminal first, so this PC knows it. The widget looks when it opens, once an hour and when you click it, only reads, and leaves nothing on the server."/>
                             <Separator/>
                             <Grid Style="{StaticResource Row}">
                                 <Grid.ColumnDefinitions>
@@ -612,7 +612,9 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <ComboBox x:Name="AllApps" IsEditable="True" IsTextSearchEnabled="True" DisplayMemberPath="Name"
-                                          Text="Choose an installed app…" Padding="6,4"/>
+                                          Text="Choose an installed app…" Padding="6,4">
+                                    <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                </ComboBox>
                                 <Button Grid.Column="1" Content="Add to Dock" Style="{StaticResource AccentButton}" Margin="6,0,0,0" Click="PinAdd_Click"/>
                             </Grid>
                         </StackPanel>
@@ -675,7 +677,7 @@
                                 </ComboBox>
                             </Grid>
                             <Separator/>
-                            <CheckBox x:Name="LauncherSearchFiles" Content="Include files from your user folder (Windows Search index)"/>
+                            <CheckBox x:Name="LauncherSearchFiles" Content="Include files and folders"/>
                         </StackPanel>
                     </Border>
                     <TextBlock Style="{StaticResource Hint}" Margin="4,10,0,0"

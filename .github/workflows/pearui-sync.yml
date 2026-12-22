@@ -34,7 +34,7 @@ jobs:
       tag: ${{ steps.look.outputs.tag }}
       needed: ${{ steps.look.outputs.needed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 0
@@ -76,7 +76,7 @@ jobs:
     env:
       TAG: ${{ needs.check.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 0
@@ -101,7 +101,7 @@ jobs:
           fi
           echo "status=$(cat out/status.txt)" >> "$GITHUB_OUTPUT"
           cat out/status.txt
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         if: steps.merge.outputs.status == 'merged'
         with:
           dotnet-version: 10.0.x
@@ -132,7 +132,7 @@ jobs:
           echo "${{ steps.test.outcome }}" > out/test.txt
           grep -E '(Passed|Failed)!' out/test.log 2>/dev/null | tail -1 > out/test-summary.txt || true
           if [ "$(cat out/status.txt 2>/dev/null)" = merged ]; then git bundle create out/merge.bundle "pearui-sync/$TAG" ^origin/main; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: sync-result
@@ -152,11 +152,11 @@ jobs:
       TAG: ${{ needs.check.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         continue-on-error: true
         with:
           name: sync-result
@@ -178,7 +178,24 @@ jobs:
           if [ "$status" = merged ]; then
             branch="pearui-sync/$TAG"
             git fetch --quiet out/merge.bundle "$branch:refs/heads/$branch"
-            git push --quiet origin "refs/heads/$branch:refs/heads/$branch"
+            # The merge comes from a job that ran PearUI's code. Push it only if it is exactly what merging the release into main gives.
+            git fetch --quiet --no-tags "https://github.com/$UPSTREAM.git" "refs/tags/$TAG:refs/tags/$TAG"
+            theirs=$(git rev-parse "refs/tags/$TAG^{commit}")
+            plain() {   # is this commit such a merge, with nothing added?
+              local ours second tree
+              ours=$(git rev-parse --verify --quiet "$1^1") && second=$(git rev-parse --verify --quiet "$1^2") && [ "$second" = "$theirs" ] &&
+                git merge-base --is-ancestor "$ours" origin/main && tree=$(git merge-tree --write-tree "$ours" "$theirs") && [ "$tree" = "$(git rev-parse "$1^{tree}")" ]
+            }
+            if ! plain "refs/heads/$branch"; then
+              echo "::error::The merge that came back is not a plain merge of PearUI $TAG into main. Nothing was pushed."; exit 1
+            fi
+            # The branch can be there from a run that could not open its pull request. It is replaced, unless someone worked on it.
+            old=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
+            if [ -n "$old" ]; then
+              git fetch --quiet origin "refs/heads/$branch"
+              if ! plain "$old"; then echo "::error::The branch $branch already exists and has other work on it. Nothing was pushed."; exit 1; fi
+            fi
+            git push --quiet --force-with-lease="refs/heads/$branch:$old" origin "refs/heads/$branch:refs/heads/$branch"
             build=$(cat out/build.txt); test=$(cat out/test.txt); summary=$(cat out/test-summary.txt 2>/dev/null || true)
             if [ "$build" = success ] && [ "$test" = success ]; then result="✅ Build and tests passed. ${summary}"; else result="❌ Build: ${build}. Tests: ${test}. ${summary} See the [run]($run)."; fi
             {

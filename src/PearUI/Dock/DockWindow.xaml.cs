@@ -29,7 +29,6 @@ public partial class DockWindow : OverlayWindow
         public RunningApp Running;
         public DockFolder Folder;
         public IntPtr Window;     // a minimised window
-        public string LaunchTarget; // for background apps that are not pinned
         public string IconSource;
         public ItemView View;
         public double Size;
@@ -63,8 +62,7 @@ public partial class DockWindow : OverlayWindow
     private const double TipRoom = 44;
     private const string TrashParsingName = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 
-    private static readonly string DownloadsPath =
-        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    private static string DownloadsPath => DownloadsFolder.Path;
 
     private readonly Forms.Screen _screen;
     private static double ConfiguredRadius => SettingsStore.Current.DockCornerRadius;
@@ -91,7 +89,6 @@ public partial class DockWindow : OverlayWindow
     private const double RevealBandDip = 8;
     private double _scale = 1;
     private int _winLeftPx, _winTopPx;
-    private static long _trashCount = -1;
 
     private static AppSettings S => SettingsStore.Current;
     // The sizes from Settings, and the ones this Dock draws: smaller where they would not fit on its monitor (see UpdateFit). Its window
@@ -185,8 +182,8 @@ public partial class DockWindow : OverlayWindow
         RebuildItems();
         StartTimers();
         SlowTick();
-        _trashCount = -1;   // the icon a new Dock starts with does not know yet whether the bin is full
-        CheckSystem();
+        _trashFull = null;   // the icon a new Dock starts with does not know yet whether the bin is full
+        CheckTrash();
     }
 
     private void OnClosed(object sender, EventArgs e)
@@ -284,7 +281,7 @@ public partial class DockWindow : OverlayWindow
         var used = new HashSet<RunningApp>();
         var list = new List<Item>();
 
-        foreach (var pin in Workspaces.DockPins.Current)
+        foreach (var pin in Workspaces.DockPins.Current.DistinctBy(p => p.Target))   // the same pin twice would be one picture in two places
         {
             var run = apps.FirstOrDefault(a => !used.Contains(a) && WindowTracker.Matches(pin, a));
             if (run != null) used.Add(run);
@@ -307,28 +304,30 @@ public partial class DockWindow : OverlayWindow
         }
 
         list.Add(new Item { Kind = Kind.Separator, Key = "sep:system" });
-        list.AddRange(FolderItems());
+        list.AddRange(FolderItems().DistinctBy(i => i.Key));
         list.Add(new Item { Kind = Kind.Downloads, Key = "downloads", Name = "Downloads", IconSource = DownloadsPath });
         list.AddRange(MinimisedItems());
         list.Add(new Item { Kind = Kind.Trash, Key = "trash", Name = "Recycle Bin", IconSource = TrashParsingName });
 
         UpdateFit(list);
         var old = _items.ToDictionary(i => i.Key, i => i);
-        IconLayer.Children.Clear();
+        var shown = new List<UIElement>();
         foreach (var it in list)
         {
             it.Size = old.TryGetValue(it.Key, out var o) ? o.Size : IconSize;
             it.View = GetView(it);
-            if (it.View.Line != null) IconLayer.Children.Add(it.View.Line);
+            if (it.View.Line != null) shown.Add(it.View.Line);
             else
             {
-                IconLayer.Children.Add(it.View.Root);
-                IconLayer.Children.Add(it.View.Dot);
+                shown.Add(it.View.Root);
+                shown.Add(it.View.Dot);
                 // The dot means "open on this desktop right now": the app has a window here. A program that only runs in the
                 // background (closed to the tray) or has its windows on another desktop gets no dot.
                 it.View.Dot.Visibility = it.Running != null && it.Running.Windows.Count > 0 ? Visibility.Visible : Visibility.Hidden;
             }
         }
+
+        ShowIcons(shown);
 
         // Forget views of items that disappeared.
         foreach (var k in _views.Keys.Except(list.Select(i => i.Key)).ToList()) _views.Remove(k);
@@ -344,6 +343,20 @@ public partial class DockWindow : OverlayWindow
         foreach (var it in grown) it.Size = 4;
         Layout(true);
         StartRendering(0.6);
+    }
+
+    /// <summary>Puts these in the Dock, in this order, and leaves the ones that are there already alone: this runs each time any window opens or closes.</summary>
+    private void ShowIcons(List<UIElement> shown)
+    {
+        var layer = IconLayer.Children;
+        var keep = new HashSet<UIElement>(shown);
+        for (int i = layer.Count - 1; i >= 0; i--) if (!keep.Contains(layer[i])) layer.RemoveAt(i);
+        for (int i = 0; i < shown.Count; i++)
+        {
+            if (i < layer.Count && ReferenceEquals(layer[i], shown[i])) continue;
+            layer.Remove(shown[i]);   // it moved
+            layer.Insert(i, shown[i]);
+        }
     }
 
     /// <summary>Moves a pinned app to where the pointer is while dragging it along the Dock.</summary>
@@ -415,7 +428,7 @@ public partial class DockWindow : OverlayWindow
                 {
                     dragging = false;
                     _dragKey = null;   // it settles into its slot
-                    _slideUntil = DateTime.Now.AddMilliseconds(450);
+                    _slideUntil = DateTime.UtcNow.AddMilliseconds(450);
                     root.ReleaseMouseCapture();
                     SettingsStore.Save(raiseEvent: false);
                     RefreshOthers();
@@ -425,7 +438,7 @@ public partial class DockWindow : OverlayWindow
                 var cur = _items.FirstOrDefault(i => i.Key == key);
                 if (cur != null) Activate(cur);
             };
-            root.LostMouseCapture += (_, _) => { if (dragging) { dragging = false; _dragKey = null; _slideUntil = DateTime.Now.AddMilliseconds(450); img.Opacity = 1; SettingsStore.Save(raiseEvent: false); RefreshOthers(); StartRendering(0.8); } };
+            root.LostMouseCapture += (_, _) => { if (dragging) { dragging = false; _dragKey = null; _slideUntil = DateTime.UtcNow.AddMilliseconds(450); img.Opacity = 1; SettingsStore.Save(raiseEvent: false); RefreshOthers(); StartRendering(0.8); } };
             root.MouseLeave += (_, _) => { if (!dragging) img.Opacity = 1; };
             root.MouseRightButtonUp += (_, e) =>
             {
@@ -480,8 +493,9 @@ public partial class DockWindow : OverlayWindow
     // ===================== layout & magnification =====================
     private void StartRendering(double forSeconds = 0)
     {
-        if (forSeconds > 0) _animateUntil = DateTime.Now.AddSeconds(forSeconds);
-        if (_rendering) return;
+        var until = DateTime.UtcNow.AddSeconds(forSeconds);
+        if (forSeconds > 0 && until > _animateUntil) _animateUntil = until;   // a short one never cuts a longer one off
+        if (_rendering || Handle == IntPtr.Zero) return;   // no window: closed
         _rendering = true;
         _lastFrameTicks = 0;
         CompositionTarget.Rendering += OnRender;
@@ -504,7 +518,9 @@ public partial class DockWindow : OverlayWindow
         _frameSeconds = _lastFrameTicks == 0 ? 1 / 60.0 : Math.Clamp((now - _lastFrameTicks) / (double)System.Diagnostics.Stopwatch.Frequency, 0.001, 0.05);
         _lastFrameTicks = now;
         bool settled = Layout(true);
-        if (settled && !_mouseInside && DateTime.Now > _animateUntil) StopRendering();
+        // A pointer resting on the Dock needs no more frames either: the next move starts them again.
+        bool still = !_mouseInside || (DateTime.UtcNow - _lastInside).TotalMilliseconds > 250;
+        if (settled && still && DateTime.UtcNow > _animateUntil) StopRendering();
     }
 
     /// <summary>Positions everything. Returns true when all icons reached their target size.</summary>
@@ -607,7 +623,7 @@ public partial class DockWindow : OverlayWindow
         HoverZone.Width = total + 48;
         HoverZone.Height = H - zoneTop;
 
-        bool slideReorder = _dragKey != null || DateTime.Now < _slideUntil;
+        bool slideReorder = _dragKey != null || DateTime.UtcNow < _slideUntil;
         double x = x0 + Pad;
         Item hovered = null;
         foreach (var it in _items)
@@ -669,7 +685,7 @@ public partial class DockWindow : OverlayWindow
 
     private void UpdateTooltip(Item hovered)
     {
-        if (!ReferenceEquals(hovered, _hovered)) { _hovered = hovered; _hoverSince = DateTime.Now; }
+        if (!ReferenceEquals(hovered, _hovered)) { _hovered = hovered; _hoverSince = DateTime.UtcNow; }
         if (hovered == null || _menuOpen || (_preview != null && _previewFor?.Key == hovered.Key))
         {
             NameTip.Visibility = Visibility.Collapsed;
@@ -718,7 +734,7 @@ public partial class DockWindow : OverlayWindow
     {
         if (_concealed) return;
         _mouseX = e.GetPosition(Surface).X;
-        _lastInside = DateTime.Now;
+        _lastInside = DateTime.UtcNow;
         if (!_mouseInside)
         {
             _mouseInside = true;
@@ -731,7 +747,7 @@ public partial class DockWindow : OverlayWindow
     {
         if (_menuOpen) return;
         _mouseInside = false;
-        _lastInside = DateTime.Now;
+        _lastInside = DateTime.UtcNow;
         HoverZone.Fill = null;
         StartRendering(0.5);
     }
@@ -742,17 +758,17 @@ public partial class DockWindow : OverlayWindow
     {
         var h = _hovered;
         bool overPopup = _preview != null && _preview.IsMouseOver;
-        if (overPopup) { _lastInside = DateTime.Now; _previewLeftAt = DateTime.Now; return; }
+        if (overPopup) { _lastInside = DateTime.UtcNow; _previewLeftAt = DateTime.UtcNow; return; }
 
         bool wants = h?.Running != null && h.Running.Windows.Count > 0 && h.Kind == Kind.App && !_menuOpen && Mouse.LeftButton != MouseButtonState.Pressed;
         if (wants)
         {
-            _previewLeftAt = DateTime.Now;
+            _previewLeftAt = DateTime.UtcNow;
             if (_preview != null && _previewFor?.Key == h.Key) return;
             double delay = _preview != null ? 120 : 450;
-            if ((DateTime.Now - _hoverSince).TotalMilliseconds >= delay) ShowPreview(h);
+            if ((DateTime.UtcNow - _hoverSince).TotalMilliseconds >= delay) ShowPreview(h);
         }
-        else if (_preview != null && (DateTime.Now - _previewLeftAt).TotalMilliseconds > 300) ClosePreview();
+        else if (_preview != null && (DateTime.UtcNow - _previewLeftAt).TotalMilliseconds > 300) ClosePreview();
     }
 
     private void ShowPreview(Item it)
@@ -761,12 +777,13 @@ public partial class DockWindow : OverlayWindow
         try
         {
             var p = new WindowPreviewPopup(it.Running, it.Name);
-            p.Closed += (_, _) => { if (ReferenceEquals(_preview, p)) { _preview = null; _previewFor = null; _lastInside = DateTime.Now; } };
+            p.Closed += (_, _) => { if (ReferenceEquals(_preview, p)) { _preview = null; _previewFor = null; _lastInside = DateTime.UtcNow; StartRendering(0.1); } };
             _preview = p;
             _previewFor = it;
             int cx = _winLeftPx + (int)Math.Round((it.X + it.Size / 2) * _scale);
             int bottom = _winTopPx + (int)Math.Round((it.Top - Pad - 10 + Offset) * _scale);
             p.ShowAbove(cx, bottom, _screen);
+            StartRendering(0.1);   // the name tip gives way to the preview
         }
         catch { ClosePreview(); }
     }
@@ -776,6 +793,7 @@ public partial class DockWindow : OverlayWindow
         var p = _preview;
         _preview = null;
         _previewFor = null;
+        if (p != null && IsVisible) StartRendering(0.1);   // the name tip comes back
         try { p?.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
@@ -799,7 +817,7 @@ public partial class DockWindow : OverlayWindow
 
         if (_concealed && atEdge) { KeepOnTop(); SetConcealed(false); }
         else if (!_concealed && !_mouseInside && !_menuOpen && _preview == null &&
-                 (DateTime.Now - _lastInside).TotalMilliseconds > 700 && (p.Y < plateTopPx || !onScreen))
+                 (DateTime.UtcNow - _lastInside).TotalMilliseconds > 700 && (p.Y < plateTopPx || !onScreen))
             SetConcealed(true);
     }
 
@@ -821,7 +839,7 @@ public partial class DockWindow : OverlayWindow
     {
         if (_concealed == concealed) return;
         _concealed = concealed;
-        if (!concealed) _lastInside = DateTime.Now;
+        if (!concealed) _lastInside = DateTime.UtcNow;
         if (SlidesWindow) { SlideWindow(concealed); StartRendering(0.35); return; }
         var anim = new DoubleAnimation(concealed ? ConcealOffset : 0, TimeSpan.FromMilliseconds(concealed ? 260 : 200))
         {
@@ -840,7 +858,21 @@ public partial class DockWindow : OverlayWindow
     private readonly System.Diagnostics.Stopwatch _slideClock = new();
 
     /// <summary>Not with a display below this one, where a window that moves down would show, nor with the separate blur window.</summary>
-    private bool SlidesWindow => _backdrop == null && !DockSlide.ScreenBelow(_screen.Bounds, Forms.Screen.AllScreens.Select(s => s.Bounds));
+    private bool SlidesWindow
+    {
+        get
+        {
+            if (_backdrop != null) return false;
+            // Asked for every step of a slide. Windows Forms makes a new list when a display comes, goes or changes.
+            var all = Forms.Screen.AllScreens;
+            if (!ReferenceEquals(all, _screensSeen))
+                (_screensSeen, _screenBelow) = (all, DockSlide.ScreenBelow(_screen.Bounds, all.Select(s => s.Bounds)));
+            return !_screenBelow;
+        }
+    }
+
+    private Forms.Screen[] _screensSeen;
+    private bool _screenBelow;
 
     private double Offset => SlidesWindow ? _slideY : HideOffset.Y;
     private int SlideTopPx => _winTopPx + (SlidesWindow ? (int)Math.Round(_slideY * _scale) : 0);
@@ -864,6 +896,12 @@ public partial class DockWindow : OverlayWindow
                 }
             }
             catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException) { }   // PearUI is closing
+            catch (Exception ex)
+            {
+                // On a thread of its own this would end PearUI; and the Dock must be able to slide again.
+                ErrorLog.Note(ex);
+                Dispatcher.BeginInvoke(() => _sliding = false);
+            }
         }) { IsBackground = true, Name = "Dock slide" }.Start();
     }
 
@@ -889,10 +927,10 @@ public partial class DockWindow : OverlayWindow
     private void CheckFullScreen()
     {
         var mon = new Win32.RECT(_screen.Bounds.Left, _screen.Bounds.Top, _screen.Bounds.Right, _screen.Bounds.Bottom);
-        bool full = WindowTracker.Instance.IsFullScreenOn(mon);
-        if (full) { _lastFullScreen = DateTime.Now; _appBar?.Suspend(); }
+        bool full = FullScreenWatch.On(mon);
+        if (full) { _lastFullScreen = DateTime.UtcNow; _appBar?.Suspend(); }
         // Hide at once; come back only after a calm moment (focus flickers around game launches).
-        if (!full && _fullScreenHidden && (DateTime.Now - _lastFullScreen).TotalMilliseconds < 700) return;
+        if (!full && _fullScreenHidden && (DateTime.UtcNow - _lastFullScreen).TotalMilliseconds < 700) return;
         if (!full) _appBar?.Resume();
         if (full != _fullScreenHidden)
         {
@@ -921,27 +959,6 @@ public partial class DockWindow : OverlayWindow
         CheckFullScreen();
         KeepOnTop();
         UpdateBadges();
-    }
-
-    /// <summary>What every Dock shows alike, read once for all of them: badges and the Recycle Bin.</summary>
-    private static void CheckSystem()
-    {
-        if (S.DockBadges) DockBadges.Instance.Poll();
-
-        // Recycle Bin: switch between empty/full icons.
-        var info = new Win32.SHQUERYRBINFO { cbSize = Marshal.SizeOf<Win32.SHQUERYRBINFO>() };
-        if (Win32.SHQueryRecycleBin(null, ref info) == 0)
-        {
-            long count = info.i64NumItems;
-            if ((count == 0) != (_trashCount == 0) || _trashCount < 0)
-            {
-                _trashCount = count;
-                ShellIcons.TrashFull = count > 0;
-                foreach (var dock in Docks)
-                    if (dock._views.TryGetValue("trash", out var tv)) LoadIconAsync(tv.Image, TrashParsingName, useCache: false);
-            }
-            _trashCount = count;
-        }
     }
 
     // ===================== actions =====================
@@ -990,7 +1007,7 @@ public partial class DockWindow : OverlayWindow
 
     private void LaunchNew(Item it)
     {
-        string target = it.Pin?.Target ?? it.LaunchTarget ?? it.Running?.IconSource;
+        string target = it.Pin?.Target ?? it.Running?.IconSource;
         if (target == null) return;
         // An app that closed to the tray is still running with no window to show: click its tray icon instead of starting it again.
         string exe = it.Pin?.ExePath ?? AppCatalog.ResolveAppsFolderPath(target);
@@ -1030,10 +1047,8 @@ public partial class DockWindow : OverlayWindow
                 m.Items.Add(new Separator());
                 Add("Empty Recycle Bin", () =>
                 {
-                    Win32.SHEmptyRecycleBin(IntPtr.Zero, null, 0);
-                    _trashCount = -1;
-                    CheckSystem();
-                }, _trashCount != 0);
+                    EmptyTrash();
+                }, _trashFull != false);
                 IconStyles.AddMenuItems(m.Items, "Recycle Bin", null, IconStyles.BinSource);
                 break;
 
@@ -1105,11 +1120,6 @@ public partial class DockWindow : OverlayWindow
                 {
                     if (pinned) App.Instance.Unpin(it.Pin);
                     else if (run != null) App.Instance.PinApp(run);
-                    else if (it.LaunchTarget != null)
-                    {
-                        Workspaces.DockPins.Current.Add(new PinnedApp { Name = it.Name, Target = it.LaunchTarget });
-                        SettingsStore.Save();
-                    }
                 });
                 string exe = run?.ExePath ?? it.Pin?.ExePath;
                 if (exe != null) Add(Launch.RevealLabel, () => Launch.Reveal(exe));
@@ -1150,7 +1160,7 @@ public partial class DockWindow : OverlayWindow
             _menuOpen = false;
             _mouseInside = false;
             HoverZone.Fill = null;
-            _lastInside = DateTime.Now;
+            _lastInside = DateTime.UtcNow;
             StartRendering(0.5);
         };
         m.IsOpen = true;

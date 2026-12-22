@@ -27,25 +27,78 @@ internal static class ClearBar
     {
         if (bar.Kind != SurfaceKind.Clear) return;
         string seen = null;
-        void Update()
+        int failed = 0;
+        bool closed = false;
+        var soon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };   // Windows writes the picture in steps
+        async void Update()
         {
-            string path = WallpaperOf(screen);
-            string key = path + "|" + (path != null && File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0) + "|" + screen.Bounds + "|" + ThemeManager.IsDark;
-            if (key == seen) return;
-            seen = key;
-            // Reading a picture can take a moment, so not on the thread that draws the bar.
-            var size = screen.Bounds.Size;
-            double height = MenuBarWindow.BarHeight * Win32.GetScaleForScreen(screen);
-            Task.Run(() => TopBrightness(path, size.Width, size.Height, height)).ContinueWith(t => bar.Dispatcher.BeginInvoke(() => Ink(bar, dark: t.Result > 0.58)));
+            soon.Stop();
+            try
+            {
+                string path = WallpaperOf(screen);
+                string picture = path + "|" + (path != null && File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0) + "|" + screen.Bounds.Size;
+                string key = picture + "|" + ThemeManager.IsDark;
+                if (key == seen) return;
+                seen = key;
+                double light;
+                if (path == null) light = ThemeManager.IsDark ? 0 : 1;
+                else
+                {
+                    var size = screen.Bounds.Size;
+                    double height = MenuBarWindow.BarHeight * Win32.GetScaleForScreen(screen);
+                    if (!Read.TryGetValue(picture, out var reading))
+                    {
+                        if (Read.Count > 8) Read.Clear();
+                        // Reading a picture can take a moment, so not on the thread that draws the bar.
+                        Read[picture] = reading = Task.Run(() => TopBrightness(path, size.Width, size.Height, height));
+                    }
+                    try { light = await reading; }
+                    catch (Exception quiet)
+                    {
+                        // Still being written, most likely: the bar stays as it is, and it is tried again a few times.
+                        ErrorLog.Note(quiet);
+                        Read.Remove(picture);
+                        if (seen != key || closed) return;
+                        seen = null;
+                        if (++failed <= 5) soon.Start();
+                        return;
+                    }
+                }
+                failed = 0;
+                if (seen == key && !closed) Ink(bar, dark: light > 0.58);
+            }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
 
         Ink(bar, dark: !ThemeManager.IsDark);
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };   // a slide show, or a new wallpaper
-        timer.Tick += (_, _) => Update();
+        soon.Tick += (_, _) => Update();
+        void Changed() => bar.Dispatcher.BeginInvoke(() => { if (!closed) { soon.Stop(); soon.Start(); } });
+        Watch();
+        WallpaperChanged += Changed;
+        ThemeManager.ThemeChanged += Changed;
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = _watch.Watching ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(15) };   // in case a change went unnoticed
+        timer.Tick += (_, _) => { if (bar.IsVisible) Update(); };
         timer.Start();
-        bar.Closed += (_, _) => timer.Stop();
+        bar.Closed += (_, _) =>
+        {
+            closed = true;
+            timer.Stop();
+            soon.Stop();
+            WallpaperChanged -= Changed;
+            ThemeManager.ThemeChanged -= Changed;
+        };
         Update();
     }
+
+    /// <summary>How light each picture is, for the bars of every display of the same size. UI thread only.</summary>
+    private static readonly Dictionary<string, Task<double>> Read = new();
+
+    private static event Action WallpaperChanged;
+    private static RegistryWatcher _watch;
+
+    /// <summary>Windows notes every new wallpaper here, also the next one of a slide show.</summary>
+    private static void Watch() =>
+        _watch ??= new RegistryWatcher(Microsoft.Win32.Registry.CurrentUser, @"Control Panel\Desktop", () => WallpaperChanged?.Invoke());
 
     private static void Ink(MenuBarWindow bar, bool dark)
     {
@@ -63,29 +116,25 @@ internal static class ClearBar
         bar.Background = g;
     }
 
-    /// <summary>How light the wallpaper is behind the bar: 0 black .. 1 white. Assumes "Fill", which is also close enough for the other fits.</summary>
+    /// <summary>How light the wallpaper is behind the bar: 0 black .. 1 white. Throws when the picture can't be read. Assumes "Fill", which is also close enough for the other fits.</summary>
     private static double TopBrightness(string path, int width, int height, double bar)
     {
-        try
-        {
-            if (path == null || !File.Exists(path)) return ThemeManager.IsDark ? 0 : 1;
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.UriSource = new Uri(path);
-            bmp.DecodePixelWidth = 480;
-            bmp.EndInit();
-            var px = new FormatConvertedBitmap(bmp, PixelFormats.Bgr32, null, 0);
-            double scale = Math.Max((double)width / px.PixelWidth, (double)height / px.PixelHeight);
-            int x = (int)Math.Max(0, (px.PixelWidth - width / scale) / 2), y = (int)Math.Max(0, (px.PixelHeight - height / scale) / 2);
-            int w = Math.Max(1, Math.Min((int)(width / scale), px.PixelWidth - x)), h = Math.Max(1, Math.Min((int)Math.Ceiling(bar / scale), px.PixelHeight - y));
-            var data = new byte[w * h * 4];
-            px.CopyPixels(new Int32Rect(x, y, w, h), data, w * 4, 0);
-            double sum = 0;
-            for (int i = 0; i < data.Length; i += 4) sum += 0.114 * data[i] + 0.587 * data[i + 1] + 0.299 * data[i + 2];
-            return sum / (w * h) / 255;
-        }
-        catch { return 0; }
+        var bmp = new BitmapImage();
+        bmp.BeginInit();
+        bmp.CacheOption = BitmapCacheOption.OnLoad;
+        bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;   // Windows writes a new wallpaper to the same file
+        bmp.UriSource = new Uri(path);
+        bmp.DecodePixelWidth = 480;
+        bmp.EndInit();
+        var px = new FormatConvertedBitmap(bmp, PixelFormats.Bgr32, null, 0);
+        double scale = Math.Max((double)width / px.PixelWidth, (double)height / px.PixelHeight);
+        int x = (int)Math.Max(0, (px.PixelWidth - width / scale) / 2), y = (int)Math.Max(0, (px.PixelHeight - height / scale) / 2);
+        int w = Math.Max(1, Math.Min((int)(width / scale), px.PixelWidth - x)), h = Math.Max(1, Math.Min((int)Math.Ceiling(bar / scale), px.PixelHeight - y));
+        var data = new byte[w * h * 4];
+        px.CopyPixels(new Int32Rect(x, y, w, h), data, w * 4, 0);
+        double sum = 0;
+        for (int i = 0; i < data.Length; i += 4) sum += 0.114 * data[i] + 0.587 * data[i + 1] + 0.299 * data[i + 2];
+        return sum / (w * h) / 255;
     }
 
     // ---------------------------------------------------------------- the wallpaper of one display

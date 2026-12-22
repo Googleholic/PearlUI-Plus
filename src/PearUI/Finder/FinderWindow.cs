@@ -42,7 +42,8 @@ internal sealed partial class FinderItem : INotifyPropertyChanged
     public Visibility NonDriveVisibility => IsDrive ? Visibility.Collapsed : Visibility.Visible;
     public Brush UsedBrush => UsedFraction >= 0.9 ? RedBar : AccentBar;
     private static readonly Brush RedBar = Freeze(new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)));
-    private static readonly Brush AccentBar = Freeze(new SolidColorBrush(ThemeManager.Accent));
+    private static SolidColorBrush _accentBar;
+    private static Brush AccentBar => _accentBar?.Color == ThemeManager.Accent ? _accentBar : _accentBar = (SolidColorBrush)Freeze(new SolidColorBrush(ThemeManager.Accent));
     private static Brush Freeze(Brush b) { b.Freeze(); return b; }
 
     // What shows in the icon slot: the file's own icon, the blue folder, or a drive.
@@ -186,7 +187,7 @@ internal sealed partial class FinderWindow : Window
         {
             wait.Stop();
             var h = Handle;
-            if (h == IntPtr.Zero || !IsVisible) return;
+            if (h == IntPtr.Zero) return;
             Win32.GetWindowRect(h, out var wr);
             int tx, ty;
             if (placed) { double k = VisualTreeHelper.GetDpi(this).DpiScaleX; tx = (int)Math.Round(l * k); ty = (int)Math.Round(t * k); }
@@ -195,10 +196,12 @@ internal sealed partial class FinderWindow : Window
                 var wa = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
                 tx = wa.Left + (wa.Width - wr.Width) / 2; ty = wa.Top + (wa.Height - wr.Height) / 2;
             }
+            void Place() => Win32.SetWindowPos(h, IntPtr.Zero, tx, ty, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+            if (!IsVisible) { Place(); ShowActivated = true; return; }   // hidden again already: it must not come back off the screen
             PearUI.WindowControls.WindowAnimator.Open(h, tx, ty, () =>
             {
-                if (!IsVisible) return;
-                Win32.SetWindowPos(h, IntPtr.Zero, tx, ty, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+                Place();
+                if (!IsVisible) { ShowActivated = true; return; }
                 ShowActivated = true;
                 Win32.ActivateWindow(h);
                 Activate();
@@ -237,7 +240,7 @@ internal sealed partial class FinderWindow : Window
     private string _sortKey = "Name";
     private bool _sortAsc = true;
     private Border _backBtn, _forwardBtn, _iconsBtn, _listBtn, _emptyBtn;
-    private FileSystemWatcher _watcher;
+    private FolderWatch _watch;
     private readonly DispatcherTimer _reloadTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private int _loadId;
     private string _selectAfter;   // a folder just made or renamed: selected once the list has been read again
@@ -348,11 +351,19 @@ internal sealed partial class FinderWindow : Window
             Top = top;
             _clampingTop = false;
         };
-        _reloadTimer.Tick += (_, _) => { _reloadTimer.Stop(); Reload(); };
+        _reloadTimer.Tick += (_, _) =>
+        {
+            _reloadTimer.Stop();
+            if (IsVisible) Reload(); else _missedChange = true;   // hidden (Win+E): read the folder once, when it is shown again
+        };
+        IsVisibleChanged += (_, _) => { if (IsVisible && _missedChange) Reload(); };
         Closed += (_, _) =>
         {
             WindowTracker.Instance.UnregisterOwnWindow(_registered);   // the handle is gone by now: the one noted when the window was made
             ThemeManager.ThemeChanged -= OnLookChanged;
+            Drives.Changed -= OnAnswers;
+            Places.Changed -= OnAnswers;
+            _loadId++; _visit++;   // nothing that is still being read is wanted any more
             SettingsStore.Changed -= OnLookChanged;
             _reloadTimer.Stop();
             StopWatching();
@@ -360,13 +371,15 @@ internal sealed partial class FinderWindow : Window
             _instance = null;
         };
         ThemeManager.ThemeChanged += OnLookChanged;
+        Drives.Changed += OnAnswers;
+        Places.Changed += OnAnswers;
         SettingsStore.Changed += OnLookChanged;
 
         SetViewMode(true);
         NavigateTo(string.IsNullOrEmpty(path) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : path);
     }
 
-    private bool _clampingTop;
+    private bool _clampingTop, _missedChange, _lookQueued;
 
     /// <summary>Lets the window be dragged by the empty parts of <paramref name="area"/>; a double-click zooms it. A zoomed window is first
     /// given back its old size, under the pointer, so dragging it works as it does everywhere else.</summary>
@@ -428,28 +441,36 @@ internal sealed partial class FinderWindow : Window
         return scroll;
     }
 
-    private void BuildSidebarRows()
+    /// <param name="ask">Ask the drives again; without it, what they said last is drawn.</param>
+    private void BuildSidebarRows(bool ask = true)
     {
         _sidebar.Children.Clear();
         _sidebarRows.Clear();
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string Known(Environment.SpecialFolder f, string fallback) { var p = Environment.GetFolderPath(f); return string.IsNullOrEmpty(p) ? Path.Combine(home, fallback) : p; }
+        string Known(Environment.SpecialFolder f, string fallback) { var p = Environment.GetFolderPath(f, Environment.SpecialFolderOption.DoNotVerify); return string.IsNullOrEmpty(p) ? Path.Combine(home, fallback) : p; }
 
         Section("Favorites");
         Row(Path.GetFileName(home.TrimEnd('\\')), home, "");
         Row("Desktop", Known(Environment.SpecialFolder.DesktopDirectory, "Desktop"), "");
         Row("Documents", Known(Environment.SpecialFolder.MyDocuments, "Documents"), "");
-        Row("Downloads", Path.Combine(home, "Downloads"), "");
+        Row("Downloads", DownloadsFolder.Path, "");
         Row("Pictures", Known(Environment.SpecialFolder.MyPictures, "Pictures"), "");
         Row("Music", Known(Environment.SpecialFolder.MyMusic, "Music"), "");
         Row("Videos", Known(Environment.SpecialFolder.MyVideos, "Videos"), "");
 
-        string cloud = Environment.GetEnvironmentVariable("OneDrive") ?? Environment.GetEnvironmentVariable("OneDriveConsumer");
-        bool oneDrive = !string.IsNullOrEmpty(cloud) && Directory.Exists(cloud);
-        var google = GoogleDrives();
+        if (ask)
+        {
+            CloudFolders.Look();
+            _ = Drives.Refresh();
+        }
+        _sidebarKey = SidebarKey();
+        // Only what is known by now. The answers that are still to come bring this here again: see OnAnswers.
+        string cloud = CloudFolders.Personal();
+        bool oneDrive = cloud != null && Places.There(cloud) != false;
+        var google = Drives.Google();
         var work = CloudFolders.Shown();
         if (oneDrive || google.Count > 0 || work.Count > 0) Section("Cloud");
-        if (oneDrive) Row("OneDrive", cloud, "");
+        if (oneDrive) { Row("OneDrive", cloud, ""); Dim(cloud, Places.Waiting(cloud), Places.Late(cloud)); }
         foreach (var w in work)
         {
             Row(w.Name, w.Path, "");
@@ -457,24 +478,22 @@ internal sealed partial class FinderWindow : Window
             take.Click += (_, _) => CloudFolders.Remove(w);
             _sidebarRows[^1].Row.ContextMenu = new ContextMenu { Items = { take } };
             _sidebarRows[^1].Row.ToolTip = w.Path;
+            Dim(w.Path, Places.Waiting(w.Path), Places.Late(w.Path));
         }
         foreach (var g in google)
         {
-            Row(g.Name, g.Path, "");
-            _sidebarRows[^1].Row.ToolTip = g.Account;
+            Row(g.Name, g.Drive.Facts.Inside, "");
+            _sidebarRows[^1].Row.ToolTip = g.Drive.Facts.Account;
+            Dim(g.Drive.Root, g.Drive.Waiting, g.Drive.Late);
         }
 
         Section("Locations");
         Row("This PC", ThisPc, "");
-        try
+        foreach (var d in SidebarDrives())
         {
-            foreach (var d in DriveInfo.GetDrives())
-            {
-                if (!d.IsReady || google.Any(g => g.Root == d.Name)) continue;
-                Row(DriveName(d), d.RootDirectory.FullName, d.DriveType == DriveType.Removable ? "" : "");
-            }
+            Row(d.Name, d.Root, d.Facts?.Type == DriveType.Removable ? "" : "");
+            Dim(d.Root, d.Waiting, d.Late);
         }
-        catch { }
         Row("Recycle Bin", TrashPath, "");
         AddSidebarTags();
         WireSidebar();
@@ -506,8 +525,12 @@ internal sealed partial class FinderWindow : Window
             row.Drop += async (_, e) =>
             {
                 if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
-                await FileOps.RecycleAsync(files);
-                AfterTrash(files);
+                try
+                {
+                    await FileOps.RecycleAsync(files);
+                    AfterTrash(files);
+                }
+                catch (Exception quiet) { ErrorLog.Note(quiet); }
                 Reload();
             };
         }
@@ -521,12 +544,6 @@ internal sealed partial class FinderWindow : Window
     {
         foreach (var (row, path, _) in _sidebarRows)
             row.Background = IsCurrent(path) ? InkBrush(0.13) : Brushes.Transparent;
-    }
-
-    private static string DriveName(DriveInfo d)
-    {
-        string label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? (d.DriveType == DriveType.Removable ? Loc.T("Removable Disk") : Loc.T("Local Disk")) : d.VolumeLabel;
-        return label + " (" + d.Name.TrimEnd('\\') + ")";
     }
 
     // ---------------------------------------------------------------- the main area
@@ -791,22 +808,27 @@ internal sealed partial class FinderWindow : Window
     private IEnumerable<FinderItem> Selected => FilesList.SelectedItems.Cast<FinderItem>().ToList();
 
     // ---------------------------------------------------------------- showing a folder
-    private void NavigateTo(string path, bool remember = true)
+    /// <param name="at">Back and Forward: which place in the history it is. Otherwise it is added there.</param>
+    private void NavigateTo(string path, int? at = null)
     {
         if (path == null) return;
-        if (!IsSpecial(path) && !Directory.Exists(path))
-        {
-            // A file: open it; anything else that is not there: say so quietly and stay.
-            if (File.Exists(path)) Launch.Open(path);
-            return;
-        }
-        if (remember)
+        var was = new Place(_path, _history.ToList(), _at);
+        if (at is { } place) _at = place;
+        else
         {
             if (_at < _history.Count - 1) _history.RemoveRange(_at + 1, _history.Count - _at - 1);
             if (_history.Count == 0 || !string.Equals(_history[^1], path, StringComparison.OrdinalIgnoreCase)) _history.Add(path);
             _at = _history.Count - 1;
         }
+        int visit = ++_visit;
+        if (!IsSpecial(path)) Check(path, visit, was);
+        Show(path);
+    }
+
+    private void Show(string path)
+    {
         _path = path;
+        _waiting = null;
         _search.Text = "";
         ShowView(ViewFor(path));   // the view this folder was last seen in
         if (!_columns)
@@ -832,8 +854,8 @@ internal sealed partial class FinderWindow : Window
         UpdateHeader();
     }
 
-    private void GoBack() { if (_at > 0) { _at--; NavigateTo(_history[_at], false); } }
-    private void GoForward() { if (_at < _history.Count - 1) { _at++; NavigateTo(_history[_at], false); } }
+    private void GoBack() { if (_at > 0) NavigateTo(_history[_at - 1], _at - 1); }
+    private void GoForward() { if (_at < _history.Count - 1) NavigateTo(_history[_at + 1], _at + 1); }
     private void GoUp()
     {
         if (_columns && ColumnLeft()) return;
@@ -851,15 +873,37 @@ internal sealed partial class FinderWindow : Window
     /// <summary>Reads the folder on a worker thread and shows it; the selection is kept for the items that are still there.</summary>
     private async void Reload()
     {
+        _missedChange = false;
         if (_columns) { foreach (var c in _cols.ToList()) ReadColumn(c); return; }
         int id = ++_loadId;
         string path = _path;
         bool hidden = _showHidden;
         var keep = new HashSet<string>(Selected.Select(i => i.Path), StringComparer.OrdinalIgnoreCase);
+        bool elsewhere = _shownPath != path;
         List<FinderItem> list;
-        try { list = await Task.Run(() => Read(path, hidden)); }
+        try
+        {
+            list = await ReadPlace(path, hidden, _watch, () => id == Volatile.Read(ref _loadId), (part, wait) =>
+            {
+                _waiting = wait;
+                // The files of the place before do not stay under the name of this one. Read again, the ones that are there stay until all are read.
+                if (elsewhere)
+                {
+                    Quietly(() => _items.Refill(part));
+                    if (_shownPath != path) { _shownPath = path; ScrollOf(_list)?.ScrollToTop(); }
+                    UpdatePreview();
+                }
+                UpdateCount();
+            });
+        }
         catch { list = new List<FinderItem>(); }
         if (id != _loadId || _instance != this) return;   // another folder was asked for meanwhile
+        _waiting = null;
+        if (list == null)
+        {
+            if (_shownPath != path) { UpdateCount(); return; }   // not there: Check goes back to where the window was
+            list = new List<FinderItem>();
+        }
 
         bool changed = false;
         Quietly(() => changed = _items.Refill(list));
@@ -877,33 +921,12 @@ internal sealed partial class FinderWindow : Window
         UpdateCount();
     }
 
-    private static List<FinderItem> Read(string dir, bool hidden)
+    private static List<FinderItem> ReadFolder(string dir, bool hidden, Func<bool> wanted)
     {
         var result = new List<FinderItem>();
-        if (dir == TrashPath) return ReadTrash();
-        if (FinderTags.TagOf(dir) is var tag and >= 0) return ReadTagged(tag);
-        if (dir == ThisPc)
-        {
-            foreach (var d in DriveInfo.GetDrives())
-            {
-                try
-                {
-                    if (!d.IsReady) continue;
-                    long total = d.TotalSize, free = d.AvailableFreeSpace;
-                    string usage = Loc.F("{0} free of {1}", DriveBytes(free), DriveBytes(total));
-                    result.Add(new FinderItem
-                    {
-                        Name = DriveName(d), Path = d.RootDirectory.FullName, IsDir = true, IsDrive = true, Kind = Loc.T("Drive"),
-                        Size = total, SizeText = DriveBytes(total), UsageText = usage, DateText = usage,   // in the list view the usage fills the date column
-                        UsedFraction = total > 0 ? (double)(total - free) / total : 0,
-                    });
-                }
-                catch { }
-            }
-            return result;
-        }
         foreach (var fi in new DirectoryInfo(dir).EnumerateFileSystemInfos())
         {
+            if (!wanted()) return result;
             try
             {
                 var a = fi.Attributes;
@@ -932,56 +955,52 @@ internal sealed partial class FinderWindow : Window
 
     /// <summary>
     /// What is in the Recycle Bin, read from the bin itself: for each deleted item Windows keeps the item ($R…) and a small record ($I…)
-    /// with where it came from, its size and when it was deleted. Only the current user's part of each drive's bin is looked at.
+    /// with where it came from, its size and when it was deleted. This is one drive's bin, and of that only the part of the user <paramref name="sid"/>.
     /// </summary>
-    private static List<FinderItem> ReadTrash()
+    private static List<FinderItem> ReadTrash(string root, string sid)
     {
         var result = new List<FinderItem>();
-        string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
-        if (sid == null) return result;
         var culture = CultureInfo.CurrentCulture;
-        foreach (var d in DriveInfo.GetDrives())
+        try
         {
-            try
+            var d = new DriveInfo(root);
+            if (!d.IsReady || d.DriveType is DriveType.CDRom or DriveType.Network) return result;
+            string dir = Path.Combine(root, "$Recycle.Bin", sid);
+            if (!Directory.Exists(dir)) return result;
+            foreach (var meta in Directory.EnumerateFiles(dir, "$I*"))
             {
-                if (!d.IsReady || d.DriveType is DriveType.CDRom or DriveType.Network) continue;
-                string dir = Path.Combine(d.RootDirectory.FullName, "$Recycle.Bin", sid);
-                if (!Directory.Exists(dir)) continue;
-                foreach (var meta in Directory.EnumerateFiles(dir, "$I*"))
+                try
                 {
-                    try
+                    byte[] b = File.ReadAllBytes(meta);
+                    if (b.Length < 28) continue;
+                    long version = BitConverter.ToInt64(b, 0), size = BitConverter.ToInt64(b, 8), stamp = BitConverter.ToInt64(b, 16);
+                    // Version 2 (Windows 10 and later) stores the length of the path, version 1 a fixed 520 bytes.
+                    string original = version >= 2
+                        ? System.Text.Encoding.Unicode.GetString(b, 28, Math.Max(0, Math.Min(BitConverter.ToInt32(b, 24) * 2, b.Length - 28))).TrimEnd('\0')
+                        : System.Text.Encoding.Unicode.GetString(b, 24, b.Length - 24).TrimEnd('\0');
+                    string rPath = Path.Combine(dir, "$R" + Path.GetFileName(meta).Substring(2));
+                    bool isDir = Directory.Exists(rPath);
+                    if (!isDir && !File.Exists(rPath)) continue;   // the record of something already gone
+                    string name = Path.GetFileName(original.TrimEnd('\\'));
+                    if (string.IsNullOrEmpty(name)) name = Path.GetFileName(rPath);
+                    DateTime deleted = stamp > 0 ? DateTime.FromFileTime(stamp) : File.GetLastWriteTime(meta);
+                    string ext = isDir ? "" : Path.GetExtension(name);
+                    result.Add(new FinderItem
                     {
-                        byte[] b = File.ReadAllBytes(meta);
-                        if (b.Length < 28) continue;
-                        long version = BitConverter.ToInt64(b, 0), size = BitConverter.ToInt64(b, 8), stamp = BitConverter.ToInt64(b, 16);
-                        // Version 2 (Windows 10 and later) stores the length of the path, version 1 a fixed 520 bytes.
-                        string original = version >= 2
-                            ? System.Text.Encoding.Unicode.GetString(b, 28, Math.Max(0, Math.Min(BitConverter.ToInt32(b, 24) * 2, b.Length - 28))).TrimEnd('\0')
-                            : System.Text.Encoding.Unicode.GetString(b, 24, b.Length - 24).TrimEnd('\0');
-                        string rPath = Path.Combine(dir, "$R" + Path.GetFileName(meta).Substring(2));
-                        bool isDir = Directory.Exists(rPath);
-                        if (!isDir && !File.Exists(rPath)) continue;   // the record of something already gone
-                        string name = Path.GetFileName(original.TrimEnd('\\'));
-                        if (string.IsNullOrEmpty(name)) name = Path.GetFileName(rPath);
-                        DateTime deleted = stamp > 0 ? DateTime.FromFileTime(stamp) : File.GetLastWriteTime(meta);
-                        string ext = isDir ? "" : Path.GetExtension(name);
-                        result.Add(new FinderItem
-                        {
-                            Name = name, Path = rPath, IsDir = isDir, Size = size, Modified = deleted, OriginalPath = original, MetaPath = meta,
-                            Kind = isDir ? Loc.T("Folder") : (string.IsNullOrEmpty(ext) ? Loc.T("Document") : Loc.F("{0} File", ext.TrimStart('.').ToUpperInvariant())),
-                            DateText = deleted.ToString("g", culture), SizeText = isDir ? "--" : Bytes(size),
-                        });
-                    }
-                    catch { }
+                        Name = name, Path = rPath, IsDir = isDir, Size = size, Modified = deleted, OriginalPath = original, MetaPath = meta,
+                        Kind = isDir ? Loc.T("Folder") : (string.IsNullOrEmpty(ext) ? Loc.T("Document") : Loc.F("{0} File", ext.TrimStart('.').ToUpperInvariant())),
+                        DateText = deleted.ToString("g", culture), SizeText = isDir ? "--" : Bytes(size),
+                    });
                 }
+                catch { }
             }
-            catch { }
         }
+        catch { }
         return result;
     }
 
     /// <summary>Drive sizes the way Windows writes them (1 GB = 1024 MB), so they match what This PC shows there.</summary>
-    private static string DriveBytes(long b)
+    internal static string DriveBytes(long b)
     {
         string[] units = { "bytes", "KB", "MB", "GB", "TB" };
         double v = b; int u = 0;
@@ -1005,6 +1024,7 @@ internal sealed partial class FinderWindow : Window
 
     private void UpdateCount()
     {
+        if (_waiting != null) { _countText.Text = _waiting; return; }
         int shown = ShownView?.Count ?? 0;
         _countText.Text = shown == 1 ? Loc.T("1 item") : Loc.F("{0} items", shown);
     }
@@ -1041,28 +1061,19 @@ internal sealed partial class FinderWindow : Window
     private void Watch(string path)
     {
         StopWatching();
-        if (IsSpecial(path)) return;
-        try
-        {
-            _watcher = new FileSystemWatcher(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size };
-            FileSystemEventHandler h = (_, _) => Dispatcher.BeginInvoke(() => { _reloadTimer.Stop(); _reloadTimer.Start(); });
-            _watcher.Created += h; _watcher.Deleted += h; _watcher.Changed += h;
-            _watcher.Renamed += (_, _) => Dispatcher.BeginInvoke(() => { _reloadTimer.Stop(); _reloadTimer.Start(); });
-            _watcher.EnableRaisingEvents = true;
-        }
-        catch { _watcher = null; }
+        if (!IsSpecial(path)) _watch = new FolderWatch(path, () => Dispatcher.BeginInvoke(() => ReadAgain.Soon(_reloadTimer)));
     }
 
     private void StopWatching()
     {
-        if (_watcher == null) return;
-        try { _watcher.EnableRaisingEvents = false; _watcher.Dispose(); } catch { }
-        _watcher = null;
+        _watch?.Dispose();
+        _watch = null;
     }
 
     // ---------------------------------------------------------------- the path bar
-    private void BuildPathBar()
+    private void BuildPathBar(bool ask = true)
     {
+        _rootName = null;
         _pathBar.Children.Clear();
         void Crumb(string text, string target, string glyph)
         {
@@ -1084,10 +1095,9 @@ internal sealed partial class FinderWindow : Window
         if (FinderTags.TagOf(_path) >= 0) { Crumb(PlaceName(_path), _path, "\uE8EC"); return; }
 
         string root = Path.GetPathRoot(_path) ?? "";
-        string rootLabel = root.TrimEnd('\\');
-        try { rootLabel = DriveName(new DriveInfo(root)); } catch { }
+        _rootName = Drives.NameOf(root, ask);   // its letter, until the drive has said what it is called
         Crumb("This PC", ThisPc, "");
-        Crumb(rootLabel, root, "");
+        Crumb(_rootName, root, "");
         string acc = root;
         foreach (var part in _path.Substring(root.Length).Split('\\', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -1105,7 +1115,7 @@ internal sealed partial class FinderWindow : Window
     {
         if (it.IsDir) NavigateTo(it.Path);
         else if (IsArchive(it)) ExtractArchive(it.Path);   // like Finder: opening an archive unpacks it next to the archive
-        else Launch.Open(it.Path);
+        else OpenFile(it.Path);
     }
 
     private void OpenSelected()
@@ -1113,22 +1123,26 @@ internal sealed partial class FinderWindow : Window
         var sel = Selected.ToList();
         if (sel.Count == 1 && sel[0].IsDir) { NavigateTo(sel[0].Path); return; }
         bool tabs = SettingsStore.Current.FoldersInFinder;   // several folders at once: each in a tab, or in File Explorer when that is in charge
-        foreach (var it in sel) { if (!it.IsDir) OpenItem(it); else if (tabs) OpenTab(it.Path, false); else Launch.RevealInExplorer(it.Path); }
+        foreach (var it in sel) { if (!it.IsDir) OpenItem(it); else if (tabs) OpenTab(it.Path, false); else WhenAwake(it.Path, () => Launch.RevealInExplorer(it.Path)); }
     }
 
     private void QuickLookSelected()
     {
         var it = Selected.FirstOrDefault();
         if (it == null || it.IsDrive) return;
-        try { new QuickLookWindow(it.Path, Handle).ShowPreview(); } catch { }
+        WhenAwake(it.Path, () => { try { new QuickLookWindow(it.Path, Handle).ShowPreview(); } catch { } });
     }
 
     private async void TrashSelected()
     {
         var paths = Selected.Where(i => !i.IsDrive).Select(i => i.Path).ToList();
         if (paths.Count == 0) return;
-        await FileOps.RecycleAsync(paths);
-        AfterTrash(paths);
+        try
+        {
+            await FileOps.RecycleAsync(paths);
+            AfterTrash(paths);
+        }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         Reload();
     }
 
@@ -1162,18 +1176,24 @@ internal sealed partial class FinderWindow : Window
         if (paths.Count > 0) try { Clipboard.SetText(string.Join(Environment.NewLine, paths)); } catch { }
     }
 
-    private void NewFolder()
+    private async void NewFolder()
     {
         if (IsVirtual) return;
+        string folder = _path;
         try
         {
-            string name = "untitled folder", full = Path.Combine(_path, name);
-            for (int n = 2; Directory.Exists(full) || File.Exists(full); n++) { name = "untitled folder " + n; full = Path.Combine(_path, name); }
-            Directory.CreateDirectory(full);
+            string made = await Disk.Ask(folder, () =>
+            {
+                string full = Path.Combine(folder, "untitled folder");
+                for (int n = 2; Directory.Exists(full) || File.Exists(full); n++) full = Path.Combine(folder, "untitled folder " + n);
+                Directory.CreateDirectory(full);
+                return full;
+            });
+            if (_instance != this || !Same(_path, folder)) return;   // the drive took its time, and the window shows something else
             Reload();
-            Rename(full);
+            Rename(made, true);
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Finder"); }
+        catch (Exception ex) { if (_instance == this) MessageBox.Show(this, ex.Message, "Finder"); }
     }
 
     private static string UniquePath(string folder, string name, string extension = "")
@@ -1217,6 +1237,7 @@ internal sealed partial class FinderWindow : Window
                     proc.WaitForExit();
                     if (proc.ExitCode != 0) throw new IOException(string.IsNullOrWhiteSpace(err) ? Loc.T("The archive could not be unpacked.") : err.Trim());
                 }
+                WebMark.Copy(archive, scratch);   // before the files get their place
                 var entries = new DirectoryInfo(scratch).GetFileSystemInfos();
                 string target = UniquePath(parent, entries.Length == 1 ? entries[0].Name : baseName);
                 if (entries.Length == 1)
@@ -1230,7 +1251,7 @@ internal sealed partial class FinderWindow : Window
             });
         }
         catch (Exception ex) { error = ex.Message; }
-        try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); } catch { }
+        await Disk.Ask(scratch, () => { try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); } catch { } return true; });
         if (error != null) Outcome.Failed(activity, title, "\uE7B8", error);
         else Outcome.Done(activity, title, Loc.F("Saved “{0}”", Path.GetFileName(result)));
         if (result != null && string.Equals(Path.GetDirectoryName(result), _path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) _selectAfter = result;
@@ -1242,17 +1263,20 @@ internal sealed partial class FinderWindow : Window
     {
         var items = Selected.Where(i => !i.IsDrive).ToList();
         if (items.Count == 0 || IsVirtual) return;
-        string zip = UniquePath(SelectionFolder, items.Count == 1 ? items[0].Name : "Archive", ".zip");
+        string folder = SelectionFolder;
+        string zip = await Disk.Ask(folder, () => UniquePath(folder, items.Count == 1 ? items[0].Name : "Archive", ".zip"));
         _countText.Text = Loc.F("Compressing “{0}”…", Path.GetFileName(zip));
         string error = null;
         string title = Loc.F("Compressing “{0}”", Path.GetFileName(zip));
         var activity = Activities.Start(title, "\uE7B8");
         int packed = 0;
+        bool made = false;   // only a zip of our own is taken away again when it fails
         try
         {
             await Task.Run(() =>
             {
                 using var fs = new FileStream(zip, FileMode.CreateNew);
+                made = true;
                 using var archive = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Create);
                 foreach (var it in items)
                 {
@@ -1262,10 +1286,21 @@ internal sealed partial class FinderWindow : Window
                 }
             });
         }
-        catch (Exception ex) { error = ex.Message; try { File.Delete(zip); } catch { } }
+        catch (Exception ex) { error = ex.Message; if (made) await Disk.Ask(zip, () => { try { File.Delete(zip); } catch { } return true; }); }
         if (error != null) Outcome.Failed(activity, title, "\uE7B8", error);
         else { Outcome.Done(activity, title, Loc.F("Saved “{0}”", Path.GetFileName(zip))); _selectAfter = zip; }
         Reload();
+    }
+
+    /// <summary>A link to a folder that it is itself inside of: following it would never end.</summary>
+    private static bool LeadsBack(string path)
+    {
+        try
+        {
+            return new DirectoryInfo(path) is { Exists: true, LinkTarget: not null } link && link.ResolveLinkTarget(true)?.FullName.TrimEnd('\\') is { } real
+                && (path + "\\").StartsWith(real + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (IOException) { return false; }
     }
 
     private static void AddFolder(System.IO.Compression.ZipArchive archive, string folder, string entryRoot)
@@ -1275,6 +1310,7 @@ internal sealed partial class FinderWindow : Window
         {
             any = true;
             string entry = entryRoot + "/" + Path.GetFileName(f);
+            if (LeadsBack(f)) continue;
             if (Directory.Exists(f)) AddFolder(archive, f, entry);
             else System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(archive, f, entry, System.IO.Compression.CompressionLevel.Optimal);
         }
@@ -1351,26 +1387,30 @@ internal sealed partial class FinderWindow : Window
     {
         var sel = Selected.ToList();
         if (sel.Count > 1) BatchRename();
-        else if (sel.Count == 1 && !sel[0].IsDrive && !InTrash) Rename(sel[0].Path);
+        else if (sel.Count == 1 && !sel[0].IsDrive && !InTrash) Rename(sel[0].Path, sel[0].IsDir);
     }
 
-    private void Rename(string path)
+    private async void Rename(string path, bool dir)
     {
-        bool dir = Directory.Exists(path);
         string old = Path.GetFileName(path.TrimEnd('\\'));
         string name = Ask(Loc.T("Rename"), old, dir ? old.Length : Path.GetFileNameWithoutExtension(old).Length);
         if (string.IsNullOrWhiteSpace(name) || name == old) return;
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)   // "..\x" or "C:\x" would move it somewhere else instead
+        {
+            MessageBox.Show(this, Loc.T("A name can't contain any of these characters:") + "  \\ / : * ? \" < > |", "Finder");
+            return;
+        }
         try
         {
             string target = Path.Combine(Path.GetDirectoryName(path.TrimEnd('\\')) ?? "", name);
-            if (dir) Directory.Move(path, target); else File.Move(path, target);
+            await Disk.Ask(path, () => { if (dir) Directory.Move(path, target); else File.Move(path, target); return true; });
             var names = new List<(string From, string To)> { (path.TrimEnd('\\'), target) };
             _undo.Add(names);
             if (Renames.MoveTags(names)) TagsChanged();
             _selectAfter = target;
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Finder"); }
-        Reload();
+        catch (Exception ex) { if (_instance == this) MessageBox.Show(this, ex.Message, "Finder"); }
+        if (_instance == this) Reload();
     }
 
     /// <summary>A small box asking for a name; null when cancelled.</summary>
@@ -1410,6 +1450,11 @@ internal sealed partial class FinderWindow : Window
     {
         string path = Selected.FirstOrDefault()?.Path ?? (IsVirtual ? null : _path);
         if (path == null) return;
+        WhenAwake(path, () => ShowProperties(path));
+    }
+
+    private void ShowProperties(string path)
+    {
         var info = new SHELLEXECUTEINFO { cbSize = Marshal.SizeOf<SHELLEXECUTEINFO>(), fMask = 0x0000000C, lpVerb = "properties", lpFile = path, nShow = 1, hwnd = Handle };
         ShellExecuteEx(ref info);
     }
@@ -1459,7 +1504,7 @@ internal sealed partial class FinderWindow : Window
         {
             menu.Items.Add(Item("Open", OpenSelected, "Enter"));
             if (sel.Count == 1 && !sel[0].IsDrive) menu.Items.Add(Item("Quick Look", QuickLookSelected, "Space"));
-            if (sel.Count == 1 && sel[0].IsDir) menu.Items.Add(Item("Open in Terminal", () => Launch.Terminal(true, sel[0].Path)));
+            if (sel.Count == 1 && sel[0].IsDir) menu.Items.Add(Item("Open in Terminal", () => WhenAwake(sel[0].Path, () => Launch.Terminal(true, sel[0].Path))));
             if (sel.Count == 1 && IsArchive(sel[0])) menu.Items.Add(Item("Extract", () => ExtractArchive(sel[0].Path)));
             if (!sel.Any(i => i.IsDrive) && !IsVirtual)
                 menu.Items.Add(Item(sel.Count == 1 ? Loc.F("Compress “{0}”", sel[0].Name) : Loc.F("Compress {0} Items", sel.Count), CompressSelected));
@@ -1472,7 +1517,7 @@ internal sealed partial class FinderWindow : Window
                 menu.Items.Add(Item("Move to Trash", TrashSelected, "Delete"));
                 menu.Items.Add(new Separator());
             }
-            menu.Items.Add(Item("Show in File Explorer", () => Launch.RevealInExplorer(sel[0].Path)));
+            menu.Items.Add(Item("Show in File Explorer", () => WhenAwake(sel[0].Path, () => Launch.RevealInExplorer(sel[0].Path))));
             menu.Items.Add(Item("Get Info", GetInfo));
         }
         else
@@ -1494,8 +1539,8 @@ internal sealed partial class FinderWindow : Window
             menu.Items.Add(view);
             menu.Items.Add(BuildSortMenuItem());
             menu.Items.Add(new Separator());
-            if (real) menu.Items.Add(Item("Open in Terminal", () => Launch.Terminal(true, _path)));
-            if (real) menu.Items.Add(Item("Show in File Explorer", () => Launch.RevealInExplorer(_path)));
+            if (real) menu.Items.Add(Item("Open in Terminal", () => WhenAwake(_path, () => Launch.Terminal(true, _path))));
+            if (real) menu.Items.Add(Item("Show in File Explorer", () => WhenAwake(_path, () => Launch.RevealInExplorer(_path))));
             menu.Items.Add(Item("Refresh", Reload, "F5"));
             if (real) menu.Items.Add(Item("Get Info", GetInfo));
         }
@@ -1580,7 +1625,13 @@ internal sealed partial class FinderWindow : Window
     }
 
     // ---------------------------------------------------------------- the look
-    private void OnLookChanged() => Dispatcher.BeginInvoke(() => { ApplyLook(); BuildSidebarRows(); BuildPathBar(); BuildTabs(); });
+    /// <summary>A theme change and the saved setting behind it both come here: once is enough, because the sidebar asks every drive again.</summary>
+    private void OnLookChanged()
+    {
+        if (_lookQueued) return;
+        _lookQueued = true;
+        Dispatcher.BeginInvoke(() => { _lookQueued = false; ApplyLook(); BuildSidebarRows(); BuildPathBar(); BuildTabs(); });
+    }
 
     private void ApplyLook()
     {

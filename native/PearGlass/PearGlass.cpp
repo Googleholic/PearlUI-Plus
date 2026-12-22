@@ -81,6 +81,11 @@ struct Glass
     Target picture, half, frost;
     Constants values = {};
     bool ready = false;   // a picture has arrived
+    ComPtr<ID3D11Device> madeWith;   // kept, so its address is never used again for a new one
+
+    /// The graphics driver restarted and another glass has opened the new device: this one's pictures belong to the old one and must not be mixed
+    /// with it. Its popup makes a new glass at the next Show.
+    bool Stale() const { return !g_device || madeWith != g_device; }
 
     void Pass(ID3D11PixelShader* shader, ID3D11RenderTargetView* to, UINT w, UINT h, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b)
     {
@@ -134,7 +139,10 @@ struct Glass
         g_context->PSSetShaderResources(0, 2, none);
         BOOL any = TRUE;
         HRESULT hr;
-        for (int i = 0; (hr = g_context->GetData(g_any.Get(), &any, sizeof any, 0)) == S_FALSE && i < 20000; i++) if (i > 50) SwitchToThread();
+        // Nearly always answered at once. While something else keeps the graphics card busy, this thread sleeps instead of asking without a
+        // pause, and after about 30 ms the picture simply counts as new.
+        for (int i = 0; (hr = g_context->GetData(g_any.Get(), &any, sizeof any, 0)) == S_FALSE && i < 130; i++)
+            if (i >= 100) Sleep(1); else if (i > 50) SwitchToThread();
         return hr != S_OK || any;
     }
 
@@ -220,6 +228,7 @@ EXPORT HRESULT __stdcall PearGlassCreate(UINT width, UINT height, Glass** result
     d.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
     hr = factory->CreateSwapChainForComposition(g_device.Get(), &d, nullptr, &g->chain);
     if (FAILED(hr)) { delete g; return hr; }
+    g->madeWith = g_device;
     *result = g;
     *chain = g->chain.Get();
     (*chain)->AddRef();
@@ -230,6 +239,7 @@ EXPORT HRESULT __stdcall PearGlassCreate(UINT width, UINT height, Glass** result
 EXPORT HRESULT __stdcall PearGlassLayout(Glass* g, UINT width, UINT height, float scale, float shadow, float night, const Card* cards, UINT count)
 {
     std::lock_guard<std::mutex> hold(g_lock);
+    if (g->Stale()) return DXGI_ERROR_DEVICE_REMOVED;
     width = std::max(width, 1u); height = std::max(height, 1u);
     if (width != g->width || height != g->height)
     {
@@ -249,6 +259,7 @@ EXPORT HRESULT __stdcall PearGlassLayout(Glass* g, UINT width, UINT height, floa
 EXPORT HRESULT __stdcall PearGlassFrame(Glass* g, ID3D11Texture2D* picture)
 {
     std::lock_guard<std::mutex> hold(g_lock);
+    if (g->Stale()) return DXGI_ERROR_DEVICE_REMOVED;
     D3D11_TEXTURE2D_DESC d;
     picture->GetDesc(&d);
     if (d.Width != g->width || d.Height != g->height) return S_FALSE;   // from before a resize

@@ -41,6 +41,13 @@ Please report problems with PearlUI+ [here](https://github.com/Googleholic/Pearl
 - **Screenshots you can mark up**, and copying text straight off the screen.
 - **A Server widget** for your own Linux server.
 - **A Claude Duet widget:** the chat itself, always open on your desktop.
+- **Your Claude limits in the menu bar:** this week and an estimate for the month, and which Claude session needs you.
+- **A VPN shield** for Private Internet Access, with a 5-minute pause that always reconnects.
+- **Search across every drive** and your cloud folders, and the web with the search engine you choose.
+- **Start Claude Here** in Finder, File Explorer, search and on the desktop.
+- **More for your own shortcuts:** thirds, two thirds, quarters and centre stage, the next sound output, muting the microphone, shortcuts for one app, and several steps on one key.
+- **Reel view in Quick Look:** a video's details, its frames one by one, its loudness, and where Instagram covers it.
+- **OLED care**, and Do Not Disturb that turns itself on during calls. Both are off until you switch them on in Settings.
 - **Hide apps from All Apps**, and a quicker, flash-free return when a monitor wakes.
 
 Already have PearUI? The PearlUI+ installer installs over it and keeps your settings. To go back, run PearUI's installer again.
@@ -68,6 +75,8 @@ A slim menu bar runs across the top of every display: the pear menu (Settings, S
 
 - **Clock in the middle:** turn on "Show the clock in the middle of the menu bar" in Settings → Menu Bar to keep the date and time in the centre of the bar, as in elementary OS. When the items on the right leave it no room, it moves back to the right until there is.
 - **Battery saver:** the battery menu has a switch that turns Windows' Energy Saver on or off. If Windows doesn't take the change, the row opens Windows' own battery saver page instead.
+- **Claude usage:** with Claude Code on this PC, the bar shows how much of this week's Claude limit is used, and an estimate for the month. Click it for the session and each model, and for the Claude sessions running on this PC. The mark turns amber and a banner tells you when a session finishes or needs an answer. Both can be turned off in Settings → Menu Bar.
+- **VPN:** with Private Internet Access on this PC, a shield shows whether it is connected: solid when it is, hollow when it isn't. Click it to connect, disconnect or pause for 5 minutes. A pause always reconnects by itself, even if PearlUI+ is closed meanwhile. There is a tile for the Control Center too.
 
 The Dock holds your pinned and running apps. Icons grow as you hover, bounce when an app starts, and a small dot marks the ones that are running. It slides away when you don't need it and returns when you push the pointer to the bottom edge.
 
@@ -83,11 +92,15 @@ The Dock holds your pinned and running apps. Icons grow as you hover, bounce whe
 
 Press **`Alt` + `Space`** (or **`Win` + `S`**) to find apps, files, settings pages and commands, or just type a sum.
 
+- **Every drive:** files come from your user folder, your other built-in drives and your cloud folders. Where Windows Search doesn't cover a drive in full, PearlUI+ keeps its own list of the file names, in memory only. Choose the drives, and folders to leave out, in Settings → Search.
+- **Your search engine:** "Search the web" uses Google, Bing, DuckDuckGo or an address of your own.
+- **Claude:** with the Claude app installed, type `claude` and a question to start a chat, or choose *Start Claude Here* to open a Claude Code session in the folder in front.
+
 <img src="docs/screenshots/search-dark.png" alt="PearlUI+ search: one box for apps, files, settings and quick math" width="560">
 
 ### All Apps
 
-Tap the **Windows key** for every installed app on one full-screen page, over a soft blur of your wallpaper. Type to search, swipe with two fingers to change page, and pinch to close.
+Tap the **Windows key** for every installed app on a panel of glass in the middle of the screen (a full page over your blurred wallpaper on Windows 10). Type to search, swipe with two fingers to change page, and pinch to close.
 
 <img src="docs/screenshots/all-apps.png" alt="PearlUI+ All Apps screen" width="860">
 
@@ -108,6 +121,8 @@ Volume, brightness, dark mode, media controls, Stage Manager and screen mirrorin
 
 Select a file in File Explorer or on the desktop and press `Space` to look at it without opening it. Images, text and code, PDFs (every page), video and audio play in a frosted card. Folders open inside it, so you can browse in with the arrow keys and go back with `Left`. Press `Space` or `Esc` to close.
 
+**Videos open in Reel view**, with the details beside the picture: size, frame rate, sound and more. Step through the frames with `,` and `.`, save the one on screen as a picture beside the video, measure how loud it is, and for upright 9:16 videos shade the places Instagram can cover (a guide only: it moves its buttons now and then). All of this needs [ffmpeg](https://ffmpeg.org) with ffprobe on your PC. Without it, videos just play.
+
 <img src="docs/screenshots/quick-look-image.png" alt="Quick Look previewing a picture over File Explorer" width="860">
 
 <p>
@@ -118,6 +133,8 @@ Select a file in File Explorer or on the desktop and press `Space` to look at it
 ### Finder for every folder
 
 Turn on **Open folders in Finder** in Settings → General, and folders and drives you open on the desktop or from other apps open in Finder instead of File Explorer. *Show in folder* in a browser opens it with the file selected. File Explorer is back when you turn it off or quit PearlUI+.
+
+With the Claude app installed, right-click a folder or empty space and choose **Start Claude Here** for a Claude Code session in that folder, or right-click files and choose **Ask Claude About This**. Turn both off in Settings → Search.
 
 ### Screenshots you can mark up
 
@@ -131,9 +148,11 @@ Press **`Win` + `Shift` + `X`** and drag a box over any text: in a picture, a vi
 
 Click **Focus** in the Control Center for Do Not Disturb or a mode of your own. A mode can silence notifications and open the apps you work with, such as *Editing* for your video editor. Click it again to end it.
 
+**During calls:** turn on "Turn on Do Not Disturb during calls" in Settings → Menu Bar, and notifications go quiet 10 seconds into a call and come back 30 seconds after it. A call is when an app on the list there, such as Teams, Zoom or your browser, uses the microphone or camera. If you change Focus yourself during the call, it stays as you set it.
+
 ### A right-click menu like Finder
 
-Right-click a file, folder or empty space in File Explorer or on the desktop for a simpler menu: Open, Quick Look, Move to Trash, Get Info, Rename, Compress, New Folder and more. "Show More Options" (or `Shift` + right-click) brings back the full Windows menu.
+Right-click a file, folder or empty space in File Explorer or on the desktop for a simpler menu: Open, Quick Look, Move to Trash, Get Info, Rename, Compress, New Folder and more. With the Claude app installed, folders and empty space also have **Start Claude Here**. "Show More Options" (or `Shift` + right-click) brings back the full Windows menu.
 
 <p>
   <img src="docs/screenshots/right-click-file.png" alt="The right-click menu on a file" width="49%">
@@ -159,7 +178,11 @@ Click the song title for a small player with the cover, a seek bar and the trans
 
 Turn on **Stage Manager** to keep one app in focus: push the pointer to the left edge and your other recent apps slide in as previews.
 
-**Hot Corners** run an action when you push the pointer into a corner: Mission Control, show the desktop, Notification Center, All Apps, Search, Stage Manager, the Shelf, lock, or display off.
+**Hot Corners** run an action when you push the pointer into a corner: Mission Control, show the desktop, Notification Center, All Apps, Search, Stage Manager, the Shelf, the Start menu, lock, display off, or a shortcut of your own.
+
+### OLED care
+
+Off until you switch it on in Settings → Desktop & Stage. After 5 minutes without a key or the mouse, the menu bar, Dock and widgets go out of sight, and come back with your first touch. They stay while a video plays. While you work they move by a pixel now and then, so nothing burns in. The monitor's own settings are never changed. You can set the time in the same place.
 
 ### The Shelf
 
@@ -167,9 +190,9 @@ A place to hold files while you gather them. Drop files on the Shelf (or on the 
 
 ### Widgets
 
-A clock, a calendar with your next events, battery and system stats, right on the desktop. They sit behind your windows and never take the focus, and they pause while a game or a full-screen video is in front. Add them, pick small or medium, and put them back in place from Settings → Desktop & Stage; drag one to move it.
+A clock, a calendar with your next events, battery and system stats, right on the desktop. They sit behind your windows and don't take the focus (except Claude Duet, when you click in it), and they pause while a game or a full-screen video covers their display, or other windows hide them. Add them, pick small or medium, and put them back in place from Settings → Desktop & Stage; drag one to move it.
 
-The **Server** widget shows a Linux server's processor, memory, disk and stopped services. It looks once a minute over `ssh` with the key this PC already uses, and installs nothing on the server. Type your own server (`user@address`, with `:port` if it needs one, or a name from your ssh settings) and the page a click should open in the same place. It needs a key, not a password.
+The **Server** widget shows a Linux server's processor, memory, disk and stopped services. It looks over `ssh` when it opens, once an hour and when you click it, with the key this PC already uses, and installs nothing on the server. Until you choose a server, it uses the first one in your ssh settings. Type your own server (`user@address`, with `:port` if it needs one, or a name from your ssh settings) and the page a click should open in the same place. It needs a key, not a password.
 
 The **Claude Duet** widget is the [Claude Duet](https://claude.ai/duet) chat itself, always open on your desktop behind your windows: click in it and type. It is Claude's own web page, so you sign in there once and need a paid Claude plan in a supported country. Drag the strip at the top to move it; right-click the strip for the bigger size. While the widget is on, it uses about as much memory as a browser tab.
 
@@ -179,7 +202,7 @@ Press **`Win` + `T`** to show PearlUI+'s own terminal, and press it again to hid
 
 <img src="docs/screenshots/terminal-info.png" alt="PearlUI+ Terminal over the wallpaper, running the info command" width="780">
 
-- **History that lasts:** every command is saved. Press the **Up arrow** in a new session to bring back what you typed days ago, or open the history panel (`Ctrl` + `Shift` + `H`) to search it and click a command to reuse it.
+- **History that lasts:** the commands you type are saved, where only your account can read them. Lines with a password, token or key in them are left out, and so are lines that start with a space. Turn it off in Settings → General. Press the **Up arrow** in a new session to bring back what you typed days ago, or open the history panel (`Ctrl` + `Shift` + `H`) to search it and click a command to reuse it.
 - **A Linux-style shell by default.** It starts with Bash when it's installed (the installer's Linux commands option adds it), with a `user@pc ~ %` prompt. It also finds **zsh, fish, sh, dash, PowerShell, Nushell and WSL** on your PC. Use the shell button in the top-right corner (or `Ctrl` + `Shift` + `N`) to open a tab with any of them.
 - **It remembers your shell.** Type `zsh`, `fish`, `bash`, `pwsh`... at the prompt, or pick one from the menu, and the Terminal opens with that shell next time. You can also set it in Settings → General.
 - Type **`info`** for a system summary beside the PearlUI+ pear, in the style of fastfetch and neofetch.
@@ -224,9 +247,13 @@ A short welcome tour shows you around and lets you pick light or dark, an accent
 
 Make keyboard shortcuts for almost anything, the way you would in a Linux window manager. Open **Settings → Shortcuts**, press **Record**, press your keys (the Windows key works too, for example `Win` + `Alt` + `Left`), and pick what it does:
 
-- **Windows:** tile the window to a half or a corner, center it, maximize, minimize, close, or send it to the next display.
+- **Windows:** tile the window to a half, a corner, a third, two thirds or one of four columns (rows on an upright screen), put it in the middle half ("centre stage"), center it, maximize, minimize, close, or send it to the next display.
 - **Apps:** open any app, file, folder or website, run a command, or **switch to an app if it's open and start it if it isn't**.
-- **PearlUI+ and system:** search, All Apps, Terminal, Control Center, Mission Control, Stage Manager, dark mode, lock, screenshot, volume, media keys and brightness.
+- **PearlUI+ and system:** search, All Apps, Terminal, Control Center, Mission Control, Stage Manager, dark mode, lock, screenshot, volume, next sound output, mute the microphone, media keys and brightness.
+
+Press a shortcut for a third, two thirds, a column or centre stage again and the window goes to that action's next size. The newer actions have no keys until you choose some.
+
+**Works in** keeps a shortcut to one app, where it comes before the same keys for every app. **Add a step** makes one shortcut do up to 10 things in order, such as opening an app and then placing its window. If a step fails, the rest is skipped and a message says why.
 
 Shortcuts work in every app and stay quiet in full-screen games and videos. `Win` + `S` (search) and `Win` + `T` (Terminal) are just shortcuts you can change.
 
@@ -234,8 +261,9 @@ Shortcuts work in every app and stay quiet in full-screen games and videos. `Win
 
 ### And more
 
+- **17 languages:** English and 16 complete translations. The translations are machine-written and have not been reviewed by native speakers, so expect some odd wording; corrections are welcome. Change the language in Settings.
 - **Real blur and rounded corners**, with a clean fallback if Windows' *Transparency effects* is off.
-- **Your shortcuts still work:** `Win` + `E`, `Win` + `D`, `Win` + `Tab` and the rest are untouched. `Win` + `T` opens the Terminal.
+- **Shortcuts:** `Win` + `D`, `Win` + `Tab` and most others are untouched. `Win` + `E` opens Finder, `Win` + `1` … `0` switch desktops, `Win` + `Shift` + `S` takes a PearlUI+ screenshot, `Alt` + `Tab` shows the Mac app switcher and `Win` + `T` opens the Terminal. Each can be changed or turned off in Settings.
 - **Starts first at sign-in**, at high priority, so your desktop is ready quickly, then drops back to normal priority once it has settled.
 - **Efficiency mode** (Settings → General) makes PearlUI+ lighter on battery: it checks the network, battery and windows less often, refreshes widgets less often, skips window animations and asks Windows to run it on its most efficient cores. By default it follows Windows' Energy Saver; it can also be always on or off.
 - **The Windows taskbar** can be hidden while PearlUI+ runs. It always comes back when PearlUI+ quits, even after a crash.
@@ -249,14 +277,14 @@ Shortcuts work in every app and stay quiet in full-screen games and videos. `Win
 2. Pick what you'd like set up: start at sign-in, the Mac-style Terminal, Linux commands. The defaults are a good place to start.
 3. PearlUI+ opens a short tour. Press **`Alt` + `Space`** to search, or tap the **Windows key** to see all your apps.
 
-To remove it, uninstall from *Settings → Apps*. The taskbar, Terminal settings, PATH and start-up entries are restored.
+To remove it, uninstall from *Settings → Apps*. The taskbar, Terminal settings, PATH and start-up entries are restored. Your settings in `%APPDATA%\PearUI`, and Git for Windows if it was installed, are kept.
 
 ---
 
 ## FAQ
 
 **How do I update?**
-PearlUI+ checks for a new release a few times a day and offers to update with one click: it downloads the installer from this project's GitHub releases, verifies it, installs it and restarts. Your settings are kept. You can also use **Settings → About → Check for Updates**, or turn automatic checks off there.
+PearlUI+ checks for a new release a few times a day and offers to update with one click: it downloads the installer from this project's GitHub releases, checks its size and its checksum when GitHub gives one, installs it and restarts. Your settings are kept. You can also use **Settings → About → Check for Updates**, or turn automatic checks off there.
 
 **Is it safe?**
 PearlUI+ runs as a normal app with no administrator rights and doesn't change Windows system files. The few optional changes (Terminal, Linux commands, the Performance tweaks) are opt-in and reversible. The source is all here to read.
@@ -268,13 +296,10 @@ It's a native app that starts quickly and stays light. The Performance page can 
 The installer isn't code-signed yet. Choose *More info → Run anyway*. If *Smart App Control* is on, it blocks unsigned programs completely: turn it off in Windows Security → App & browser control.
 
 **Does it replace File Explorer or the Start menu?**
-No. File Explorer stays. You can choose whether the Windows key opens PearlUI+'s All Apps or the normal Start menu.
+No. File Explorer stays, but `Win` + `E` opens PearlUI+'s Finder until you change that in Settings. You can choose whether the Windows key opens PearlUI+'s All Apps or the normal Start menu.
 
 **Does it work on Windows 10?**
 Yes, on Windows 10 and 11. Some visual effects look best on Windows 11.
-
-**Can I make every app translucent?**
-Most classic Windows apps, yes. Apps built on Chrome-style engines (Chrome, Edge, VS Code, Discord…) and Store apps can't be made see-through from outside, so they stay solid.
 
 ### Known limitations
 
@@ -301,5 +326,5 @@ PearlUI+ has no accounts, ads or telemetry, and keeps your data on your PC. See 
 
 ## License
 
-PearlUI+ is released under the [MIT License](LICENSE). It is based on PearUI, © 2026 Guru Swarupa, also under the MIT License.
+PearlUI+ is released under the [MIT License](LICENSE). It is based on PearUI, © 2026 Guru Swarupa, also under the MIT License. What it contains from others, with their licences, is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 

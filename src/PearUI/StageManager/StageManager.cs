@@ -64,12 +64,14 @@ public sealed class StageManager
             Tracker.AppsChanged -= OnAppsChanged;
             _settle?.Stop();
             _settle = null;
-            _strip?.Close();
-            _strip = null;
-            // Give back the windows we tucked away, without stealing focus.
+            // Give back the windows we tucked away, without stealing focus. First of all: they must not stay away because something else fails.
+            _tucking.Clear();
             foreach (var h in _minimizedByUs)
                 if (Win32.IsWindow(h) && Win32.IsIconic(h)) Win32.ShowWindowAsync(h, Win32.SW_SHOWNOACTIVATE);
             _minimizedByUs.Clear();
+            var strip = _strip;
+            _strip = null;
+            try { strip?.Close(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
         StripChanged?.Invoke();
     }
@@ -118,6 +120,7 @@ public sealed class StageManager
     {
         if (Win32.IsIconic(window.Hwnd)) Win32.ShowWindow(window.Hwnd, Win32.SW_RESTORE);
         _minimizedByUs.Remove(window.Hwnd);
+        _tucking.Remove(window.Hwnd);
         Win32.ActivateWindow(window.Hwnd); // the foreground change moves the old app to the strip
     }
 
@@ -131,13 +134,36 @@ public sealed class StageManager
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
 
-    public void TakeSnapshot(IntPtr hwnd)
+    private readonly Dictionary<IntPtr, Task> _taking = new();
+
+    /// <summary>
+    /// Takes a new picture of a window. Away from the UI thread: the app draws it, which takes 20 to 100 ms on a big window and as long as it
+    /// likes when the app is busy. The cards are told when it is there. UI thread only.
+    /// </summary>
+    public async Task TakeSnapshotAsync(IntPtr hwnd)
+    {
+        if (_taking.TryGetValue(hwnd, out var busy)) { await Task.WhenAny(busy, Task.Delay(500)); return; }
+        var photo = Task.Run(() => Photograph(hwnd));
+        _taking[hwnd] = photo;
+        _ = photo.ContinueWith(_ => System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            _taking.Remove(hwnd);
+            if (!Enabled || photo.Result == null || !Win32.IsWindow(hwnd)) return;   // keep any earlier good picture
+            _snapshots[hwnd] = photo.Result;
+            StripChanged?.Invoke();
+        }), TaskScheduler.Default);
+        await Task.WhenAny(photo, Task.Delay(500));
+    }
+
+    /// <summary>The picture for a card, or null when the window gives none.</summary>
+    private static System.Windows.Media.ImageSource Photograph(IntPtr hwnd)
     {
         try
         {
+            if (WindowPlacing.IsHungAppWindow(hwnd)) return null;   // PrintWindow waits for the app
             var r = Win32.GetFrameBounds(hwnd);
             Win32.GetWindowRect(hwnd, out var full);
-            if (full.Width <= 0 || full.Height <= 0) return;
+            if (full.Width <= 0 || full.Height <= 0) return null;
             using var bmp = new System.Drawing.Bitmap(full.Width, full.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (var g = System.Drawing.Graphics.FromImage(bmp))
             {
@@ -148,7 +174,7 @@ public sealed class StageManager
             // Crop the invisible resize borders, then downscale to thumbnail size.
             var crop = new System.Drawing.Rectangle(r.Left - full.Left, r.Top - full.Top, r.Width, r.Height);
             crop.Intersect(new System.Drawing.Rectangle(0, 0, full.Width, full.Height));
-            if (crop.Width <= 0 || crop.Height <= 0) return;
+            if (crop.Width <= 0 || crop.Height <= 0) return null;
             double k = Math.Min(1.0, 360.0 / crop.Width);
             int tw = Math.Max(1, (int)(crop.Width * k)), th = Math.Max(1, (int)(crop.Height * k));
             using var small = new System.Drawing.Bitmap(tw, th);
@@ -167,19 +193,21 @@ public sealed class StageManager
                     sum += l; sum2 += l * l; count++;
                 }
             double mean = count > 0 ? sum / count : 0, sd = count > 0 ? Math.Sqrt(Math.Max(0, sum2 / count - mean * mean)) : 0;
-            if (sd < 2.5) return;   // keep any earlier good picture
+            if (sd < 2.5) return null;
             IntPtr hb = small.GetHbitmap();
             try
             {
                 var src = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(hb, IntPtr.Zero, System.Windows.Int32Rect.Empty,
                     System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
                 src.Freeze();
-                _snapshots[hwnd] = src;
+                return src;
             }
             finally { Win32.DeleteObject(hb); }
         }
-        catch { /* a missing snapshot only means the app icon is shown instead */ }
+        catch { return null; }   // a missing snapshot only means the app icon is shown instead
     }
+
+    private readonly HashSet<IntPtr> _tucking = new();   // about to be minimized, once their picture is taken
 
     private void TuckAway(RunningApp app, HashSet<IntPtr> except = null)
     {
@@ -188,11 +216,22 @@ public sealed class StageManager
             if (except != null && except.Contains(w.Hwnd)) continue;
             if (w.Minimized || Win32.IsIconic(w.Hwnd) || !Win32.IsOnMonitor(w.Hwnd, Screen)) continue;
             if (GameDetector.IsGameWindow(w.Hwnd)) continue;   // never minimise a game for the stage
-            TakeSnapshot(w.Hwnd);
-            // SHOWMINNOACTIVE: minimizing must not hand focus to yet another app.
-            Win32.ShowWindowAsync(w.Hwnd, SW_SHOWMINNOACTIVE);
-            _minimizedByUs.Add(w.Hwnd);
+            if (_tucking.Add(w.Hwnd)) _ = TuckAwayAsync(w.Hwnd);
         }
+    }
+
+    private async Task TuckAwayAsync(IntPtr hwnd)
+    {
+        try
+        {
+            await TakeSnapshotAsync(hwnd);   // a minimized window has nothing to photograph
+            // Meanwhile it was brought back, or Stage Manager was switched off.
+            if (!_tucking.Remove(hwnd) || !Enabled || !Win32.IsWindow(hwnd) || hwnd == Win32.GetForegroundWindow()) return;
+            // SHOWMINNOACTIVE: minimizing must not hand focus to yet another app.
+            Win32.ShowWindowAsync(hwnd, SW_SHOWMINNOACTIVE);
+            _minimizedByUs.Add(hwnd);
+        }
+        catch (Exception quiet) { _tucking.Remove(hwnd); ErrorLog.Note(quiet); }
     }
 
     /// <summary>

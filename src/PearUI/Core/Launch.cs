@@ -11,6 +11,12 @@ public static class Launch
     public static void Open(string target, string args = null)
     {
         if (string.IsNullOrWhiteSpace(target)) return;
+        if (Path.IsPathFullyQualified(target)) DriveAnswer.For(target, kind => Open(target, args, kind));
+        else Open(target, args, DriveAnswer.Kind.Missing);   // an address, a shell: folder or a program Windows finds by name
+    }
+
+    private static void Open(string target, string args, DriveAnswer.Kind kind)
+    {
         try
         {
             if (target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
@@ -19,10 +25,10 @@ public static class Launch
                 return;
             }
             // Straight to Finder, without asking Windows to ask us.
-            if (string.IsNullOrEmpty(args) && SettingsStore.Current.FoldersInFinder && Directory.Exists(target)) { global::PearUI.Finder.FinderWindow.ShowFolder(target); return; }
+            if (string.IsNullOrEmpty(args) && SettingsStore.Current.FoldersInFinder && kind == DriveAnswer.Kind.Folder) { global::PearUI.Finder.FinderWindow.ShowFolder(target); return; }
             var psi = new ProcessStartInfo(target) { UseShellExecute = true };
             if (!string.IsNullOrEmpty(args)) psi.Arguments = args;
-            if (File.Exists(target)) psi.WorkingDirectory = Path.GetDirectoryName(target);
+            if (kind == DriveAnswer.Kind.File) psi.WorkingDirectory = Path.GetDirectoryName(target);
             Process.Start(psi);
         }
         catch (Exception ex)
@@ -64,26 +70,28 @@ public static class Launch
     public static void Reveal(string path)
     {
         if (!SettingsStore.Current.FoldersInFinder) { RevealInExplorer(path); return; }
-        if (!File.Exists(path) && !Directory.Exists(path)) return;
-        string folder = Path.GetDirectoryName(path.TrimEnd('\\'));
-        if (folder == null) global::PearUI.Finder.FinderWindow.ShowFolder(path); else global::PearUI.Finder.FinderWindow.ShowFolder(folder, new[] { path.TrimEnd('\\') });
+        DriveAnswer.For(path, kind =>
+        {
+            if (kind == DriveAnswer.Kind.Missing) return;
+            string folder = Path.GetDirectoryName(path.TrimEnd('\\'));
+            if (folder == null) global::PearUI.Finder.FinderWindow.ShowFolder(path); else global::PearUI.Finder.FinderWindow.ShowFolder(folder, new[] { path.TrimEnd('\\') });
+        });
     }
 
     public static string RevealLabel => SettingsStore.Current.FoldersInFinder ? "Show in Finder" : "Show in File Explorer";
 
     public static void RevealInExplorer(string path)
     {
-        try
+        DriveAnswer.For(path, kind =>
         {
-            if (File.Exists(path) || Directory.Exists(path))
-                Process.Start("explorer.exe", $"/select,\"{path}\"");
-        }
-        catch (Exception quiet) { ErrorLog.Note(quiet); }
+            if (kind != DriveAnswer.Kind.Missing) Process.Start("explorer.exe", $"/select,\"{path}\"");
+        });
     }
 
     public static void Settings(string page = "") => Open("ms-settings:" + page);
 
-    [System.Runtime.InteropServices.DllImport("powrprof.dll")] private static extern uint GetPwrCapabilities(IntPtr caps);
+    [System.Runtime.InteropServices.DllImport("powrprof.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.U1)] private static extern bool GetPwrCapabilities(IntPtr caps);
 
     /// <summary>Whether this PC has a classic sleep state (S1 to S3) or hibernation. Many laptops only have Modern Standby, which the classic call cannot enter.</summary>
     private static bool HasClassicSleep()
@@ -92,7 +100,7 @@ public static class Launch
         try
         {
             for (int i = 0; i < 128; i++) System.Runtime.InteropServices.Marshal.WriteByte(caps, i, 0);
-            if (GetPwrCapabilities(caps) != 0) return true;   // unknown: just try
+            if (!GetPwrCapabilities(caps)) return true;   // unknown: just try
             // SYSTEM_POWER_CAPABILITIES: PowerButton, SleepButton, Lid, then SystemS1, S2, S3, S4
             for (int i = 3; i <= 6; i++) if (System.Runtime.InteropServices.Marshal.ReadByte(caps, i) != 0) return true;
             return false;

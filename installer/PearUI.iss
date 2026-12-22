@@ -95,15 +95,42 @@ begin
   if not WizardIsTaskSelected('linuxtools') then Result := Result + ' -SkipLinuxTools';
 end;
 
+// Windows does not let anyone open a program for writing while it runs. Nothing is written here.
+function IsRunning(FileName: String): Boolean;
+var
+  F: TFileStream;
+begin
+  Result := False;
+  try
+    F := TFileStream.Create(FileName, 18);   // fmOpenReadWrite or fmShareExclusive
+    F.Free;
+  except
+    Result := True;
+  end;
+end;
+
 // Upgrading: stop the running PearUI so its files can be replaced (this also gives the taskbar back).
+// It puts windows and the taskbar back first, so wait until it has really ended. A text returned here stops Setup before any file is changed.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  ResultCode: Integer;
+  App: String;
+  ResultCode, Waited: Integer;
 begin
   Result := '';
-  if FileExists(ExpandConstant('{app}\PearUI.exe')) then
+  App := ExpandConstant('{app}\PearUI.exe');
+  if not FileExists(App) then Exit;
+  Exec(App, '--quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Waited := 0;
+  while IsRunning(App) and (Waited < 30000) do
   begin
-    Exec(ExpandConstant('{app}\PearUI.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Sleep(2500);
+    Sleep(250);
+    Waited := Waited + 250;
+  end;
+  if IsRunning(App) then
+  begin
+    Log('PearUI.exe was still in use after 30 seconds.');
+    Result := 'PearUI is still running, so nothing was changed. Quit it from its icon in the notification area (or end PearUI in Task Manager), then run this again.';
+    // An automatic update: should the old copy still end, start it again, as [Run] will not. --restarted waits for the old one.
+    if RestartAfterUpdate then Exec(App, '--restarted', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
   end;
 end;

@@ -9,6 +9,8 @@ $publish = Join-Path $root 'dist\publish'
 $backup  = Join-Path $root 'dist\backup'
 $app     = Join-Path $env:LOCALAPPDATA 'PearUI\app'
 $exe     = Join-Path $app 'PearUI.exe'
+$new     = "$app.new"   # the build is made ready here, then changes places with $app
+$old     = "$app.old"
 $keep    = 'unins000.exe', 'unins000.dat', 'aliases.doskey', 'configure.ps1', 'PearUI.ico'   # written by the installer, not by the build
 
 function Copy-Mirror($from, $to, [string[]]$exclude = @()) {
@@ -17,6 +19,15 @@ function Copy-Mirror($from, $to, [string[]]$exclude = @()) {
     robocopy @a | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copying to $to failed (robocopy $LASTEXITCODE)." }
     $global:LASTEXITCODE = 0
+}
+
+# Changes $to for $from in two renames, so it is never part old and part new. False when a program holds the folder: then nothing has changed.
+function Switch-Folder($from, $to, $aside) {
+    if (Test-Path $aside) { Remove-Item $aside -Recurse -Force }
+    try { [IO.Directory]::Move($to, $aside) } catch { return $false }
+    try { [IO.Directory]::Move($from, $to) } catch { [IO.Directory]::Move($aside, $to); return $false }
+    Remove-Item $aside -Recurse -Force -ErrorAction SilentlyContinue
+    return $true
 }
 
 function Stop-PearUI {
@@ -30,8 +41,8 @@ function Stop-PearUI {
 if ($Restore) {
     if (-not (Test-Path (Join-Path $backup 'PearUI.exe'))) { throw 'There is no backup to restore.' }
     Stop-PearUI
-    Copy-Mirror $backup $app
-    Start-Process $exe -WorkingDirectory $app
+    try { Copy-Mirror $backup $app }
+    finally { if (Test-Path $exe) { Start-Process $exe -WorkingDirectory $app } }
     Write-Host "Restored PearUI $((Get-Item $exe).VersionInfo.ProductVersion)" -ForegroundColor Green
     return
 }
@@ -46,11 +57,22 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $publish 'PearUI.exe'))) 
 if ($BuildOnly) { Write-Host "Built $publish" -ForegroundColor Green; return }
 
 Write-Host '==> Installing' -ForegroundColor Cyan
+if (-not (Test-Path $app) -and (Test-Path $old)) { [IO.Directory]::Move($old, $app) }   # the PC went off between the two renames
+Copy-Mirror $publish $new   # the slow part, while PearUI still runs
 Stop-PearUI
 try {
     # Only the first time: the backup is the official app, and must not be replaced by an earlier build of ours.
     if ((Test-Path $exe) -and -not (Test-Path (Join-Path $backup 'PearUI.exe'))) { Copy-Mirror $app $backup }
-    Copy-Mirror $publish $app $keep
+    $done = $false
+    if (Test-Path $app) {
+        foreach ($name in $keep) { $file = Join-Path $app $name; if (Test-Path $file) { Copy-Item $file $new -Force } }
+        $done = Switch-Folder $new $app $old
+    }
+    if (-not $done) { Copy-Mirror $publish $app $keep }   # the first install, or a program (a Command Prompt, say) is using the folder: copy over it
 }
-finally { if (Test-Path $exe) { Start-Process $exe -WorkingDirectory $app } }   # the taskbar is hidden without it, so always start again
+catch { throw "$($_.Exception.Message) The installed PearUI may be part old and part new: run this again, or fork\install.ps1 -Restore for the official one." }
+finally {
+    if (Test-Path $exe) { Start-Process $exe -WorkingDirectory $app }   # the taskbar is hidden without it, so always start again
+    if (Test-Path $new) { Remove-Item $new -Recurse -Force -ErrorAction SilentlyContinue }
+}
 Write-Host "Installed PearUI $((Get-Item $exe).VersionInfo.ProductVersion)" -ForegroundColor Green

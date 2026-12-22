@@ -24,6 +24,10 @@ public partial class LauncherWindow : Shell.OverlayWindow
         FallbackCornerRadius = 26;
         InitializeComponent();
         Results.ItemsSource = _results;
+        FileSearch.Start();
+        InstalledApps.Watch();
+        // The one window is hidden and shown again: Alt+F4 must not close it, or search could not open again until PearUI restarts.
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.System && e.SystemKey == Key.F4) { e.Handled = true; HideLauncher(); } };
         Deactivated += (_, _) => { if ((DateTime.Now - _shownAt).TotalMilliseconds > 150) HideLauncher(); };
         _fileDebounce.Tick += async (_, _) =>
         {
@@ -47,6 +51,7 @@ public partial class LauncherWindow : Shell.OverlayWindow
         var b = screen.Bounds;
 
         LookInFront();
+        FileSearch.Wake();
         _shownAt = DateTime.Now;
         if (AppCatalog.Instance.Apps.Count == 0) _ = AppCatalog.Instance.LoadAsync();
         Show();
@@ -64,6 +69,7 @@ public partial class LauncherWindow : Shell.OverlayWindow
 
     public void HideLauncher()
     {
+        _fileDebounce.Stop();
         _fileCts?.Cancel();
         StopAsking();
         Hide();
@@ -96,17 +102,42 @@ public partial class LauncherWindow : Shell.OverlayWindow
     {
         _fileCts = new CancellationTokenSource();
         var ct = _fileCts.Token;
-        var files = await Task.Run(() => SearchProviders.Files(q, ct));
-        if (ct.IsCancellationRequested || q != Query.Text || files.Count == 0) return;
-
-        // Insert files before the trailing web-search entry.
-        int insertAt = Math.Max(0, _results.Count - 1);
-        foreach (var f in files.Take(6))
+        try
         {
-            if (_results.Any(r => r.RevealPath != null && r.RevealPath.Equals(f.RevealPath, StringComparison.OrdinalIgnoreCase))) continue;
-            _results.Insert(insertAt++, f);
+            await Task.Run(() => FileSearch.Find(q, ct, hits =>
+            {
+                var rows = hits.Select(FileRow).ToList();   // the pictures too: not on the UI thread
+                Dispatcher.BeginInvoke(() => { if (!ct.IsCancellationRequested && q == Query.Text) AddFiles(rows); });
+            }), ct);
         }
-        LoadIcons(files);
+        catch (OperationCanceledException) { }   // more was typed
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
+    }
+
+    private static SearchResult FileRow(FileHit hit)
+    {
+        var (icon, kind) = FileKinds.Of(hit.Path, hit.Folder);
+        return new SearchResult
+        {
+            Title = hit.Name, Subtitle = hit.Path, Category = kind ?? Loc.T(hit.Folder ? "Folder" : "File"), Icon = icon, RevealPath = hit.Path, Score = 5, FromFiles = true,
+            Execute = () => Launch.Open(hit.Path),
+        };
+    }
+
+    /// <summary>
+    /// Files go after everything else, before asking Claude and searching the web. When more come a moment later the list is put in order again,
+    /// unless someone is choosing among the files already: then the new ones are added below.
+    /// </summary>
+    private void AddFiles(List<SearchResult> files)
+    {
+        if (_asked != null) return;
+        bool choosing = (Results.SelectedItem as SearchResult)?.FromFiles == true;
+        if (!choosing) foreach (var old in _results.Where(r => r.FromFiles).ToList()) _results.Remove(old);
+        int at = _results.Count;
+        while (at > 0 && _results[at - 1].Score <= 2) at--;
+        var there = _results.Select(r => r.RevealPath).Where(p => p != null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files) if (there.Add(f.RevealPath)) _results.Insert(at++, f);
+        if (Results.SelectedIndex < 0 && _results.Count > 0) Results.SelectedIndex = 0;
     }
 
     private static void LoadIcons(IEnumerable<SearchResult> items)

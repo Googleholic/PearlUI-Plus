@@ -139,6 +139,9 @@ public sealed class AppCatalog
         "brave.exe", "firefox.exe", "java.exe", "javaw.exe", "dotnet.exe", "wsl.exe", "conhost.exe",
     };
 
+    /// <summary>All folders below, passing over one that may not be read: it would end the search halfway, and the whole app list with it.</summary>
+    private static readonly EnumerationOptions Everywhere = new() { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0, MatchType = MatchType.Win32 };
+
     /// <summary>URL → icon file, from the .url shortcuts in both Start Menu folders.</summary>
     private static Dictionary<string, string> UrlShortcutIcons()
     {
@@ -152,7 +155,7 @@ public sealed class AppCatalog
         foreach (var root in roots.Where(Directory.Exists))
         {
             IEnumerable<string> files;
-            try { files = Directory.EnumerateFiles(root, "*.url", SearchOption.AllDirectories); }
+            try { files = Directory.EnumerateFiles(root, "*.url", Everywhere); }
             catch { continue; }
             foreach (var f in files)
             {

@@ -14,7 +14,7 @@ namespace PearUI.Widgets;
 ///
 /// While on, one DispatcherTimer serves every widget and wakes only when the earliest one is due: on the minute for the
 /// clock, calendar and battery, every 2 seconds while a System Stats widget is shown, every second only if a widget shows
-/// seconds. It pauses while the session is locked and while a full-screen app (game, video, presentation) is in front.
+/// seconds. It pauses while the session is locked and while a full-screen game is in front, and leaves out every widget that windows hide.
 ///
 /// App calls: <see cref="Apply"/> after settings change, <see cref="Rebuild"/> when the glass mode changes,
 /// <see cref="Relayout"/> when displays change, <see cref="Stop"/> on exit. Settings calls <see cref="Add"/>,
@@ -29,7 +29,7 @@ public sealed class WidgetHost
 
     private readonly List<WidgetWindow> _windows = new();
     private DispatcherTimer _timer;
-    private bool _running, _locked, _fullScreen;
+    private bool _running, _locked, _fullScreen, _away;
     private string _signature = "";
     private bool _clock24;
     private string _language, _server;
@@ -41,7 +41,7 @@ public sealed class WidgetHost
     private WidgetHost() { }
 
     public bool IsRunning => _running;
-    private bool Paused => _locked || _fullScreen;
+    private bool Paused => _locked || _fullScreen || _away;
 
     // ===================== lifecycle =====================
     /// <summary>Follows the settings: starts or stops, and adds, removes, resizes or moves windows to match the saved list. Cheap when nothing changed.</summary>
@@ -63,7 +63,7 @@ public sealed class WidgetHost
         _running = true;
         _locked = false;
         _lastForeground = IntPtr.Zero;
-        _fullScreen = FullScreenGuard.IsFullScreenAppActive();
+        _fullScreen = GameOnScreen();
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
         _workAreas = WorkAreaSignature();
@@ -72,6 +72,7 @@ public sealed class WidgetHost
         foreach (int ms in new[] { 2000, 6000 }) RelayoutLater(ms);
         WindowTracker.Instance.ForegroundChanged += OnForegroundChanged;
         WindowTracker.Instance.ForegroundMoved += OnForegroundMoved;
+        WindowTracker.Instance.AppsChanged += LookSoon;
         // WindowTracker skips PearUI's own windows, so a PearUI window coming to the front from the desktop (Settings opened
         // from a widget's "Edit Widgets…", say) is reported here instead; without it raised widgets would stay above it.
         if (Application.Current != null) Application.Current.Activated += OnAppActivated;
@@ -101,6 +102,8 @@ public sealed class WidgetHost
         _raisedWatch?.Stop();
         WindowTracker.Instance.ForegroundChanged -= OnForegroundChanged;
         WindowTracker.Instance.ForegroundMoved -= OnForegroundMoved;
+        WindowTracker.Instance.AppsChanged -= LookSoon;
+        _look?.Stop();
         if (Application.Current != null) Application.Current.Activated -= OnAppActivated;
         if (_timer != null)
         {
@@ -309,6 +312,7 @@ public sealed class WidgetHost
         }
         _clock24 = SettingsStore.Current.Clock24Hour;
         _language = Loc.Current;
+        LookSoon();
     }
 
     private static WidgetContent Create(string kind, string size) => kind switch
@@ -412,7 +416,7 @@ public sealed class WidgetHost
 
     private static void UpdateOne(WidgetWindow w, DateTime now)
     {
-        try { w.Body.Update(now); } catch { } // one bad reading must not stop the other widgets
+        try { w.Body.Update(now); } catch (Exception quiet) { ErrorLog.Note(quiet); } // one bad reading must not stop the other widgets
         w.RefreshName();
         w.NextDue = NextDueFor(w.Body, now);
     }
@@ -421,7 +425,8 @@ public sealed class WidgetHost
     {
         _server = SettingsStore.Current.ServerHost;
         var now = DateTime.Now;
-        foreach (var w in _windows.ToList()) if (!w.IsClosed) UpdateOne(w, now);
+        FindHidden(update: false);   // the ones that show are updated below
+        foreach (var w in _windows.ToList()) if (!w.IsClosed && !w.Resting) UpdateOne(w, now);
         _clock24 = SettingsStore.Current.Clock24Hour;
         _language = Loc.Current;
     }
@@ -431,22 +436,32 @@ public sealed class WidgetHost
     {
         if (_timer == null) return;
         _timer.Stop();
-        if (Paused || _windows.Count == 0) return;
-        var wait = _windows.Min(w => w.NextDue) - DateTime.Now;
+        var open = _windows.Where(w => !w.IsClosed).ToList();   // one closed from outside is never updated, so it would always be due
+        if (_locked || open.Count == 0) return;
+        // Once a minute whatever happens: a window that moved away without a word, or a game that is gone.
+        var wait = TimeSpan.FromMinutes(1);
+        if (!Paused)
+            foreach (var w in open)
+                if (!w.Resting && w.NextDue - DateTime.Now < wait) wait = w.NextDue - DateTime.Now;
         if (wait < TimeSpan.FromMilliseconds(50)) wait = TimeSpan.FromMilliseconds(50);
-        if (wait > TimeSpan.FromMinutes(1)) wait = TimeSpan.FromMinutes(1);
         _timer.Interval = wait;
         _timer.Start();
     }
+
+    private DateTime _lastTick;
 
     private void OnTick(object sender, EventArgs e)
     {
         _timer?.Stop();
         if (!_running) return;
-        if (FullScreenGuard.IsFullScreenAppActive()) { _fullScreen = true; return; } // resumes on the next foreground change
+        CheckFullScreen();
+        if (Paused) { Schedule(); return; }
+        FindHidden();
         var now = DateTime.Now;
+        bool back = now < _lastTick;   // the clock was put back (the end of daylight saving): every due time is up to an hour too late
+        _lastTick = now;
         foreach (var w in _windows.ToList())
-            if (!w.IsClosed && now >= w.NextDue) UpdateOne(w, now);
+            if (!w.IsClosed && !w.Resting && (back || now >= w.NextDue)) UpdateOne(w, now);
         Schedule();
     }
 
@@ -459,6 +474,16 @@ public sealed class WidgetHost
     }
 
     // ===================== pauses and Show Desktop =====================
+    /// <summary>Nobody uses the PC and the widgets are out of sight (see Shell.OledCare): they rest until this is over.</summary>
+    internal void SetAway(bool away)
+    {
+        if (_away == away) return;
+        _away = away;
+        if (!_running) return;
+        if (away) { RestAll(); Schedule(); }
+        else Resume();
+    }
+
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
         var d = Application.Current?.Dispatcher;
@@ -473,6 +498,7 @@ public sealed class WidgetHost
                 case SessionSwitchReason.RemoteDisconnect:
                     _locked = true;
                     _timer?.Stop();
+                    RestAll();
                     break;
                 case SessionSwitchReason.SessionUnlock:
                 case SessionSwitchReason.ConsoleConnect:
@@ -512,6 +538,7 @@ public sealed class WidgetHost
             foreach (var w in _windows)
                 if (!w.IsClosed && w.Raised) w.SendToBottom();
         }
+        LookSoon();
 
         // The title of the window in front changing raises this too: only look again when the window itself changed.
         if (fg == _lastForeground && !_fullScreen) return;
@@ -535,14 +562,68 @@ public sealed class WidgetHost
     private void OnForegroundMoved(IntPtr hwnd)
     {
         if (_running && _fullScreen) CheckFullScreen();
+        LookSoon();
     }
+
+    // ---------- widgets nobody can see rest, each for itself ----------
+    private DispatcherTimer _look;
+
+    /// <summary>Windows opened, closed or moved: see in a moment which widgets they hide. While one is dragged, at most a few times a second.</summary>
+    private void LookSoon()
+    {
+        if (!_running || Paused) return;
+        if (_look == null)
+        {
+            _look = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+            _look.Tick += (_, _) => { _look.Stop(); if (_running && !Paused && FindHidden()) Schedule(); };
+        }
+        if (!_look.IsEnabled) _look.Start();
+    }
+
+    /// <summary>Marks the widgets that windows hide, and brings one up to date as soon as something of it shows. True when any of them changed.</summary>
+    private bool FindHidden(bool update = true)
+    {
+        List<WidgetCover.Box> above = null;
+        bool changed = false;
+        foreach (var w in _windows.ToList())
+        {
+            if (w.IsClosed) continue;
+            bool hidden = !w.Raised && !w.IsDragging && Win32.GetWindowRect(w.Handle, out var r)
+                && WidgetCover.Hidden(new(r.Left, r.Top, r.Right, r.Bottom), above ??= AppWindows());
+            if (hidden == w.Resting) continue;
+            w.Resting = hidden;
+            changed = true;
+            if (!hidden && update) UpdateOne(w, DateTime.Now);
+        }
+        return changed;
+    }
+
+    /// <summary>Where every app window is that can't be seen through. All of them are above the widgets.</summary>
+    private static List<WidgetCover.Box> AppWindows()
+    {
+        var list = new List<WidgetCover.Box>();
+        foreach (var app in WindowTracker.Instance.Apps)
+            foreach (var w in app.Windows)
+            {
+                if (w.Minimized || !Win32.IsWindowVisible(w.Hwnd) || Win32.IsIconic(w.Hwnd)) continue;
+                if ((Win32.GetWindowLongPtr(w.Hwnd, Win32.GWL_EXSTYLE).ToInt64() & Win32.WS_EX_LAYERED) != 0) continue;
+                var r = Win32.GetFrameBounds(w.Hwnd);
+                list.Add(new(r.Left, r.Top, r.Right, r.Bottom));
+            }
+        return list;
+    }
+
+    private void RestAll() { foreach (var w in _windows) if (!w.IsClosed) w.Resting = true; }
+
+    /// <summary>A game gets the PC to itself, whichever display it is on. Any other full-screen app only hides the widgets behind it.</summary>
+    private static bool GameOnScreen() => FullScreenGuard.IsFullScreenAppActive() && GameDetector.IsGameWindow(Win32.GetForegroundWindow());
 
     private void CheckFullScreen()
     {
-        bool fs = FullScreenGuard.IsFullScreenAppActive();
+        bool fs = GameOnScreen();
         if (fs == _fullScreen) return;
         _fullScreen = fs;
-        if (fs) _timer?.Stop();
+        if (fs) { RestAll(); Schedule(); }
         else Resume();
     }
 }

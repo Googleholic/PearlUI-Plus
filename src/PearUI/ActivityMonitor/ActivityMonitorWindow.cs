@@ -13,6 +13,7 @@ using PearUI.Core;
 using PearUI.Native;
 using PearUI.Shell;
 using PearUI.Themes;
+using static PearUI.ActivityMonitor.SoftFill;
 
 namespace PearUI.ActivityMonitor;
 
@@ -20,6 +21,7 @@ namespace PearUI.ActivityMonitor;
 internal sealed class ProcRow : INotifyPropertyChanged
 {
     public int Pid { get; init; }
+    public long Started { get; init; }   // a number can come back for another process
     public string Name { get; set; } = "";
     public string Path { get; set; }
     public double Cpu, Energy, EnergyAvg;
@@ -147,10 +149,8 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
     private bool _desc = true;
 
     private Dictionary<int, ProcSample> _prev = new();
-    private DateTime _prevAt;
-    private (long Idle, long Kernel, long User) _prevCpu;
-    private NetTotals _prevNet;
-    private (long Read, long Written)? _prevDisk;
+    private DateTime _prevAt;                                                    // of the processes; the others remember their own
+    private readonly Growth _cpuGrowth = new(), _netGrowth = new(), _diskGrowth = new();
     private Task _warmUp;   // the first reading of the disk and GPU counters, which can take seconds
     private bool _havePrev, _busy;
     private long _diskRead, _diskWritten;
@@ -162,8 +162,6 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
     private NetTotals _net;
 
     private static bool Dark => ThemeManager.IsDark;
-    private static Brush Soft(double darkAlpha, double lightAlpha) =>
-        new SolidColorBrush(Dark ? Color.FromArgb((byte)(255 * darkAlpha), 255, 255, 255) : Color.FromArgb((byte)(255 * lightAlpha), 0, 0, 0));
 
     protected override Color GlassTint => ThemeManager.ReadableGlassTint;
 
@@ -226,6 +224,15 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
             else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { _search.Focus(); e.Handled = true; }
         };
         Closed += (_, _) => { _timer.Stop(); _current = null; };
+
+        // Minimised it keeps measuring, so the graphs have no gap, but draws nothing.
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized || !_havePrev) return;
+            foreach (var row in _rows.Values) UpdateCells(row);
+            _view.Refresh();
+            UpdateBottom();
+        };
 
         SelectTab(Tabs[0]);
         _timer.Tick += (_, _) => Tick();
@@ -519,8 +526,8 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
     }
 
     // ---------------------------------------------------------------- sampling
-    private sealed record Snapshot(List<ProcSample> Processes, (long Idle, long Kernel, long User) Cpu, MemoryInfo Memory, NetTotals Net,
-                                   Dictionary<int, (int Established, int Listening)> Tcp, (long Read, long Written)? Disk, GpuInfo Gpu, DateTime At);   // Disk and Gpu: null while their counters are still starting
+    private sealed record Snapshot(List<ProcSample> Processes, (long Idle, long Kernel, long User) Cpu, MemoryInfo Memory, NetTotals? Net,
+                                   Dictionary<int, (int Established, int Listening)> Tcp, (long Read, long Written)? Disk, GpuInfo Gpu, DateTime At);   // null (or zero, for Cpu and Memory): that reading failed, or its counters are still starting
 
     private async void Tick()
     {
@@ -532,7 +539,7 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
             {
                 var at = DateTime.UtcNow;   // before the slow readings: the rates are per second between two of these
                 bool warm = _warmUp.IsCompleted;   // until then the list is shown without them, not kept waiting
-                return new Snapshot(SystemProcesses.Read(), SystemProcesses.CpuTimes(), SystemProcesses.Memory(), SystemProcesses.Network(),
+                return new Snapshot(SystemProcesses.Read(), SystemProcesses.CpuTimes(), SystemProcesses.Memory(), SystemProcesses.ReadNetwork(),
                                     SystemProcesses.TcpByProcess(), warm ? SystemProcesses.Disk() : null, warm ? _gpu.Read() : null, at);
             });
             if (_havePrev) _timer.Interval = TimeSpan.FromMilliseconds(1500);
@@ -544,18 +551,21 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
 
     private void Apply(Snapshot s)
     {
+        // A reading that failed changes nothing: what it is about keeps its last value until the next one.
         double dt = _havePrev ? Math.Max(0.2, (s.At - _prevAt).TotalSeconds) : 0;
         var seen = new HashSet<int>();
         double energySum = 0;
-        var gpu = s.Gpu ?? new GpuInfo();
+        bool shown = WindowState != WindowState.Minimized;
+        var gpu = s.Gpu;
 
-        foreach (var p in s.Processes)
+        foreach (var p in s.Processes ?? new())
         {
             if (p.Pid == 0) continue;   // "System Idle Process" is the CPU doing nothing: it would sit at the top of the list with the unused cores
             seen.Add(p.Pid);
-            if (!_rows.TryGetValue(p.Pid, out var row))
+            if (_rows.TryGetValue(p.Pid, out var row) && row.Started != p.Started) { _items.Remove(row); _rows.Remove(p.Pid); row = null; }   // ended, and its number was given to another
+            if (row == null)
             {
-                row = new ProcRow { Pid = p.Pid, Name = p.Name };
+                row = new ProcRow { Pid = p.Pid, Started = p.Started, Name = p.Name };
                 if (p.Pid > 4) row.Path = Win32.GetProcessPath((uint)p.Pid);
                 _rows[p.Pid] = row;
                 _items.Add(row);
@@ -565,9 +575,10 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
             row.Threads = p.Threads; row.Handles = p.Handles;
             row.Mem = p.PrivateWs > 0 ? p.PrivateWs : p.WorkingSet; row.RealMem = p.WorkingSet; row.Commit = p.Commit;
             row.CpuTime100ns = p.Cpu100ns; row.ReadBytes = p.ReadBytes; row.WriteBytes = p.WriteBytes; row.ReadOps = p.ReadOps; row.WriteOps = p.WriteOps;
-            if (s.Tcp.TryGetValue(p.Pid, out var tcp)) { row.Established = tcp.Established; row.Listening = tcp.Listening; } else { row.Established = 0; row.Listening = 0; }
+            if (s.Tcp == null) { }
+            else if (s.Tcp.TryGetValue(p.Pid, out var tcp)) { row.Established = tcp.Established; row.Listening = tcp.Listening; } else { row.Established = 0; row.Listening = 0; }
 
-            if (_havePrev && _prev.TryGetValue(p.Pid, out var old) && p.Pid != 0)
+            if (_havePrev && _prev.TryGetValue(p.Pid, out var old) && old.Started == p.Started)
             {
                 double cores = Math.Max(0, (p.Cpu100ns - old.Cpu100ns) / (dt * 1e7) * 100);   // 100 = one core
                 row.Cpu = Math.Min(100, cores / Environment.ProcessorCount);                    // 100 = the whole PC, as in Task Manager
@@ -576,40 +587,48 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
                 row.EnergyAvg = row.EnergyAvg * 0.9 + row.Energy * 0.1;
                 energySum += row.Energy;
             }
-            if (gpu.Busy.TryGetValue(p.Pid, out var busy)) { row.Gpu = busy.Percent; row.GpuEngine = busy.Engine; } else { row.Gpu = 0; row.GpuEngine = ""; }
-            if (gpu.Memory.TryGetValue(p.Pid, out var gm)) { row.GpuMem = gm.Dedicated; row.GpuShared = gm.Shared; } else { row.GpuMem = 0; row.GpuShared = 0; }
-            UpdateCells(row);
-        }
-        foreach (var pid in _rows.Keys.Where(k => !seen.Contains(k)).ToList()) { _items.Remove(_rows[pid]); _rows.Remove(pid); }
-
-        // machine-wide numbers
-        _mem = s.Memory; _net = s.Net;
-        _gpuTotal = gpu.Total; _gpuDedicated = gpu.DedicatedUsed; _gpuShared = gpu.SharedUsed;
-        if (_havePrev)
-        {
-            long dTotal = (s.Cpu.Kernel + s.Cpu.User) - (_prevCpu.Kernel + _prevCpu.User);
-            if (dTotal > 0)
+            if (gpu != null)
             {
-                long dIdle = s.Cpu.Idle - _prevCpu.Idle, dUser = s.Cpu.User - _prevCpu.User, dKernel = s.Cpu.Kernel - _prevCpu.Kernel;
-                _cpuIdle = 100.0 * dIdle / dTotal; _cpuUser = 100.0 * dUser / dTotal; _cpuSystem = Math.Max(0, 100.0 * (dKernel - dIdle) / dTotal);
+                if (gpu.Busy.TryGetValue(p.Pid, out var busy)) { row.Gpu = busy.Percent; row.GpuEngine = busy.Engine; } else { row.Gpu = 0; row.GpuEngine = ""; }
+                if (gpu.Memory.TryGetValue(p.Pid, out var gm)) { row.GpuMem = gm.Dedicated; row.GpuShared = gm.Shared; } else { row.GpuMem = 0; row.GpuShared = 0; }
             }
-            _netInRate = Math.Max(0, s.Net.BytesIn - _prevNet.BytesIn) / dt; _netOutRate = Math.Max(0, s.Net.BytesOut - _prevNet.BytesOut) / dt;
-            bool disk = s.Disk != null && _prevDisk != null;
-            long diskRead = disk ? Math.Max(0, s.Disk.Value.Read - _prevDisk.Value.Read) : 0, diskWritten = disk ? Math.Max(0, s.Disk.Value.Written - _prevDisk.Value.Written) : 0;
-            _diskReadRate = diskRead / dt; _diskWriteRate = diskWritten / dt;
-            _diskRead += diskRead; _diskWritten += diskWritten;
-            _energySum = energySum;
-            // Every tab's graph, not only the one on show: it has its history when it is opened.
+            if (shown) UpdateCells(row);
+        }
+        if (s.Processes != null) foreach (var pid in _rows.Keys.Where(k => !seen.Contains(k)).ToList()) { _items.Remove(_rows[pid]); _rows.Remove(pid); }
+
+        // machine-wide numbers. Every tab's graph gets them, not only the one on show: it has its history when it is opened.
+        if (_cpuGrowth.Next(s.At, s.Cpu.Kernel == 0 ? null : new[] { s.Cpu.Idle, s.Cpu.Kernel, s.Cpu.User }) is { } cpu)
+        {
+            long idle = cpu.By[0], kernel = cpu.By[1], user = cpu.By[2], total = kernel + user;
+            if (total > 0) { _cpuIdle = 100.0 * idle / total; _cpuUser = 100.0 * user / total; _cpuSystem = Math.Max(0, 100.0 * (kernel - idle) / total); }
             _graph.Add("CPU", _cpuSystem, _cpuUser);
-            if (s.Gpu != null) _graph.Add("GPU", _gpuTotal);
-            _graph.Add("Memory", 100.0 * (_mem.PhysicalTotal - _mem.PhysicalAvailable) / Math.Max(1, _mem.PhysicalTotal));
-            _graph.Add("Energy", _energySum);
-            if (disk) _graph.Add("Disk", _diskReadRate, _diskWriteRate);
+        }
+        if (gpu != null)
+        {
+            _gpuTotal = gpu.Total; _gpuDedicated = gpu.DedicatedUsed; _gpuShared = gpu.SharedUsed;
+            if (_havePrev) _graph.Add("GPU", _gpuTotal);
+        }
+        if (s.Memory.PhysicalTotal > 0)
+        {
+            _mem = s.Memory;
+            if (_havePrev) _graph.Add("Memory", 100.0 * (_mem.PhysicalTotal - _mem.PhysicalAvailable) / _mem.PhysicalTotal);
+        }
+        if (_havePrev && s.Processes != null) { _energySum = energySum; _graph.Add("Energy", _energySum); }
+        if (_diskGrowth.Next(s.At, s.Disk is { } d ? new[] { d.Read, d.Written } : null) is { } disk)
+        {
+            _diskReadRate = disk.By[0] / disk.Seconds; _diskWriteRate = disk.By[1] / disk.Seconds;
+            _diskRead += disk.By[0]; _diskWritten += disk.By[1];
+            _graph.Add("Disk", _diskReadRate, _diskWriteRate);
+        }
+        if (s.Net is { } now) _net = now;
+        if (_netGrowth.Next(s.At, s.Net is { } n ? new[] { n.BytesIn, n.BytesOut } : null) is { } net)
+        {
+            _netInRate = net.By[0] / net.Seconds; _netOutRate = net.By[1] / net.Seconds;
             _graph.Add("Network", _netInRate, _netOutRate);
         }
-        _prev = s.Processes.ToDictionary(p => p.Pid);
-        _prevAt = s.At; _prevCpu = s.Cpu; _prevNet = s.Net; _prevDisk = s.Disk; _havePrev = true;
+        if (s.Processes != null) { _prev = s.Processes.ToDictionary(p => p.Pid); _prevAt = s.At; _havePrev = true; }
 
+        if (!shown) return;
         _view.Refresh();
         UpdateBottom();
     }
@@ -629,30 +648,37 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
     // ---------------------------------------------------------------- actions
     private ProcRow Selected => _list.SelectedItem as ProcRow;
 
-    private void QuitSelected()
+    private async void QuitSelected()
     {
         var row = Selected;
         if (row == null) return;
-        if (row.Pid <= 4) { MessageBox.Show(Loc.T("This is part of Windows and cannot be quit."), Loc.T("Activity Monitor"), MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        if (QuitRules.PartOfWindows(row.Pid, row.Name)) { MessageBox.Show(Loc.T("This is part of Windows and cannot be quit."), Loc.T("Activity Monitor"), MessageBoxButton.OK, MessageBoxImage.Information); return; }
 
-        var answer = AskQuit(row);
-        if (answer == QuitChoice.Cancel) return;
         try
         {
-            using var proc = Process.GetProcessById(row.Pid);
-            if (answer == QuitChoice.Quit && proc.MainWindowHandle != IntPtr.Zero) { proc.CloseMainWindow(); return; }
-            proc.Kill(entireProcessTree: true);
+            var answer = AskQuit(row);
+            if (answer != QuitChoice.Cancel && !(_rows.TryGetValue(row.Pid, out var now) && now == row)) return;   // it ended while the question was open
+            if (answer == QuitChoice.Quit)
+            {
+                if (row.Pid == Environment.ProcessId) { ((App)Application.Current).Quit(); return; }
+                var windows = Quitting.WindowsOf(row.Pid, row.Name);
+                if (windows.Count > 0) { if (Quitting.Ask(windows) is { } refused) CouldNotQuit(row, refused); return; }
+                answer = AskQuit(row, noWindow: true);
+            }
+            if (answer != QuitChoice.ForceQuit) return;
+            if (await Task.Run(() => Quitting.Force(row.Pid, row.Started)) is { } why) CouldNotQuit(row, why);
         }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or ArgumentException)
-        {
-            MessageBox.Show(Loc.F("\"{0}\" could not be quit: {1}\n\nPrograms that run as administrator can only be quit by an administrator.", row.Name, ex.Message),
-                            Loc.T("Activity Monitor"), MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
+        catch (Exception ex) { CouldNotQuit(row, ex.Message); }
     }
+
+    private static void CouldNotQuit(ProcRow row, string why) =>
+        MessageBox.Show(Loc.F("\"{0}\" could not be quit: {1}\n\nPrograms that run as administrator can only be quit by an administrator.", row.Name, why),
+                        Loc.T("Activity Monitor"), MessageBoxButton.OK, MessageBoxImage.Warning);
 
     private enum QuitChoice { Quit, ForceQuit, Cancel }
 
-    private QuitChoice AskQuit(ProcRow row)
+    /// <param name="noWindow">It could not be asked to close: only Force Quit is left.</param>
+    private QuitChoice AskQuit(ProcRow row, bool noWindow = false)
     {
         var result = QuitChoice.Cancel;
         var dialog = new Window
@@ -662,7 +688,7 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
         };
         dialog.SetResourceReference(Window.ForegroundProperty, "Brush.Text");
         var stack = new StackPanel { Margin = new Thickness(24), MinWidth = 340 };
-        stack.Children.Add(new TextBlock { Text = $"Are you sure you want to quit this process?", FontWeight = FontWeights.SemiBold, FontSize = 14 });
+        stack.Children.Add(new TextBlock { Text = noWindow ? Loc.T("This process has no window, so it can't be asked to quit.") : "Are you sure you want to quit this process?", FontWeight = FontWeights.SemiBold, FontSize = 14 });
         stack.Children.Add(new TextBlock { Text = $"\"{row.Name}\" (PID {row.Pid})", Margin = new Thickness(0, 6, 0, 4), TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(new TextBlock { Text = "Force Quit ends it at once; any unsaved work in it is lost.", Opacity = 0.7, FontSize = 12, TextWrapping = TextWrapping.Wrap });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
@@ -672,9 +698,9 @@ internal sealed class ActivityMonitorWindow : OverlayWindow
             b.Click += (_, _) => { result = choice; dialog.Close(); };
             return b;
         }
-        buttons.Children.Add(Make("Cancel", QuitChoice.Cancel));
+        buttons.Children.Add(Make("Cancel", QuitChoice.Cancel, noWindow));
         buttons.Children.Add(Make("Force Quit", QuitChoice.ForceQuit));
-        buttons.Children.Add(Make("Quit", QuitChoice.Quit, true));
+        if (!noWindow) buttons.Children.Add(Make("Quit", QuitChoice.Quit, true));
         stack.Children.Add(buttons);
         dialog.Content = stack;
         dialog.ShowDialog();

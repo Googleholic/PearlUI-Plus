@@ -22,11 +22,13 @@ public static class CalendarService
     /// <summary>Calendars added by iCal link, plus whatever calendars Windows has.</summary>
     public static async Task<CalendarResult> GetEventsAsync(DateTime from, DateTime to)
     {
+        // Both at once: the links used to wait for Windows' calendar, up to the six seconds below.
+        var feedsTask = ICalFeeds.Any ? ICalFeeds.GetEventsAsync(from, to) : Task.FromResult(new CalendarResult(new(), null));
         var windowsTask = GetWindowsEventsAsync(from, to);
         // Windows' calendar store can hang for desktop apps: don't let it hold up the popup.
         var timed = await Task.WhenAny(windowsTask, Task.Delay(TimeSpan.FromSeconds(6)));
         var winFast = timed == windowsTask ? await windowsTask : new CalendarResult(new(), null);
-        var feeds = ICalFeeds.Any ? await ICalFeeds.GetEventsAsync(from, to) : new CalendarResult(new(), null);
+        var feeds = await feedsTask;
         var win = winFast; // Windows' own error is ignored: the popup offers to add a calendar link instead
         var all = feeds.Events.Concat(win.Events).OrderBy(e => e.Start).ToList();
         return new CalendarResult(all, feeds.Error);
@@ -66,7 +68,7 @@ public static class CalendarService
         }
         catch (Exception ex)
         {
-            return new CalendarResult(new(), "Couldn't read your calendar (" + ex.Message.Trim() + ").");
+            return new CalendarResult(new(), Loc.F("Couldn't read your calendar ({0}).", ex.Message.Trim()));
         }
     }
 }

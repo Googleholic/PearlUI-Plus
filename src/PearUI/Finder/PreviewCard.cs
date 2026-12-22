@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -12,20 +11,8 @@ namespace PearUI.Finder;
 /// <summary>What is selected, large, with what there is to know about it. Everything that asks the disk is done off the UI thread, and only for where the selection comes to rest.</summary>
 internal sealed class PreviewCard : Border
 {
-    // One thread of its own (the shell's thumbnail handlers want STA): a large RAW photo must not hold up the thumbnails in the list.
-    private static readonly BlockingCollection<Action> Queue = new();
-    private static int _started;
-
-    private static void Run(Action job)
-    {
-        if (Interlocked.Exchange(ref _started, 1) == 0)
-        {
-            var t = new Thread(() => { foreach (var j in Queue.GetConsumingEnumerable()) try { j(); } catch { } }) { IsBackground = true, Name = "PearUI.Finder.Preview" };
-            t.SetApartmentState(ApartmentState.STA);
-            t.Start();
-        }
-        Queue.Add(job);
-    }
+    // Not the threads of the thumbnails: a large RAW photo must not hold up the ones in the list.
+    private static readonly DriveThreads Threads = new("PearUI.Finder.Preview", 1);
 
     private readonly Image _picture = new() { Stretch = Stretch.Uniform };
     private readonly Border _plate;
@@ -137,7 +124,7 @@ internal sealed class PreviewCard : Border
         if (_item is not { IsDrive: false } it) return;
         int id = _shown;
         if (!it.IsDir)
-            Run(() =>
+            Threads.Run(it.Path, () =>
             {
                 if (Volatile.Read(ref _shown) != id) return;   // the selection moved on
                 var img = FinderThumbs.Load(it.Path, 1024);
@@ -154,8 +141,8 @@ internal sealed class PreviewCard : Border
     private async Task LoadFacts(FinderItem it, int id)
     {
         List<(string, string)> facts;
-        try { facts = await Task.Run(() => Facts(it)); } catch { return; }
-        if (_shown != id) return;
+        try { facts = await Disk.Ask(it.Path, () => Facts(it).GetAwaiter().GetResult(), () => Volatile.Read(ref _shown) == id); } catch { return; }
+        if (_shown != id || facts == null) return;
         _facts.Children.Clear();
         _facts.RowDefinitions.Clear();
         foreach (var (label, value) in facts) Fact(label, value);

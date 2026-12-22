@@ -2,6 +2,36 @@
 
 PearlUI+ changes are listed first. Below them is the changelog of the original PearUI, whose every release is included.
 
+## PearlUI+ Unreleased
+
+### Added
+- **Claude usage in the menu bar**, when Claude Code is on this PC: the session, the week, each model and an estimate for the month, and the Claude sessions that are running, with a banner when one finishes or needs an answer.
+- **A VPN item** for Private Internet Access: connect, disconnect, or a 5-minute pause that always reconnects. Also a Control Center tile.
+- **Search looks on every built-in drive and in your cloud folders**, shows the 24 best files, and lets you choose the web search engine. "Search the web" now uses Google unless you choose another; it was Bing.
+- **Start Claude Here** in Finder, search and the right-click menu of File Explorer and the desktop, and *Ask Claude* with a question or files, when the Claude app is installed.
+- **OLED care** (off until you switch it on in Settings → Desktop & Stage): the menu bar, Dock and widgets go out of sight while nobody uses the PC, and move by a pixel now and then.
+- **Do Not Disturb during calls** (off by default).
+- **More places for a window** in Settings → Shortcuts: thirds, two thirds, four columns and centre stage, as rows on an upright screen. The same keys again go to the next size.
+- **Next sound output** and **mute or unmute the microphone** as shortcuts. None of the new shortcut actions has a key until you choose one.
+- **Shortcuts for one app**, and shortcuts that do up to 10 things in order.
+- **Reel view in Quick Look:** a video's details, stepping through its frames, saving one as a picture, its loudness, and the places Instagram covers on a 9:16 video. Needs ffmpeg.
+- **THIRD-PARTY-NOTICES.txt**, the licences of everything inside, comes with the app.
+
+### Changed
+- **All 16 translations are complete.** They are machine-written and have not been reviewed by native speakers.
+- **Less work in the background.** The volume, wallpaper, Recycle Bin, installed apps and folders on show follow Windows' own notices instead of being asked for every few seconds, and widgets that are hidden by windows stop updating.
+- **Fewer hitches.** Slow drives, the clipboard, screenshots, the terminal's shells and Stage Manager's pictures are handled away from the part that draws the screen.
+- **The terminal's history leaves out lines with a password, token or key**, only your account can read it, and it can be turned off.
+- **Activity Monitor's Quit only asks**; Force Quit never ends a part of Windows or PearlUI+.
+
+### Fixed
+- **An update without a checksum is refused**, it is checked again just before it runs, and a download that stops no longer hangs.
+- **Installers no longer carry the path of the folder they were built in.**
+- **The installer waits until PearlUI+ has really quit** before it replaces files, and changes nothing if it doesn't.
+- **Files from a downloaded archive keep Windows' internet mark** when Finder unpacks it, so Windows still warns about programs in it.
+- **A damaged or busy settings file no longer means starting over**: the save before it is used.
+- **PATH entries with variables in them stay as they are** when the installer adds the Linux commands.
+
 ## PearlUI+ 1.7.0 - 2026-12-22
 
 - The name is now PearlUI+, in its own repository. Based on PearUI 1.7.0, with everything listed under it.

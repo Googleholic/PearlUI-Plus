@@ -59,6 +59,7 @@ public sealed class ClipboardPopup : BarPopup
         _search.TextChanged += (_, _) => { hint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; Rebuild(); };
 
         _scroll.Content = _list;
+        _scroll.ScrollChanged += (_, e) => { if (_rows.Count < _items.Count && e.VerticalOffset + 2 * e.ViewportHeight > e.ExtentHeight) AddRows(Batch); };
         var sep = new Border { Height = 1, Margin = new Thickness(12, 4, 12, 4) };
         sep.SetResourceReference(Border.BackgroundProperty, "Brush.Separator");
 
@@ -84,6 +85,7 @@ public sealed class ClipboardPopup : BarPopup
     {
         _closed = true;
         _thumbs.Clear();
+        _items = new();
         _rows.Clear();
         _list.Children.Clear(); // lets the thumbnails go with the rows
         base.OnClosed(e);
@@ -172,11 +174,12 @@ public sealed class ClipboardPopup : BarPopup
     private void Rebuild()
     {
         double offset = _scroll.VerticalOffset;
+        int had = _rows.Count;
         _list.Children.Clear();
         _rows.Clear();
         _hot = -1;
         string q = _search.Text.Trim();
-        var items = ClipboardHistory.Instance.Items
+        var items = _items = ClipboardHistory.Instance.Items
             .Where(t => _filter == null || t.Kind == _filter)
             .Where(t => q.Length == 0 || (!t.IsImage && t.Text.Contains(q, StringComparison.CurrentCultureIgnoreCase))) // search reads text only
             .ToList();
@@ -191,24 +194,32 @@ public sealed class ClipboardPopup : BarPopup
             return;
         }
 
-        bool lastPinned = false;
-        for (int i = 0; i < items.Count; i++)
+        AddRows(offset > 0 ? had : Batch);
+        SetHot(0);
+        _scroll.UpdateLayout();
+        if (offset > 0) _scroll.ScrollToVerticalOffset(offset);
+    }
+
+    // The history can hold thousands of entries: rows are made as you get near them, not all of them at every key you type.
+    private const int Batch = 40;
+    private List<ClipEntry> _items = new();
+
+    private void AddRows(int count)
+    {
+        for (int end = Math.Min(_items.Count, _rows.Count + Math.Max(count, Batch)); _rows.Count < end;)
         {
-            var entry = items[i];
-            if (lastPinned && !entry.Pinned) // thin line between pinned and the rest
+            int i = _rows.Count;
+            var entry = _items[i];
+            if (i > 0 && _items[i - 1].Pinned && !entry.Pinned) // thin line between pinned and the rest
             {
                 var line = new Border { Height = 1, Margin = new Thickness(12, 3, 12, 3) };
                 line.SetResourceReference(Border.BackgroundProperty, "Brush.Separator");
                 _list.Children.Add(line);
             }
-            lastPinned = entry.Pinned;
             var row = MakeClipRow(entry, i < 9 ? $"Ctrl+{i + 1}" : null);
             _rows.Add((row, entry));
             _list.Children.Add(row);
         }
-        SetHot(0);
-        _scroll.UpdateLayout();
-        if (offset > 0) _scroll.ScrollToVerticalOffset(offset);
     }
 
     private TextBlock IconButton(string glyph, string tip, Action click)
@@ -322,6 +333,10 @@ public sealed class ClipboardPopup : BarPopup
 
     private static string Preview(string text)
     {
+        // One line of 90 characters is shown: do not take a copied file of 200,000 apart for it, for every row at every key press.
+        int from = 0;
+        while (from < text.Length && char.IsWhiteSpace(text[from])) from++;
+        text = text.Substring(from, Math.Min(4096, text.Length - from));
         var line = string.Join(" ", text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)).Trim();
         line = line.Replace('\t', ' ');
         return line.Length > 90 ? line[..90] + "…" : line;
@@ -399,7 +414,7 @@ public sealed class ClipboardPopup : BarPopup
         }
         switch (e.Key)
         {
-            case Key.Down when _rows.Count > 0: SetHot(Math.Min(_hot + 1, _rows.Count - 1)); break;
+            case Key.Down when _rows.Count > 0: if (_hot + 1 >= _rows.Count) AddRows(Batch); SetHot(Math.Min(_hot + 1, _rows.Count - 1)); break;
             case Key.Up when _rows.Count > 0: SetHot(Math.Max(_hot - 1, 0)); break;
             case Key.Enter when _hot >= 0 && _hot < _rows.Count: Paste(_rows[_hot].Entry); break;
             case Key.Delete when _hot >= 0 && _hot < _rows.Count && Keyboard.Modifiers == ModifierKeys.Shift:

@@ -15,15 +15,26 @@ internal static class CloudFolders
 
     private static AppSettings S => SettingsStore.Current;
 
-    /// <summary>The personal OneDrive, which Finder shows by itself.</summary>
+    /// <summary>The personal OneDrive, which Finder shows by itself. Not asked whether it is there: see <see cref="Places"/>.</summary>
     public static string Personal()
     {
         string p = Environment.GetEnvironmentVariable("OneDrive") ?? Environment.GetEnvironmentVariable("OneDriveConsumer");
-        return !string.IsNullOrEmpty(p) && Directory.Exists(p) ? p : null;
+        return string.IsNullOrEmpty(p) ? null : p;
     }
 
-    /// <summary>What the sidebar shows, in order: found folders first, then the ones added by hand.</summary>
-    public static List<Folder> Shown()
+    /// <summary>Asks in the background which of them are there; <see cref="Places.Changed"/> says when that is news.</summary>
+    public static void Look()
+    {
+        var all = FromOneDrive().Select(f => f.Path).Concat((S.FinderCloudFolders ?? new()).Select(f => f.Path)).Append(Personal())
+            .Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Disk.SetApart(all);
+        Places.Ask(all);
+    }
+
+    /// <summary>What the sidebar shows, in order: found folders first, then the ones added by hand. Those nobody has heard from yet are in it.</summary>
+    public static List<Folder> Shown() => All().Where(f => Places.There(f.Path) != false).ToList();
+
+    private static List<Folder> All()
     {
         var list = new List<Folder>();
         if (S.FinderCloudFindOneDrive)
@@ -31,18 +42,18 @@ internal static class CloudFolders
                 if (!(S.FinderCloudHidden ?? new()).Any(h => Same(h, f.Path)))
                     list.Add(f with { Name = NameOf(f) });
         foreach (var f in S.FinderCloudFolders ?? new())
-            if (Directory.Exists(f.Path) && !list.Any(x => Same(x.Path, f.Path)))
+            if (!string.IsNullOrEmpty(f.Path) && !list.Any(x => Same(x.Path, f.Path)))
                 list.Add(new(string.IsNullOrWhiteSpace(f.Name) ? Leaf(f.Path) : f.Name, f.Path, false));
         return list;
     }
 
     /// <summary>Found folders that were taken off, so Settings can put them back.</summary>
     public static List<Folder> Hidden() =>
-        S.FinderCloudFindOneDrive ? FromOneDrive().Where(f => (S.FinderCloudHidden ?? new()).Any(h => Same(h, f.Path))).ToList() : new();
+        S.FinderCloudFindOneDrive ? FromOneDrive().Where(f => Places.There(f.Path) != false && (S.FinderCloudHidden ?? new()).Any(h => Same(h, f.Path))).ToList() : new();
 
-    public static void Add(string path)
+    public static async void Add(string path)
     {
-        if (string.IsNullOrEmpty(path) || !Directory.Exists(path)) return;
+        if (string.IsNullOrEmpty(path) || !await Disk.Ask(path, () => Directory.Exists(path))) return;
         (S.FinderCloudHidden ??= new()).RemoveAll(h => Same(h, path));
         var mine = S.FinderCloudFolders ??= new();
         if (!mine.Any(f => Same(f.Path, path)) && !FromOneDrive().Any(f => Same(f.Path, path)))
@@ -119,7 +130,7 @@ internal static class CloudFolders
             }
         }
         catch { }
-        return found.Where(f => Directory.Exists(f.Path) && (personal == null || !Same(f.Path, personal)))
+        return found.Where(f => (personal == null || !Same(f.Path, personal)))
                     .DistinctBy(f => Key(f.Path)).ToList();
     }
 

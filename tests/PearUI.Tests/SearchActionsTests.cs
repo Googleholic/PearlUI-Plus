@@ -326,7 +326,8 @@ public class PhotoLocationTests
             var b = new byte[80];
             random.NextBytes(b);
             "Exif\0\0II*\0"u8.CopyTo(b.AsSpan(3));
-            PhotoLocation.Strip(b);
+            var error = Record.Exception(() => PhotoLocation.Strip(b));
+            Assert.True(error == null, $"file {i}: {error}");
         }
     }
 }
@@ -448,7 +449,7 @@ public sealed class PartLogTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("pear-parts").FullName;
     private string Log => Path.Combine(_dir, "data", "parts.txt");
     private string Make(string name) { string p = Path.Combine(_dir, name); File.WriteAllText(p, "x"); return p; }
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose() => TestFolder.Delete(_dir);
 
     [Fact]
     public void Names_for_unfinished_files_are_recognised()

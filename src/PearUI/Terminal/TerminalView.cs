@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -40,9 +40,9 @@ internal sealed class TerminalView : FrameworkElement
     private readonly ShellDef _shell;
     private VtBuffer _buf;
     private PseudoConsole _pty;
-    private readonly ConcurrentQueue<string> _incoming = new();
+    private readonly OutputQueue _incoming = new();
     private int _flushQueued;
-    private bool _exited;
+    private bool _exited, _startTried;
 
     private Theme _theme = Pro;
     private double _fontSize = 14;
@@ -51,6 +51,7 @@ internal sealed class TerminalView : FrameworkElement
     private readonly Dictionary<uint, SolidColorBrush> _brushes = new();
     private SolidColorBrush _fgBrush, _cursorBrush, _selBrush;
     private double _dpi = 1;
+    private readonly RowCache<(Theme, double, double, double, double), DrawingGroup> _rows = new();
 
     private int _scrollOffset;                 // lines scrolled back from the bottom
     private bool _hasSel, _selecting;
@@ -59,7 +60,7 @@ internal sealed class TerminalView : FrameworkElement
     private readonly DispatcherTimer _blink = new() { Interval = TimeSpan.FromMilliseconds(530) };
 
     // command history capture and Up/Down recall
-    private int _pendingRow = -1;
+    private long _pendingRow = -1;   // counted from the first line ever, see VtBuffer.Dropped
     private int _navIdx = -1;
     private string _draft = "";
     private string _shown = "";   // what is currently typed on the prompt while walking through history
@@ -100,10 +101,10 @@ internal sealed class TerminalView : FrameworkElement
         HookBuffer(_buf);
 
         _blink.Tick += (_, _) => { _blinkOn = !_blinkOn; InvalidateVisual(); };
-        Loaded += (_, _) => _blink.Start();
+        // Only the tab that is typed in has a blinking cursor; the others show a still outline.
         Unloaded += (_, _) => _blink.Stop();
-        GotKeyboardFocus += (_, _) => { _blinkOn = true; InvalidateVisual(); };
-        LostKeyboardFocus += (_, _) => InvalidateVisual();
+        GotKeyboardFocus += (_, _) => { _blinkOn = true; _blink.Start(); InvalidateVisual(); };
+        LostKeyboardFocus += (_, _) => { _blink.Stop(); InvalidateVisual(); };
     }
 
     private void HookBuffer(VtBuffer b)
@@ -153,13 +154,22 @@ internal sealed class TerminalView : FrameworkElement
         return b;
     }
 
+    /// <summary>Moved to a screen with another scale: the text is measured again for it.</summary>
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        MeasureCell();
+        FitToSize();
+        InvalidateVisual();
+    }
+
     // ================= size & process =================
     protected override void OnRenderSizeChanged(SizeChangedInfo info)
     {
         base.OnRenderSizeChanged(info);
         if (_cellW <= 0 || _dpi == 0 || _pty == null) MeasureCell();
         FitToSize();
-        if (_pty == null && !_exited && info.NewSize.Width > 40 && info.NewSize.Height > 40) StartShell();
+        if (_pty == null && !_exited && !_startTried && info.NewSize.Width > 40 && info.NewSize.Height > 40) StartShell();
     }
 
     private void FitToSize()
@@ -176,6 +186,7 @@ internal sealed class TerminalView : FrameworkElement
 
     private void StartShell()
     {
+        _startTried = true;   // once: a shell that can't start would otherwise be tried again at every step of a resize
         string home = !string.IsNullOrWhiteSpace(StartDirectory) && System.IO.Directory.Exists(StartDirectory)
             ? StartDirectory
             : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -191,8 +202,9 @@ internal sealed class TerminalView : FrameworkElement
         try
         {
             _pty = new PseudoConsole(cmd, home, _buf.Cols, _buf.Rows, env);
-            _pty.Output += d => { _incoming.Enqueue(d); QueueFlush(); };
+            _pty.Output += d => { if (_incoming.Add(d)) QueueFlush(); };   // on the reader's thread, which waits here while too much is undrawn
             _pty.Exited += () => Dispatcher.BeginInvoke(() => { _exited = true; Exited?.Invoke(); });
+            _pty.Start();
             if (!string.IsNullOrEmpty(FirstLine)) _pty.Write(FirstLine + "\r");   // the shell reads it once its prompt is there
         }
         catch (Exception ex)
@@ -204,6 +216,7 @@ internal sealed class TerminalView : FrameworkElement
     public void Close()
     {
         _blink.Stop();
+        _incoming.Close();   // first: the reader may be waiting for room, and the shell can't close before its output is read
         var p = _pty; _pty = null;
         p?.Dispose();
     }
@@ -212,16 +225,35 @@ internal sealed class TerminalView : FrameworkElement
     private void QueueFlush()
     {
         if (Interlocked.Exchange(ref _flushQueued, 1) == 1) return;
-        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, Flush);
+    }
+
+    private void Flush()
+    {
+        try
         {
-            Interlocked.Exchange(ref _flushQueued, 0);
-            int before = _buf.Scrollback.Count;
-            while (_incoming.TryDequeue(out var chunk)) _buf.Feed(chunk);
-            int grew = _buf.Scrollback.Count - before;
-            if (_scrollOffset > 0 && grew > 0) _scrollOffset = Math.Min(_scrollOffset + grew, _buf.Scrollback.Count);
+            long started = Stopwatch.GetTimestamp(), dropped = _buf.Dropped, before = dropped + _buf.Scrollback.Count;
+            // A few milliseconds at a time: the menu bar, the Dock and the keyboard share this thread with a program that prints without end.
+            while (_incoming.TryTake(out var chunk))
+            {
+                _buf.Feed(chunk);
+                if (Stopwatch.GetElapsedTime(started).TotalMilliseconds > 8) break;
+            }
+            long grew = _buf.Dropped + _buf.Scrollback.Count - before;
+            if (_scrollOffset > 0) _scrollOffset = (int)Math.Min(_scrollOffset + grew, _buf.Scrollback.Count);
+            MoveSelection(_buf.Dropped - dropped);
             CapturePending();
             InvalidateVisual();
-        });
+        }
+        finally
+        {
+            if (!_incoming.IsEmpty) Dispatcher.BeginInvoke(DispatcherPriority.Background, Flush);   // still marked as queued
+            else
+            {
+                Interlocked.Exchange(ref _flushQueued, 0);
+                if (!_incoming.IsEmpty) QueueFlush();   // came in between the two lines above
+            }
+        }
     }
 
     // ================= history capture =================
@@ -266,12 +298,13 @@ internal sealed class TerminalView : FrameworkElement
     private void CapturePending()
     {
         if (_pendingRow < 0) return;
-        if (CursorAbsRow == _pendingRow && !_buf.AltScreen) return;   // the shell has not moved on yet
-        int row = _pendingRow;
+        if (_buf.Dropped + CursorAbsRow == _pendingRow && !_buf.AltScreen) return;   // the shell has not moved on yet
+        long at = _pendingRow - _buf.Dropped;
         _pendingRow = -1;
-        if (_buf.AltScreen || row >= _buf.TotalLines) return;
+        if (_buf.AltScreen || at < 0 || at >= _buf.TotalLines) return;
+        int row = (int)at;
         var m = Prompt.Match(ChainText(row));
-        if (m.Success && m.Groups[1].Value.Trim().Length > 0) CommandEntered?.Invoke(m.Groups[1].Value.Trim());
+        if (m.Success && m.Groups[1].Value.Trim().Length > 0) CommandEntered?.Invoke(m.Groups[1].Value.TrimEnd());   // a space in front says: don't keep it
     }
 
     // ================= input =================
@@ -281,7 +314,7 @@ internal sealed class TerminalView : FrameworkElement
     {
         _scrollOffset = 0;
         _hasSel = false;
-        _pty?.Write(s);
+        if (_pty?.Write(s) == false) System.Media.SystemSounds.Beep.Play();   // the program has not read anything for a long time
         InvalidateVisual();
     }
 
@@ -306,7 +339,9 @@ internal sealed class TerminalView : FrameworkElement
 
     public void ClearScreen()
     {
+        long dropped = _buf.Dropped;
         _buf.ClearScrollback();
+        MoveSelection(_buf.Dropped - dropped);
         _scrollOffset = 0;
         Send("\f"); // Ctrl+L: ask the shell to redraw
     }
@@ -340,7 +375,7 @@ internal sealed class TerminalView : FrameworkElement
 
         string seq = KeySequence(key, ctrl, alt, shift);
         if (seq == null) return;
-        if (key == Key.Return) { _pendingRow = _buf.AltScreen ? -1 : CursorAbsRow; _navIdx = -1; }
+        if (key == Key.Return) { _pendingRow = _buf.AltScreen ? -1 : _buf.Dropped + CursorAbsRow; _navIdx = -1; }
         else if (key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl)) _navIdx = -1;
         Send(seq);
         e.Handled = true;
@@ -353,9 +388,9 @@ internal sealed class TerminalView : FrameworkElement
         string current = CurrentInput();
         if (current == null) return false;           // a full-screen program or a prompt we don't know: leave the key alone
         var list = provider();
+        if (list.Count == 0) return false;           // nothing kept (it can be off): the shell knows what was typed in it
         if (up)
         {
-            if (list.Count == 0) return true;
             if (_navIdx == -1) { _draft = current; _shown = current; }
             if (_navIdx + 1 < list.Count) _navIdx++;
             Replace(list[_navIdx]);
@@ -525,6 +560,15 @@ internal sealed class TerminalView : FrameworkElement
         return (a.Line < b.Line || (a.Line == b.Line && a.Col <= b.Col)) ? (a, b) : (b, a);
     }
 
+    /// <summary>The oldest lines have gone and every other line has a lower number now: the selection stays on its text, or goes with it.</summary>
+    private void MoveSelection(long gone)
+    {
+        if (gone == 0 || !(_hasSel || _selecting)) return;
+        (int, int) Up((int Line, int Col) p) => p.Line >= gone ? ((int)(p.Line - gone), p.Col) : (0, 0);
+        if (_selA.Line < gone && _selB.Line < gone) _hasSel = false;
+        _selA = Up(_selA); _selB = Up(_selB);
+    }
+
     private string SelectedText()
     {
         var (from, to) = OrderedSelection();
@@ -558,6 +602,7 @@ internal sealed class TerminalView : FrameworkElement
         int cols = _buf.Cols, rows = _buf.Rows;
         int startAbs = _buf.Scrollback.Count - _scrollOffset;
         var (selFrom, selTo) = OrderedSelection();
+        _rows.Begin((_theme, _fontSize, _cellW, _cellH, _dpi));
 
         for (int r = 0; r < rows; r++)
         {
@@ -584,7 +629,24 @@ internal sealed class TerminalView : FrameworkElement
                 if (c1 > c0) dc.DrawRectangle(_selBrush, null, new Rect(PadL + c0 * _cellW, y, (c1 - c0) * _cellW, _cellH));
             }
 
-            // text
+            // text: made at the top of the screen and moved to its row, so it can be used again wherever the line scrolls to
+            if (_rows.Get(line, n, RowDrawing) is not { } text) continue;
+            dc.PushTransform(new TranslateTransform(0, y));
+            dc.DrawDrawing(text);
+            dc.Pop();
+        }
+        _rows.End();
+
+        DrawCursor(dc, startAbs);
+        DrawScrollbar(dc);
+    }
+
+    /// <summary>The text of a row with its top at 0, or null when it has none. Everything it depends on must be in the cells or in the look given to the cache.</summary>
+    private DrawingGroup RowDrawing(Line line, int n)
+    {
+        var row = new DrawingGroup();
+        using (var dc = row.Open())
+        {
             for (int c = 0; c < n;)
             {
                 var cell = line.Cells[c];
@@ -605,14 +667,14 @@ internal sealed class TerminalView : FrameworkElement
                 }
                 else if (cell.Width == 2) e = Math.Min(n, c + 2);
 
-                if (cell.Cp is >= 0x2580 and <= 0x259F && DrawBlock(dc, cell.Cp, c, y, fg)) { c++; continue; }
-                DrawRun(dc, line, c, e, y, fg, cell.Attr);
+                if (cell.Cp is >= 0x2580 and <= 0x259F && DrawBlock(dc, cell.Cp, c, 0, fg)) { c++; continue; }
+                DrawRun(dc, line, c, e, 0, fg, cell.Attr);
                 c = e;
             }
         }
-
-        DrawCursor(dc, startAbs);
-        DrawScrollbar(dc);
+        if (row.Children.Count == 0) return null;
+        if (row.CanFreeze) row.Freeze();
+        return row;
     }
 
     private uint EffectiveFg(Cell c)

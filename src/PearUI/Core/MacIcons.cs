@@ -78,8 +78,8 @@ internal static class MacIcons
     public static async Task<List<MacIconHit>> SearchAsync(string query, CancellationToken ct = default)
     {
         var s = SettingsStore.Current;
-        if (string.IsNullOrWhiteSpace(s.MacIconsApiKey)) throw new InvalidOperationException("Add your macOSicons API key in Settings first.");
-        if (UsedThisMonth() >= FreeMonthlyLimit) throw new InvalidOperationException($"You have used {FreeMonthlyLimit} searches this month (the free plan's limit).");
+        if (string.IsNullOrWhiteSpace(s.MacIconsApiKey)) throw new InvalidOperationException(Loc.T("Add your macOSicons API key in Settings first."));
+        if (UsedThisMonth() >= FreeMonthlyLimit) throw new InvalidOperationException(Loc.F("You have used {0} searches this month (the free plan's limit).", FreeMonthlyLimit));
 
         using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.macosicons.com/api/v1/search");
         req.Headers.Add("x-api-key", s.MacIconsApiKey.Trim());
@@ -93,8 +93,8 @@ internal static class MacIcons
         SettingsStore.Save(raiseEvent: false);
 
         if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
-            throw new InvalidOperationException("macOSicons did not accept the API key.");
-        if ((int)resp.StatusCode == 429) throw new InvalidOperationException("macOSicons says this key has used up its searches for the month (the free plan allows 50). It starts again next month, or you can use a different key in Settings.");
+            throw new InvalidOperationException(Loc.T("macOSicons did not accept the API key."));
+        if ((int)resp.StatusCode == 429) throw new InvalidOperationException(Loc.T("macOSicons says this key has used up its searches for the month (the free plan allows 50). It starts again next month, or you can use a different key in Settings."));
         resp.EnsureSuccessStatusCode();
 
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
@@ -121,7 +121,7 @@ internal static class MacIcons
         string file = Path.Combine(Folder, name);
         if (File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromDays(30)) return file;
         byte[] bytes = await Http.GetByteArrayAsync(hit.PngUrl, ct);
-        if (bytes.Length < 100 || bytes.Length > 8_000_000) throw new InvalidDataException("Not a valid icon.");
+        if (bytes.Length < 100 || bytes.Length > 8_000_000) throw new InvalidDataException(Loc.T("Not a valid icon."));
         await File.WriteAllBytesAsync(file, bytes, ct);
         return file;
     }

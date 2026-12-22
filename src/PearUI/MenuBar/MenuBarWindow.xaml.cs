@@ -40,13 +40,13 @@ public partial class MenuBarWindow : OverlayWindow
         LogoPath.Data = PearLogo.CreateGeometry();
 
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _clockTimer.Tick += (_, _) => UpdateClock();
+        _clockTimer.Tick += (_, _) => { if (IsVisible) UpdateClock(); };
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        _statusTimer.Tick += (_, _) => UpdateStatus();
+        _statusTimer.Tick += (_, _) => { if (IsVisible) UpdateStatus(); };
+        // Nothing is read while the bar is away (a game, auto-hide); it is brought up to date as it comes back.
+        IsVisibleChanged += (_, _) => { if (IsVisible && IsLoaded) { UpdateClock(); UpdateStatus(); } };
         // Checked several times a second, whether or not auto-hide is on: a bar left over a game for a moment makes it give up full screen.
-        _fullScreenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-        _fullScreenTimer.Tick += (_, _) => QuickFullScreenCheck();
-        _fullScreenTimer.Start();
+        FullScreenWatch.Add(QuickFullScreenCheck);
         GameDetector.AboutToActivate += OnGameAboutToActivate;
 
         BuildMenuTitles();
@@ -89,6 +89,8 @@ public partial class MenuBarWindow : OverlayWindow
         _statusTimer.Start();
         Efficiency.Changed += OnEfficiencyChanged;
         SystemStatus.MediaChanged += OnMediaChanged;
+        SoundWatch.Changed += OnSoundChanged;
+        SoundWatch.Start();
         _ = SystemStatus.InitMediaAsync();
         BackgroundAppService.Instance.Changed += OnBackgroundChanged;
         BackgroundAppService.PinsChanged += RebuildPinnedApps;
@@ -104,12 +106,15 @@ public partial class MenuBarWindow : OverlayWindow
         WindowTracker.Instance.ForegroundChanged -= ReassertOnTop;
         _clockTimer.Stop();
         _statusTimer.Stop();
-        _fullScreenTimer.Stop();
+        FullScreenWatch.Remove(QuickFullScreenCheck);
         _inputTimer.Stop();
+        _dragTimer.Stop();
+        _preview?.Close();
         GameDetector.AboutToActivate -= OnGameAboutToActivate;
         _edgeTimer.Stop();
         CompositionTarget.Rendering -= OnSlideFrame;
         SystemStatus.MediaChanged -= OnMediaChanged;
+        SoundWatch.Changed -= OnSoundChanged;
         BackgroundAppService.Instance.Changed -= OnBackgroundChanged;
         BackgroundAppService.PinsChanged -= RebuildPinnedApps;
         ItemsChanged -= ApplyItemLayout;
@@ -123,18 +128,22 @@ public partial class MenuBarWindow : OverlayWindow
     /// </summary>
     private void ReassertOnTop()
     {
-        foreach (int delay in new[] { 0, 80, 300, 800 })
+        // The same four timers every time: this is also raised by each change of a window's title.
+        _onTopTimers ??= new[] { 1, 80, 300, 800 }.Select(delay =>
         {
-            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(1, delay)) };
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(delay) };
             t.Tick += (_, _) =>
             {
                 t.Stop();
                 if (!IsVisible || _autoHidden) return;
                 Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
             };
-            t.Start();
-        }
+            return t;
+        }).ToArray();
+        foreach (var t in _onTopTimers) { t.Stop(); t.Start(); }   // all four after the last change
     }
+
+    private DispatcherTimer[] _onTopTimers;
 
     private void CheckFullScreen()
     {
@@ -146,16 +155,14 @@ public partial class MenuBarWindow : OverlayWindow
     private readonly DispatcherTimer _edgeTimer = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private double _slide = 1;            // 1 = fully shown, 0 = fully tucked above the screen
     private bool _autoHidden;             // true while hidden by auto-hide
-    private DateTime _lastNeeded = DateTime.Now, _edgeSince = DateTime.MaxValue;
+    private DateTime _lastNeeded = DateTime.UtcNow, _edgeSince = DateTime.MaxValue;
     private double _slideFrom, _slideTo;
     private DateTime _slideStart;
     private bool _sliding;
 
-    private readonly DispatcherTimer _fullScreenTimer;
-
     private void OnGameAboutToActivate()
     {
-        _lastFullScreen = DateTime.Now;   // stays released until the game is up (or never came)
+        _lastFullScreen = DateTime.UtcNow;   // stays released until the game is up (or never came)
         _appBar?.Suspend();
     }
 
@@ -164,17 +171,17 @@ public partial class MenuBarWindow : OverlayWindow
 
     private void QuickFullScreenCheck()
     {
-        bool full = WindowTracker.Instance.IsFullScreenOn(MonitorRect);
+        bool full = FullScreenWatch.On(MonitorRect);
         if (full)
         {
-            _lastFullScreen = DateTime.Now;
+            _lastFullScreen = DateTime.UtcNow;
             _appBar?.Suspend();   // the game gets the whole display
             if (IsVisible) Hide();
             return;
         }
 
         // Return only after the game has been gone a moment: focus flickers around game launches and switches.
-        if ((DateTime.Now - _lastFullScreen).TotalMilliseconds <= 700) return;
+        if ((DateTime.UtcNow - _lastFullScreen).TotalMilliseconds <= 700) return;
         _appBar?.Resume();
         if (!IsVisible && !_autoHidden) { Show(); _appBar?.UpdatePosition(); }
     }
@@ -195,15 +202,15 @@ public partial class MenuBarWindow : OverlayWindow
             var s = SettingsStore.Current;
             int cornerPx = (int)Math.Ceiling(s.MenuBarCornerIgnoreWidth * Win32.GetScaleForScreen(_screen));
             bool inIgnoredCorner = p.X < mon.Left + cornerPx || p.X >= mon.Right - cornerPx;
-            if (atEdge && !inIgnoredCorner) { if (_edgeSince == DateTime.MaxValue) _edgeSince = DateTime.Now; }
+            if (atEdge && !inIgnoredCorner) { if (_edgeSince == DateTime.MaxValue) _edgeSince = DateTime.UtcNow; }
             else _edgeSince = DateTime.MaxValue;
-            if (_edgeSince != DateTime.MaxValue && (DateTime.Now - _edgeSince).TotalMilliseconds >= s.MenuBarRevealDelayMs && !GameFullScreen())
+            if (_edgeSince != DateTime.MaxValue && (DateTime.UtcNow - _edgeSince).TotalMilliseconds >= s.MenuBarRevealDelayMs && !GameFullScreen())
                 SetAutoHidden(false);
         }
         else
         {
-            if (overBar || busy) _lastNeeded = DateTime.Now;
-            else if ((DateTime.Now - _lastNeeded).TotalMilliseconds > 700) SetAutoHidden(true);
+            if (overBar || busy) _lastNeeded = DateTime.UtcNow;
+            else if ((DateTime.UtcNow - _lastNeeded).TotalMilliseconds > 700) SetAutoHidden(true);
         }
     }
 
@@ -229,18 +236,18 @@ public partial class MenuBarWindow : OverlayWindow
         if (_autoHidden == hide) return;
         _autoHidden = hide;
         _edgeSince = DateTime.MaxValue;
-        _lastNeeded = DateTime.Now;
+        _lastNeeded = DateTime.UtcNow;
         if (!hide && !IsVisible) Show();
         _slideFrom = _slide;
         _slideTo = hide ? 0 : 1;
-        _slideStart = DateTime.Now;
+        _slideStart = DateTime.UtcNow;
         if (!_sliding) { _sliding = true; CompositionTarget.Rendering += OnSlideFrame; }
     }
 
     private void OnSlideFrame(object sender, EventArgs e)
     {
         double ms = _slideTo == 0 ? 260 : 200;
-        double t = Math.Clamp((DateTime.Now - _slideStart).TotalMilliseconds / ms, 0, 1);
+        double t = Math.Clamp((DateTime.UtcNow - _slideStart).TotalMilliseconds / ms, 0, 1);
         double eased = _slideTo == 0 ? t * t * t : 1 - Math.Pow(1 - t, 3); // ease in to hide, ease out to show
         _slide = _slideFrom + (_slideTo - _slideFrom) * eased;
         _appBar?.UpdatePosition();
@@ -398,25 +405,36 @@ public partial class MenuBarWindow : OverlayWindow
         var net = SystemStatus.GetNetworkCached();
         WifiGlyph.Text = net.Connected && !net.IsWifi ? "" : "";
         WifiGlyph.Opacity = net.Connected ? 1 : 0.35;
-        WifiButton.ToolTip = net.Connected ? (net.Name ?? "Connected") : "Not connected";
+        WifiButton.ToolTip = net.Connected ? (net.Name ?? Loc.T("Connected")) : Loc.T("Not connected");
 
         // Bluetooth (only shown while the radio is on)
         BluetoothButton.Visibility = await SystemStatus.GetBluetoothOnCachedAsync() == true
             ? Visibility.Visible : Visibility.Collapsed;
 
-        // Volume
+        await UpdateVolumeAsync();
+
+        await UpdateMediaAsync();
+        UpdateOverflowButton();
+    }
+
+    private async Task UpdateVolumeAsync()
+    {
         var (v, mute) = StatusFeed.VolumeAndMute;
-        if (v < 0) { await Task.Delay(150); (v, mute) = AudioVolume.GetVolumeAndMute(); }   // Windows briefly has no answer while it reshuffles audio devices: ask again
+        if (v < 0 && !SoundWatch.Working) { await Task.Delay(150); (v, mute) = AudioVolume.GetVolumeAndMute(); }   // Windows briefly has no answer while it reshuffles audio devices: ask again
         // Once the sound item has shown, it stays: while Windows has no answer (headphones connecting, devices switching) it keeps its last look.
         // It is only hidden on a PC that has never had a sound device.
         if (v >= 0) { _volumeSeen = true; VolumeButton.Visibility = Visibility.Visible; }
         else if (!_volumeSeen) VolumeButton.Visibility = Visibility.Collapsed;
         if (v >= 0) VolumeGlyph.Text = mute ? "" : v <= 0.001 ? "" : v < 0.34 ? "" : v < 0.67 ? "" : "";
         if (v >= 0) VolumeButton.ToolTip = mute ? "Muted" : $"Volume {(int)Math.Round(v * 100)}%";
-
-        await UpdateMediaAsync();
-        UpdateOverflowButton();
     }
+
+    /// <summary>The volume or the mute switch of the sound or the microphones just changed: shown at once.</summary>
+    private void OnSoundChanged() => Dispatcher.BeginInvoke(async () =>
+    {
+        if (!IsVisible) return;
+        try { UpdatePrivacy(SettingsStore.Current); await UpdateVolumeAsync(); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+    });
 
     /// <summary>
     /// The song's name is only shown while there is room for it. When the app menus on the left and the items on the right
@@ -449,17 +467,23 @@ public partial class MenuBarWindow : OverlayWindow
 
     private bool _volumeSeen;
 
+    private static readonly Brush MicInUse = Frozen(0xFF, 0x9F, 0x0A), CameraInUse = Frozen(0x30, 0xD1, 0x58);   // orange and green, as on a Mac
+
+    private static Brush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
     /// <summary>The microphone shows orange while an app records (and stays while it is muted), the camera green while one uses it.</summary>
     private void UpdatePrivacy(AppSettings s)
     {
         if (!s.MenuBarShowPrivacy) { MicButton.Visibility = CameraButton.Visibility = Visibility.Collapsed; return; }
-        var orange = new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x0A));
-        var green = new SolidColorBrush(Color.FromRgb(0x30, 0xD1, 0x58));
-
         var mic = StatusFeed.MicUsers;
         bool muted = StatusFeed.MicMute || PrivacyUsage.AccessOff("microphone");
         MicButton.Visibility = Visibility.Visible;   // always there, so the mute switch can be reached
-        if (mic.Count > 0) MicGlyph.Foreground = orange; else MicGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
+        if (mic.Count > 0) MicGlyph.Foreground = MicInUse; else MicGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
         MicGlyph.Text = muted ? "\uF781" : "\uE720";   // a slashed microphone while muted
         MicGlyph.Opacity = 1;
         MicButton.ToolTip = (muted ? "Microphone muted" : "Microphone") + (mic.Count > 0 ? " · in use by " + string.Join(", ", mic) : "");
@@ -467,7 +491,7 @@ public partial class MenuBarWindow : OverlayWindow
         var cam = StatusFeed.CameraUsers;
         bool camOff = PrivacyUsage.AccessOff("webcam");
         CameraButton.Visibility = Visibility.Visible;
-        if (cam.Count > 0) CameraGlyph.Foreground = green; else CameraGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
+        if (cam.Count > 0) CameraGlyph.Foreground = CameraInUse; else CameraGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
         CameraSlash.Visibility = camOff ? Visibility.Visible : Visibility.Collapsed;
         CameraGlyph.Opacity = 1;
         CameraButton.ToolTip = (camOff ? "Camera off for all apps" : "Camera") + (cam.Count > 0 ? " · in use by " + string.Join(", ", cam) : "");

@@ -57,6 +57,15 @@ internal sealed partial class FinderWindow
         }
         if (sel.Count == 0 && _undo.Count > 0) menu.Items.Insert(0, Choice("Undo Rename", Undo, "Ctrl+Z"));
 
+        // Where a session starts must be a real folder: the one selected, or the one on show.
+        if (AskClaude.Offered && !IsVirtual)
+        {
+            string here = sel.Count == 0 ? _path : sel.Count == 1 && sel[0].IsDir ? sel[0].Path : null;
+            int terminal = At("Open in Terminal");
+            if (here != null) menu.Items.Insert(terminal >= 0 ? terminal + 1 : menu.Items.Count, Choice(Loc.T("Start Claude Here"), () => AskClaude.Here(here)));
+            else if (files) menu.Items.Insert(At("Show in File Explorer"), Choice(Loc.T("Ask Claude About This"), () => { var (folder, text) = ClaudeLinks.ForFiles(sel.Select(i => i.Path).ToList()); AskClaude.Here(folder, text); }));
+        }
+
         foreach (var sub in menu.Items.OfType<MenuItem>().Where(i => i.HasItems)) sub.Style = SubmenuStyle;
         return menu;
     }

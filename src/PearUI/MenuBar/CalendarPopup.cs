@@ -441,7 +441,7 @@ public sealed class CalendarPopup : BarPopup
 
         string dates;
         if (_evAllDay)
-            dates = _evDate.ToString("yyyyMMdd") + "/" + _evDate.AddDays(1).ToString("yyyyMMdd"); // end is exclusive
+            dates = _evDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + "/" + _evDate.AddDays(1).ToString("yyyyMMdd", CultureInfo.InvariantCulture); // end is exclusive
         else
         {
             if (!DateTime.TryParse(_evStart, CultureInfo.CurrentCulture, out var s) || !DateTime.TryParse(_evEnd, CultureInfo.CurrentCulture, out var e))
@@ -449,7 +449,7 @@ public sealed class CalendarPopup : BarPopup
             var from = _evDate.Date + s.TimeOfDay;
             var to = _evDate.Date + e.TimeOfDay;
             if (to <= from) to = to.AddDays(1) > from && e.TimeOfDay < s.TimeOfDay ? to.AddDays(1) : from.AddHours(1);
-            dates = from.ToString("yyyyMMdd'T'HHmmss") + "/" + to.ToString("yyyyMMdd'T'HHmmss");
+            dates = from.ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture) + "/" + to.ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture);
         }
 
         string url = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + Uri.EscapeDataString(_evTitle.Trim()) +

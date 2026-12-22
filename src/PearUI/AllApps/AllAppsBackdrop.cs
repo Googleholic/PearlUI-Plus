@@ -7,13 +7,14 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using PearUI.Actions;
 
 namespace PearUI.AllApps;
 
 /// <summary>
 /// Launchpad background: the desktop wallpaper, heavily blurred, with only a light darkening, so its
 /// colors glow through like on macOS (instead of a gray frosted panel). The blurred image is rendered
-/// once at low resolution and cached until the wallpaper changes. Without a wallpaper image, the
+/// once at low resolution, away from the UI thread, and cached until the wallpaper changes. Without a wallpaper image, the
 /// window's acrylic glass shows instead.
 /// </summary>
 public sealed partial class AllAppsWindow
@@ -21,7 +22,8 @@ public sealed partial class AllAppsWindow
     private readonly Grid _backdropLayer = new() { IsHitTestVisible = false, ClipToBounds = true };
     private readonly Image _wallpaper = new() { Stretch = Stretch.Fill, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Rectangle _wallpaperTint = new() { Fill = new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)) };
-    private string _wallpaperKey;
+    private string _wallpaperKey;      // the picture on show
+    private string _wallpaperWanted;   // the one being made
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool SystemParametersInfo(uint action, uint param, StringBuilder value, uint winIni);
@@ -53,20 +55,28 @@ public sealed partial class AllAppsWindow
         _wallpaper.Margin = new Thickness(0, -topOffset, 0, 0);
 
         string path = WallpaperPath();
-        if (path == null) { _wallpaper.Source = null; _wallpaperTint.Visibility = Visibility.Collapsed; return; }
+        if (path == null) { _wallpaperWanted = null; _wallpaper.Source = null; _wallpaperTint.Visibility = Visibility.Collapsed; return; }
         _wallpaperTint.Visibility = Visibility.Visible;
 
         string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks + "|" + (int)screenW + "x" + (int)screenH;
-        if (key == _wallpaperKey && _wallpaper.Source != null) return;
-        try
-        {
-            _wallpaper.Source = RenderBlurred(path, screenW / screenH);
-            _wallpaperKey = key;
-        }
-        catch { _wallpaper.Source = null; }
+        if (key == _wallpaperKey && _wallpaper.Source != null) { _wallpaperWanted = null; return; }
+        if (key != _wallpaperWanted) _ = BlurAsync(path, screenW / screenH, key);
     }
 
-    /// <summary>Blur a small copy of the wallpaper (cheap, and it is scaled up smoothly anyway).</summary>
+    /// <summary>Until it is ready the old picture stays, or the window's glass when there is none yet.</summary>
+    private async Task BlurAsync(string path, double screenAspect, string key)
+    {
+        _wallpaperWanted = key;
+        BitmapSource picture = null;
+        try { picture = await WpfThread.Run(() => RenderBlurred(path, screenAspect)); }
+        catch (Exception quiet) { Core.ErrorLog.Note(quiet); }
+        if (_wallpaperWanted != key) return;   // the wallpaper or the screen changed meanwhile
+        _wallpaperWanted = null;
+        _wallpaper.Source = picture;
+        _wallpaperKey = key;
+    }
+
+    /// <summary>Blur a small copy of the wallpaper (it is scaled up smoothly anyway). On any STA thread; the picture is frozen.</summary>
     internal static BitmapSource RenderBlurred(string path, double screenAspect)
     {
         const int w = 480;
@@ -75,7 +85,7 @@ public sealed partial class AllAppsWindow
         var bmp = new BitmapImage();
         bmp.BeginInit();
         bmp.CacheOption = BitmapCacheOption.OnLoad; // don't keep the file locked
-        bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.IgnoreImageCache;   // Windows gives the next wallpaper the same file name
         bmp.UriSource = new Uri(path);
         bmp.DecodePixelWidth = w * 2;
         bmp.EndInit();

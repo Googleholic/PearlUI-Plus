@@ -79,9 +79,34 @@ public sealed class WindowTracker : IDisposable
     public RunningApp ForegroundApp { get; private set; }
 
     public event Action AppsChanged;
+    /// <summary>Another window came to the front, or its title changed. Titles that keep changing are passed on every <see cref="TitleRest"/> only.</summary>
     public event Action ForegroundChanged;
+    /// <summary>The title of the window in front changed: every time, right away. Listeners must be quick.</summary>
+    public event Action ForegroundTitleChanged;
     /// <summary>Raised when the foreground window moves or resizes (used by window controls).</summary>
     public event Action<IntPtr> ForegroundMoved;
+
+    // A terminal with a spinner in its title changes it several times a second, and every listener of ForegroundChanged (bar, Dock, widgets) then works.
+    private const int TitleRest = 1500;   // ms
+    private DispatcherTimer _titleTimer;
+    private long _titleTold = -TitleRest;
+
+    private void OnTitle()
+    {
+        ForegroundTitleChanged?.Invoke();
+        if (_titleTimer.IsEnabled) return;
+        long wait = TitleRest - (Environment.TickCount64 - _titleTold);
+        if (wait <= 0) { TellTitle(); return; }
+        _titleTimer.Interval = TimeSpan.FromMilliseconds(wait);
+        _titleTimer.Start();
+    }
+
+    private void TellTitle()
+    {
+        _titleTimer.Stop();
+        _titleTold = Environment.TickCount64;
+        ForegroundChanged?.Invoke();
+    }
 
     private WindowTracker()
     {
@@ -91,6 +116,8 @@ public sealed class WindowTracker : IDisposable
     public void Start()
     {
         if (_timer != null) return;
+        _titleTimer = new DispatcherTimer(DispatcherPriority.Background);
+        _titleTimer.Tick += (_, _) => TellTitle();
         Hook(Win32.EVENT_SYSTEM_FOREGROUND, Win32.EVENT_SYSTEM_FOREGROUND);
         Hook(Win32.EVENT_SYSTEM_MINIMIZESTART, Win32.EVENT_SYSTEM_MINIMIZEEND);
         Hook(Win32.EVENT_OBJECT_DESTROY, Win32.EVENT_OBJECT_HIDE);
@@ -136,7 +163,12 @@ public sealed class WindowTracker : IDisposable
     private void OnWinEvent(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
         if (idObject != Win32.OBJID_WINDOW || idChild != 0 || hwnd == IntPtr.Zero) return;
+        // Windows calls this directly: an error in anything that listens would otherwise end PearUI.
+        try { Handle(ev, hwnd); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+    }
 
+    private void Handle(uint ev, IntPtr hwnd)
+    {
         switch (ev)
         {
             case Win32.EVENT_SYSTEM_FOREGROUND:
@@ -147,7 +179,7 @@ public sealed class WindowTracker : IDisposable
                 if (hwnd == ForegroundWindow) ForegroundMoved?.Invoke(hwnd);
                 break;
             case Win32.EVENT_OBJECT_NAMECHANGE:
-                if (hwnd == ForegroundWindow) ForegroundChanged?.Invoke();
+                if (hwnd == ForegroundWindow) OnTitle();
                 break;
             default:
                 // Only top-level windows matter; ignore the flood of child-window events.
@@ -185,8 +217,12 @@ public sealed class WindowTracker : IDisposable
             ForegroundApp = Describe(hwnd, pid);
         }
         WatchMoves(ForegroundWindow);
+        _titleTimer?.Stop();   // everyone hears about this window now
         ForegroundChanged?.Invoke();
     }
+
+    /// <summary>The list of installed apps is there, or was read again: names looked up before may be better now.</summary>
+    public void ForgetNames() => _nameCache.Clear();
 
     /// <summary>Re-enumerates windows; raises AppsChanged if anything relevant changed.</summary>
     public void Refresh()
@@ -213,9 +249,10 @@ public sealed class WindowTracker : IDisposable
             return true;
         }, IntPtr.Zero);
 
+        // Which windows, not only how many: a splash screen that makes way for the real window is a change too.
         // Stable ordering: order of first appearance is Z-order; sort by name to avoid jumping icons.
         var list = order.Select(k => apps[k]).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        string sig = string.Join("|", list.Select(a => a.Key + ":" + a.Windows.Count + ":" + a.Windows.Count(w => w.Minimized)));
+        string sig = string.Join("|", list.Select(a => a.Key + ":" + string.Join(",", a.Windows.OrderBy(w => w.Hwnd.ToInt64()).Select(w => w.Hwnd + (w.Minimized ? "m" : "")))));
         Apps = list;
         if (sig != _lastSignature)
         {
@@ -604,5 +641,6 @@ public sealed class WindowTracker : IDisposable
         _hooks.Clear();
         WatchMoves(IntPtr.Zero);
         _timer?.Stop();
+        _titleTimer?.Stop();
     }
 }

@@ -209,9 +209,10 @@ internal sealed class ShotCapture : Window
         using (var piece = _shot.Clone(new System.Drawing.Rectangle((int)part.X, (int)part.Y, (int)part.W, (int)part.H), System.Drawing.Imaging.PixelFormat.Format32bppRgb))
             picture = ShotStore.FromGdi(piece);
         Cancel();
-        var saving = Task.Run(() => ShotStore.SaveNew(picture));
+        var png = ShotStore.PngAsync(picture);   // once, for the file and the clipboard
+        var saving = ShotStore.SaveAsync(picture, null, png);
         ShotPreview.Show(picture, saving, screen, scale);
-        bool copied = await ShotStore.CopyAsync(picture);
+        bool copied = await ShotStore.CopyAsync(picture, png);
         try { await saving; }
         catch (Exception ex) { ShortcutToast.Show(Loc.T("Screenshot"), Loc.F("It could not be saved: {0}", ex.Message)); return; }
         if (!copied) ShortcutToast.Show(Loc.T("Screenshot"), Loc.T("Saved, but another app is using the clipboard."));

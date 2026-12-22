@@ -91,7 +91,7 @@ internal sealed class NetworkWidget : WidgetContent
         _up.Text = u;
         if (IsMedium)
         {
-            var net = SystemStatus.GetNetwork();
+            var net = SystemStatus.GetNetworkCached();
             _name.Text = net.Connected ? net.Name ?? Loc.T("Connected") : Loc.T("Not connected");
         }
         AccessibleName = Loc.F("Network widget, download {0} megabits per second, upload {1}", d, u);

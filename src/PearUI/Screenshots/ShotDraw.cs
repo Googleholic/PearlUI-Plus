@@ -14,6 +14,8 @@ internal sealed class ShotDraw
     private readonly double _scale;
     private readonly Dictionary<Area, (ImageSource Small, Brush Average)> _blurred = new();
 
+    private byte[] _strip = Array.Empty<byte>();   // used again for every blur box: dragging one out measures it on each mouse move
+
     public ShotDraw(BitmapSource picture, double scale) { _picture = picture; _scale = scale; }
 
     private static Color ToColor(uint argb) => Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
@@ -100,15 +102,19 @@ internal sealed class ShotDraw
         int w = (int)part.W, h = (int)part.H, square = ShotMath.BlurSquare(w, h, _scale);
         int across = Math.Max(1, (int)Math.Ceiling(w / (double)square)), down = Math.Max(1, (int)Math.Ceiling(h / (double)square));
         var source = _picture.Format == PixelFormats.Pbgra32 || _picture.Format == PixelFormats.Bgr32 ? _picture : new FormatConvertedBitmap(_picture, PixelFormats.Pbgra32, null, 0);
-        var pixels = new byte[w * h * 4];
-        source.CopyPixels(new Int32Rect((int)part.X, (int)part.Y, w, h), pixels, w * 4, 0);
+        const int Rows = 16;   // read a few rows at a time, not a copy of the whole part
+        if (_strip.Length < w * Rows * 4) _strip = new byte[w * Rows * 4];
+        var pixels = _strip;
         var sums = new long[across * down * 4];
         for (int y = 0; y < h; y++)
+        {
+            if (y % Rows == 0) source.CopyPixels(new Int32Rect((int)part.X, (int)part.Y + y, w, Math.Min(Rows, h - y)), pixels, w * 4, 0);
             for (int x = 0, row = y * down / h * across; x < w; x++)
             {
-                int cell = (row + x * across / w) * 4, i = (y * w + x) * 4;
+                int cell = (row + x * across / w) * 4, i = (y % Rows * w + x) * 4;
                 sums[cell] += pixels[i]; sums[cell + 1] += pixels[i + 1]; sums[cell + 2] += pixels[i + 2]; sums[cell + 3]++;
             }
+        }
         var small = new byte[across * down * 4];
         long b = 0, g = 0, r = 0, n = 0;
         for (int c = 0; c < sums.Length; c += 4)

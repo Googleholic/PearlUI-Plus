@@ -1,9 +1,5 @@
 using System.ComponentModel;
-using System.Data;
-using System.Data.OleDb;
 using System.Globalization;
-using System.IO;
-using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media;
 using PearUI.Core;
@@ -30,6 +26,7 @@ public sealed class SearchResult : INotifyPropertyChanged
     internal SearchActions.Question Confirm { get; init; }
     /// <summary>Puts this in the search field instead of closing search: there is more to type.</summary>
     internal string Fill { get; init; }
+    internal bool FromFiles { get; init; }
 
     public ImageSource Icon
     {
@@ -117,14 +114,14 @@ public static class SearchProviders
         if (query.Length == 0) return results;
 
         // Calculator
-        var calc = TryCalculate(query);
+        var calc = Calculator.TryCalculate(query);
         if (calc != null)
         {
             string value = calc;
             results.Add(new SearchResult
             {
                 Title = "= " + value, Subtitle = query + "   (Enter to copy)", Category = "Calculator", Glyph = "", Score = 200,
-                Execute = () => Clipboard.SetText(value),
+                Execute = () => SearchActions.Copy(value),
             });
         }
 
@@ -166,78 +163,14 @@ public static class SearchProviders
         var top = results.OrderByDescending(r => r.Score).Take(12).ToList();
         SearchActions.AddTo(top, query, front);
 
-        // Web search fallback is always last.
+        // Asking Claude and searching the web are always last.
+        if (SearchClaude.Last(query) is { } ask) top.Add(ask);
         string q = query;
         top.Add(new SearchResult
         {
             Title = $"Search the web for “{query}”", Category = "Web", Glyph = "", Score = 1,
-            Execute = () => Launch.Open("https://www.bing.com/search?q=" + Uri.EscapeDataString(q)),
+            Execute = () => Launch.Open(WebSearch.For(q, SettingsStore.Current.SearchEngine, SettingsStore.Current.SearchEngineAddress)),
         });
         return top;
-    }
-
-    private static readonly Regex MathChars = new(@"^[\d\s\.\,\+\-\*/\(\)%\^x×÷]+$", RegexOptions.Compiled);
-
-    public static string TryCalculate(string q)
-    {
-        if (!MathChars.IsMatch(q) || !q.Any(c => "+-*/%^x×÷".Contains(c)) || !q.Any(char.IsDigit)) return null;
-        string expr = q.Replace('×', '*').Replace('x', '*').Replace('÷', '/').Replace(",", "");
-        try
-        {
-            expr = ExpandPower(expr);
-            var result = new DataTable().Compute(expr, null);
-            if (result == null || result is DBNull) return null;
-            double d = Convert.ToDouble(result, CultureInfo.InvariantCulture);
-            if (double.IsNaN(d) || double.IsInfinity(d)) return null;
-            return Math.Round(d, 10).ToString("#,0.##########", CultureInfo.CurrentCulture);
-        }
-        catch { return null; }
-    }
-
-    /// <summary>DataTable.Compute has no '^'; evaluate simple "a^b" pairs up front.</summary>
-    private static string ExpandPower(string expr)
-    {
-        var rx = new Regex(@"(\d+(?:\.\d+)?)\s*\^\s*(\d+(?:\.\d+)?)");
-        while (rx.IsMatch(expr))
-            expr = rx.Replace(expr, m => Math.Pow(double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
-                double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture), 1);
-        return expr;
-    }
-
-    /// <summary>Queries the Windows Search index for files in the user's profile.</summary>
-    public static List<SearchResult> Files(string query, CancellationToken ct)
-    {
-        var list = new List<SearchResult>();
-        query = query.Trim();
-        if (query.Length < 2) return list;
-        string term = new string(query.Where(c => c != '"' && c != '\'' && c != '*').ToArray()).Trim();
-        if (term.Length < 2) return list;
-
-        string scope = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).Replace('\\', '/');
-        string sql = "SELECT TOP 8 System.ItemPathDisplay, System.ItemNameDisplay, System.ItemTypeText FROM SYSTEMINDEX " +
-                     $"WHERE SCOPE='file:{scope.Replace("'", "''")}' AND CONTAINS(System.FileName, '\"{term}*\"') " +
-                     "ORDER BY System.DateModified DESC";
-        try
-        {
-            using var conn = new OleDbConnection("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';");
-            conn.Open();
-            using var cmd = new OleDbCommand(sql, conn);
-            using var reader = cmd.ExecuteReader();
-            while (reader != null && reader.Read())
-            {
-                if (ct.IsCancellationRequested) break;
-                string path = reader.IsDBNull(0) ? null : reader.GetString(0);
-                if (path == null) continue;
-                string name = reader.IsDBNull(1) ? Path.GetFileName(path) : reader.GetString(1);
-                string type = reader.IsDBNull(2) ? "File" : reader.GetString(2);
-                list.Add(new SearchResult
-                {
-                    Title = name, Subtitle = path, Category = type, IconSource = path, RevealPath = path, Score = 5,
-                    Execute = () => Launch.Open(path),
-                });
-            }
-        }
-        catch { /* Windows Search not available */ }
-        return list;
     }
 }

@@ -21,6 +21,7 @@ if ($Remove)
     Get-AppxPackage $name | Remove-AppxPackage
     Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq $subject | Remove-Item
     Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq $subject | Remove-Item
+    Remove-Item (Join-Path $env:TEMP 'pearui-test.pfx'), (Join-Path $env:TEMP 'pearui-test.cer') -ErrorAction SilentlyContinue   # left by older versions of this script
     Write-Host 'Removed the test package and certificate.'
     return
 }
@@ -40,7 +41,8 @@ Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedP
 
 $args = @{ IdentityName = $name; Publisher = $subject; PublisherDisplayName = 'PearUI Test'; PfxPath = $pfx; PfxPassword = 'pearui-test' }
 if ($SkipNative) { $args.SkipNative = $true }
-& (Join-Path $here 'build-msix.ps1') @args
+try { & (Join-Path $here 'build-msix.ps1') @args }
+finally { Remove-Item $pfx, $cer -ErrorAction SilentlyContinue }   # the private key stays in the certificate store only
 
 $msix = Get-ChildItem (Join-Path $root 'dist') -Filter 'PearUI-*.msix' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Get-Process PearUI -ErrorAction SilentlyContinue | Stop-Process -Force   # the installer build, if it is running

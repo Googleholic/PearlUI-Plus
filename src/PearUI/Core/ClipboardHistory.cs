@@ -397,18 +397,39 @@ public sealed class ClipboardHistory
     private void OnSaveTick(object sender, EventArgs e)
     {
         _saveTimer.Stop();
-        SaveNow();
+        Save(wait: false);
     }
 
-    public void SaveNow()
+    private readonly object _writing = new();
+    private int _saves, _written;
+
+    /// <summary>Saves and waits until it is on the disk: for quitting.</summary>
+    public void SaveNow() => Save(wait: true);
+
+    private void Save(bool wait)
     {
         if (!_loaded || !SavedFile.MayOverwrite(_fileState)) return;
         try
         {
-            Directory.CreateDirectory(SettingsStore.Folder);
-            var json = JsonSerializer.Serialize(_items);
-            File.WriteAllBytes(FilePath, ProtectedData.Protect(Encoding.UTF8.GetBytes(json), null, DataProtectionScope.CurrentUser));
+            var json = JsonSerializer.Serialize(_items);   // here, on the thread that changes the list; encrypting and writing can happen elsewhere
+            int number = ++_saves;
+            if (wait) Write(json, number); else Task.Run(() => Write(json, number));
         }
         catch (Exception quiet) { ErrorLog.Note(quiet); }
+    }
+
+    private void Write(string json, int number)
+    {
+        lock (_writing)
+        {
+            if (number < _written) return;   // a newer list is saved already
+            try
+            {
+                Directory.CreateDirectory(SettingsStore.Folder);
+                AtomicFile.Write(FilePath, ProtectedData.Protect(Encoding.UTF8.GetBytes(json), null, DataProtectionScope.CurrentUser));
+                _written = number;
+            }
+            catch (Exception quiet) { ErrorLog.Note(quiet); }
+        }
     }
 }

@@ -14,24 +14,26 @@ public sealed record ICalItem(string Subject, DateTime Start, DateTime End, bool
 public sealed record ICalExpansionResult(List<ICalItem> Items, string Error);
 
 /// <summary>
-/// A parsed feed that is safe to expand. Two kinds of repeating component have been taken out:
-/// those repeating every second or minute, because Ical.Net walks every repetition from the event's start to the
+/// A parsed feed that is safe to expand. Three kinds of component have been taken out: those with a time zone nobody knows
+/// (one such event would fail the whole feed); those repeating every second or minute, because Ical.Net walks every repetition from the event's start to the
 /// requested date before returning anything, and that walk can't be interrupted (from 1900 that is billions of steps);
 /// and those whose rule never produces a date, because Ical.Net merges every event's occurrences into one ordered
 /// list, so one such rule would otherwise fail the whole feed. Only <see cref="ICalExpansion.Parse"/> makes one.
 /// </summary>
 public sealed class ICalParsed
 {
-    internal ICalParsed(Calendar calendar, bool droppedTooFrequent, bool droppedNeverHappens)
+    internal ICalParsed(Calendar calendar, bool droppedTooFrequent, bool droppedNeverHappens, bool droppedUnknownZone)
     {
         Calendar = calendar;
         DroppedTooFrequent = droppedTooFrequent;
         DroppedNeverHappens = droppedNeverHappens;
+        DroppedUnknownZone = droppedUnknownZone;
     }
 
     public Calendar Calendar { get; }
     public bool DroppedTooFrequent { get; }
     public bool DroppedNeverHappens { get; }
+    public bool DroppedUnknownZone { get; }
 }
 
 /// <summary>
@@ -52,6 +54,7 @@ public static class ICalExpansion
     public const string NeverHappensMessage = "A repeating event in this calendar never happens, so some events may be missing.";
     public const string TooSlowMessage = "This calendar took too long to read, so its events aren't shown.";
     public const string TooFrequentMessage = "Events that repeat every minute or second aren't shown.";
+    public const string UnknownZoneMessage = "Events in a time zone this PC doesn't know aren't shown.";
 
     // Ical.Net 5.2.4: Calendar.GetOccurrences(CalDateTime? startTime, EvaluationOptions? options); with
     // MaxUnmatchedIncrementsLimit set, a rule that goes that many steps without a date throws
@@ -73,11 +76,13 @@ public static class ICalExpansion
     {
         if (text == null || !text.Contains("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("not an iCal feed");
         var cal = Calendar.Load(text);
+        var unknownZone = cal.Children.OfType<IRecurringComponent>().Where(HasUnknownZone).ToList();
+        foreach (var c in unknownZone) cal.Children.Remove(c);
         var repeating = cal.Children.OfType<IRecurringComponent>().Where(c => Rules(c).Any()).ToList();
         var tooFrequent = repeating.Where(IsTooFrequent).ToList();
         var neverHappens = repeating.Except(tooFrequent).Where(NeverHappens).ToList();
         foreach (var c in tooFrequent.Concat(neverHappens)) cal.Children.Remove(c);
-        return new ICalParsed(cal, tooFrequent.Count > 0, neverHappens.Count > 0);
+        return new ICalParsed(cal, tooFrequent.Count > 0, neverHappens.Count > 0, unknownZone.Count > 0);
     }
 
     // Every RRULE, read the way Ical.Net's obsolete RecurrenceRules getter reads them (the newer RecurrenceRule
@@ -87,6 +92,19 @@ public static class ICalExpansion
 
     private static bool IsTooFrequent(IRecurringComponent c) =>
         Rules(c).Any(r => r.Frequency is FrequencyType.Secondly or FrequencyType.Minutely);
+
+    /// <summary>Every date in it with a time zone is turned into UTC once. Which error comes for an unknown zone is up to Ical.Net and NodaTime.</summary>
+    private static bool HasUnknownZone(IRecurringComponent c)
+    {
+        try
+        {
+            foreach (string name in new[] { "DTSTART", "DTEND", "DUE", "RECURRENCE-ID" })
+                foreach (var d in c.Properties.GetMany<CalDateTime>(name))
+                    if (d?.TzId != null) _ = d.AsUtc;
+            return false;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return true; }
+    }
 
     /// <summary>True when the component's first occurrence can't be found within the step limit (or before the year 9999).</summary>
     private static bool NeverHappens(IRecurringComponent c)
@@ -116,7 +134,7 @@ public static class ICalExpansion
     public static ICalExpansionResult Expand(ICalParsed feed, DateTime from, DateTime to, CancellationToken token = default)
     {
         var items = new List<ICalItem>();
-        string error = feed.DroppedNeverHappens ? NeverHappensMessage : feed.DroppedTooFrequent ? TooFrequentMessage : null;
+        string error = feed.DroppedNeverHappens ? NeverHappensMessage : feed.DroppedTooFrequent ? TooFrequentMessage : feed.DroppedUnknownZone ? UnknownZoneMessage : null;
         try
         {
             foreach (var o in feed.Calendar.GetOccurrences(new CalDateTime(DateTime.SpecifyKind(from, DateTimeKind.Unspecified)), Options()))

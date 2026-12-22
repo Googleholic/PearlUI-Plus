@@ -48,8 +48,7 @@ public static class PortalCheck
             try
             {
                 using var res = await http.GetAsync(RedirectUrl).ConfigureAwait(false);
-                string page = res.Headers.Location?.ToString();
-                if (!string.IsNullOrWhiteSpace(page)) return (false, page);
+                return (false, PortalPage.From(res.Headers.Location, RedirectUrl));
             }
             catch (Exception quiet) { ErrorLog.Note(quiet); }
             return (false, RedirectUrl);

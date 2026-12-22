@@ -81,10 +81,8 @@ internal static class ScreenBrightness
         });
     }
 
-    /// <summary>Monitors known to reset when told their brightness. SAM7797: Samsung Odyssey G91SD (OLED G9), seen to drop off at every command.</summary>
-    private static readonly string[] Never = { "SAM7797" };
-
-    private static bool MayTell(string id) => !Never.Contains(id) && !SettingsStore.Current.MonitorsWithoutBrightness.Contains(id);
+    /// <summary>Not one that failed before. Whether a monitor may be spoken to at all is checked in <see cref="WithMonitor"/>, the only way to one.</summary>
+    private static bool MayTell(string id) => id != null && !SettingsStore.Current.MonitorsWithoutBrightness.Contains(id);
 
     /// <summary>The first command to a monitor is a trial. It is written down as failed beforehand, so that whatever happens next, a monitor that does not obey gets no second one.</summary>
     private static void Tell(Forms.Screen screen, Display d, int v)
@@ -122,12 +120,19 @@ internal static class ScreenBrightness
     });
 
     /// <summary>The maker and model, like SAM7797.</summary>
-    private static string MonitorId(Forms.Screen screen)
+    private static string MonitorId(Forms.Screen screen) => MonitorIds(screen.DeviceName).FirstOrDefault();
+
+    /// <summary>Every monitor on a display: more than one when it is mirrored.</summary>
+    private static List<string> MonitorIds(string display)
     {
-        var d = new DisplayDevice { Size = Marshal.SizeOf<DisplayDevice>() };
-        if (!EnumDisplayDevices(screen.DeviceName, 0, ref d, 0)) return null;
-        var parts = (d.Id ?? "").Split('\\');   // MONITOR\SAM7797\{...}
-        return parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null;
+        var ids = new List<string>();
+        for (uint i = 0; i < 16; i++)
+        {
+            var d = new DisplayDevice { Size = Marshal.SizeOf<DisplayDevice>() };
+            if (!EnumDisplayDevices(display, i, ref d, 0)) break;
+            ids.Add(MonitorRule.IdOf(d.Id));
+        }
+        return ids;
     }
 
     /// <summary>Displays were added, removed or moved: find out again how each one is controlled. A dimmed one stays dimmed.</summary>
@@ -146,7 +151,7 @@ internal static class ScreenBrightness
         d.Found = true;
         uint min = 0, now = 0, max = 0;
         string id = MonitorId(screen);
-        if (id == null || MayTell(id))
+        if (MayTell(id))
         // The odd request gets lost on the cable, so one failure is no answer.
         for (int i = 0; i < 3; i++)
             if (WithMonitor(screen, h => GetMonitorBrightness(h, out min, out now, out max)) && max > min)
@@ -165,7 +170,11 @@ internal static class ScreenBrightness
     {
         var b = screen.Bounds;
         IntPtr m = MonitorFromPoint(new Win32.POINT { X = b.Left + b.Width / 2, Y = b.Top + b.Height / 2 }, 0);
-        if (m == IntPtr.Zero || !GetNumberOfPhysicalMonitorsFromHMONITOR(m, out uint n) || n == 0) return false;
+        // The screen may have been unplugged or moved since we were asked: only go on when this is still the same display, and only when
+        // every monitor on it may be spoken to.
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (m == IntPtr.Zero || !GetMonitorInfo(m, ref info) || info.Device != screen.DeviceName || !MonitorRule.MayUseCable(MonitorIds(info.Device))) return false;
+        if (!GetNumberOfPhysicalMonitorsFromHMONITOR(m, out uint n) || n == 0) return false;
         var all = new PhysicalMonitor[n];
         if (!GetPhysicalMonitorsFromHMONITOR(m, n, all)) return false;
         try
@@ -255,6 +264,16 @@ internal static class ScreenBrightness
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public Win32.RECT Area, Work;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevices(string device, uint index, ref DisplayDevice found, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProp(IntPtr window, string name, IntPtr value);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(Win32.POINT p, uint flags);

@@ -22,9 +22,15 @@ internal static class Updater
     private static readonly string Repo = string.IsNullOrEmpty(ForkRepo) ? "guruswarupa/PearUI" : ForkRepo;
     private static readonly HttpClient Http = CreateClient();
 
-    // For testing the update flow against a local server. Not used in normal operation.
-    private static string ApiUrl => Environment.GetEnvironmentVariable("PEARUI_UPDATE_API") ?? $"https://api.github.com/repos/{Repo}/releases/latest";
-    private static bool IsTestServer => Environment.GetEnvironmentVariable("PEARUI_UPDATE_API") != null;
+    // For testing the update flow against a local server. Not in the app people install: a setting that any program can change must not decide where
+    // updates come from.
+#if DEBUG || PEARUI_TESTS
+    private static string TestServer => Environment.GetEnvironmentVariable("PEARUI_UPDATE_API");
+#else
+    private static string TestServer => null;
+#endif
+    private static string ApiUrl => TestServer ?? $"https://api.github.com/repos/{Repo}/releases/latest";
+    private static bool IsTestServer => TestServer != null;
 
     private static HttpClient CreateClient()
     {
@@ -46,8 +52,8 @@ internal static class Updater
     /// <summary>True when the newest release's installer may replace this copy: only for our own releases, the original's would undo our changes.</summary>
     public static bool CanSelfUpdate => !string.IsNullOrEmpty(ForkRepo);
 
-    /// <summary>Where to report a problem with this copy: never to the original project for a fork's release.</summary>
-    public static string IssuesUrl => CanSelfUpdate ? $"https://github.com/{Repo}" : ProjectInfo.RepoUrl + "/issues/new/choose";
+    /// <summary>Where to report a problem with this copy: never to the original project.</summary>
+    public static string IssuesUrl => ForkVersion.RepoUrl + "/issues/new/choose";
 
     /// <summary>The newest release if it is newer than this app, otherwise null. Throws when GitHub can't be reached.</summary>
     public static async Task<ReleaseInfo> CheckAsync(CancellationToken ct = default)
@@ -127,13 +133,31 @@ internal static class Updater
         catch { return ""; }
     }
 
+    private const string FolderName = "PearUI-update";
+
+    // The installers that passed their check, and the checksum they passed with: looked at again just before one is run.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Checked = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Downloads the installer to a temporary folder and checks its size and checksum. Returns its path.</summary>
     public static async Task<string> DownloadAsync(ReleaseInfo release, IProgress<double> progress, CancellationToken ct = default)
     {
-        if (!IsTestServer && !IsTrustedHost(new Uri(release.AssetUrl).Host)) throw new InvalidOperationException("The update is not hosted on GitHub.");
+        if (!IsTestServer && !IsTrustedHost(new Uri(release.AssetUrl).Host)) throw new InvalidOperationException(Loc.T("The update is not hosted on GitHub."));
 
-        string dir = Path.Combine(Path.GetTempPath(), "PearUI-update");
-        Directory.CreateDirectory(dir);
+        // GitHub gives every release file a checksum. Without one there is nothing to check the installer against, so it is not run.
+        if (string.IsNullOrEmpty(release.Sha256)) throw new InvalidDataException(Loc.T("This update has no checksum to check it with, so it was not installed."));
+
+        // A new folder each time, with a name nobody can know beforehand: nothing can be waiting in it.
+        string dir = Directory.CreateTempSubdirectory(FolderName + "-").FullName;
+        try { return await DownloadToAsync(dir, release, progress, ct); }
+        catch
+        {
+            try { Directory.Delete(dir, true); } catch (Exception quiet) { ErrorLog.Note(quiet); }
+            throw;
+        }
+    }
+
+    private static async Task<string> DownloadToAsync(string dir, ReleaseInfo release, IProgress<double> progress, CancellationToken ct)
+    {
         string file = Path.Combine(dir, Path.GetFileName(release.AssetName));
         string part = file + ".part";
 
@@ -141,32 +165,37 @@ internal static class Updater
         {
             resp.EnsureSuccessStatusCode();
             string finalHost = resp.RequestMessage?.RequestUri?.Host ?? "";
-            if (!IsTestServer && !IsTrustedHost(finalHost)) throw new InvalidOperationException("The update was redirected away from GitHub.");
+            if (!IsTestServer && !IsTrustedHost(finalHost)) throw new InvalidOperationException(Loc.T("The update was redirected away from GitHub."));
 
             long total = resp.Content.Headers.ContentLength ?? release.AssetSize;
             await using var src = await resp.Content.ReadAsStreamAsync(ct);
             await using var dst = File.Create(part);
             var buffer = new byte[81920];
-            long done = 0; int read;
-            while ((read = await src.ReadAsync(buffer, ct)) > 0)
+            long done = 0;
+            using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            while (true)
             {
+                // The client's own time limit ends with the headers: without this a connection that goes quiet would hang the update for ever.
+                stall.CancelAfter(TimeSpan.FromSeconds(60));
+                int read;
+                try { read = await src.ReadAsync(buffer, stall.Token); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(Loc.T("The download stopped. Check the internet connection and try again.")); }
+                if (read == 0) break;
                 await dst.WriteAsync(buffer.AsMemory(0, read), ct);
                 done += read;
                 if (total > 0) progress?.Report((double)done / total);
             }
         }
 
-        // The file must be the size GitHub reported and match its checksum when one is published.
+        // The file must be the size GitHub reported and match its checksum.
         var info = new FileInfo(part);
-        if (release.AssetSize > 0 && info.Length != release.AssetSize) { TryDelete(part); throw new InvalidDataException("The download is incomplete."); }
-        if (!string.IsNullOrEmpty(release.Sha256))
-        {
-            string actual;
-            await using (var fs = File.OpenRead(part)) actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct));
-            if (!actual.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase)) { TryDelete(part); throw new InvalidDataException("The download does not match its checksum."); }
-        }
+        if (release.AssetSize > 0 && info.Length != release.AssetSize) throw new InvalidDataException(Loc.T("The download is incomplete."));
+        string actual;
+        await using (var fs = File.OpenRead(part)) actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct));
+        if (!actual.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(Loc.T("The download does not match its checksum."));
 
         File.Move(part, file, true);
+        Checked[file] = actual;
         return file;
     }
 
@@ -180,6 +209,7 @@ internal static class Updater
     /// </summary>
     public static void RunInstaller(string installer)
     {
+        using var held = OpenChecked(installer);   // nobody can change or replace it until it has started
         var psi = new ProcessStartInfo(installer) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(installer)! };
         psi.ArgumentList.Add("/VERYSILENT");
         psi.ArgumentList.Add("/SUPPRESSMSGBOXES");
@@ -189,16 +219,27 @@ internal static class Updater
         Process.Start(psi);
     }
 
+    /// <summary>Opens an installer from <see cref="DownloadAsync"/> so that it can't be written to, after checking that it is still the same file.</summary>
+    internal static FileStream OpenChecked(string installer)
+    {
+        var file = new FileStream(installer, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            if (Checked.TryGetValue(installer, out var sha) && Convert.ToHexString(SHA256.HashData(file)) == sha) return file;
+            throw new InvalidDataException(Loc.T("The download does not match its checksum."));
+        }
+        catch { file.Dispose(); throw; }
+    }
+
     /// <summary>Removes installers left over from earlier updates.</summary>
     public static void CleanUp()
     {
         try
         {
-            string dir = Path.Combine(Path.GetTempPath(), "PearUI-update");
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            foreach (string dir in Directory.EnumerateDirectories(Path.GetTempPath(), FolderName + "*"))
+                if (Path.GetFileName(dir) == FolderName || Path.GetFileName(dir).StartsWith(FolderName + "-", StringComparison.Ordinal))
+                    try { Directory.Delete(dir, true); } catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
         catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
-
-    private static void TryDelete(string path) { try { File.Delete(path); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
 }

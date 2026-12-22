@@ -2,7 +2,8 @@
 
   <!-- Tests for PearUI's pure logic. The app is a WinExe full of WPF, WinForms and P/Invoke, so instead of referencing it
        this project compiles the plain-C# files it tests straight from src (see the Linked items). A file listed here
-       must stay free of WPF, WinForms, P/Invoke and SettingsStore, which keeps that logic easy to test. -->
+       must stay free of WPF, WinForms, P/Invoke and SettingsStore, which keeps that logic easy to test.
+       Settings.cs, ErrorLog.cs and Updater.cs are the exception: TestSupport.cs gives them a folder of their own and the few names they need. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>disable</Nullable>
@@ -10,6 +11,7 @@
     <IsPackable>false</IsPackable>
     <NoWarn>$(NoWarn);CA1416</NoWarn> <!-- FolderDefault uses the registry: these tests only run on Windows -->
     <IsTestProject>true</IsTestProject>
+    <DefineConstants>$(DefineConstants);PEARUI_TESTS</DefineConstants> <!-- the linked Updater may ask a server on this PC -->
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,14 +34,25 @@
     <Compile Include="..\..\src\PearUI\Core\SavedFile.cs" Link="Linked\SavedFile.cs" />
     <Compile Include="..\..\src\PearUI\Core\ShelfStore.cs" Link="Linked\ShelfStore.cs" />
     <Compile Include="..\..\src\PearUI\Core\ICalDownload.cs" Link="Linked\ICalDownload.cs" />
+    <Compile Include="..\..\src\PearUI\Core\SameProgram.cs" Link="Linked\SameProgram.cs" />
     <Compile Include="..\..\src\PearUI\Core\ICalExpansion.cs" Link="Linked\ICalExpansion.cs" />
     <Compile Include="..\..\src\PearUI\MenuBar\ClockPlacement.cs" Link="Linked\ClockPlacement.cs" />
     <Compile Include="..\..\src\PearUI\Core\EnergySaverState.cs" Link="Linked\EnergySaverState.cs" />
     <Compile Include="..\..\src\PearUI\Shell\HotCornerGeometry.cs" Link="Linked\HotCornerGeometry.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\ShellSelection.cs" Link="Linked\ShellSelection.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\SnapCycle.cs" Link="Linked\SnapCycle.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\ShortcutRules.cs" Link="Linked\ShortcutRules.cs" />
     <Compile Include="..\..\src\PearUI\Core\BadgeText.cs" Link="Linked\BadgeText.cs" />
     <Compile Include="..\..\src\PearUI\Core\ChangeGate.cs" Link="Linked\ChangeGate.cs" />
     <Compile Include="..\..\src\PearUI\Core\AppMerge.cs" Link="Linked\AppMerge.cs" />
     <Compile Include="..\..\src\PearUI\Core\SafeFile.cs" Link="Linked\SafeFile.cs" />
+    <Compile Include="..\..\src\PearUI\Core\LaterSave.cs" Link="Linked\LaterSave.cs" />
+    <Compile Include="..\..\src\PearUI\Core\Settings.cs" Link="Linked\Settings.cs" />
+    <Compile Include="..\..\src\PearUI\Core\ErrorLog.cs" Link="Linked\ErrorLog.cs" />
+    <Compile Include="..\..\src\PearUI\Core\Updater.cs" Link="Linked\Updater.cs" />
+    <Compile Include="..\..\src\PearUI\Core\NotificationDatabase.cs" Link="Linked\NotificationDatabase.cs" />
+    <Compile Include="..\..\src\PearUI\Core\MonitorRule.cs" Link="Linked\MonitorRule.cs" />
+    <Compile Include="..\..\src\PearUI\Core\PortalPage.cs" Link="Linked\PortalPage.cs" />
     <Compile Include="..\..\src\PearUI\Core\TrimPolicy.cs" Link="Linked\TrimPolicy.cs" />
     <Compile Include="..\..\src\PearUI\Core\EfficiencyPolicy.cs" Link="Linked\EfficiencyPolicy.cs" />
     <Compile Include="..\..\src\PearUI\Core\InputSourceLabel.cs" Link="Linked\InputSourceLabel.cs" />
@@ -52,6 +65,18 @@
     <Compile Include="..\..\src\PearUI\MenuBar\Activities\ActivityPick.cs" Link="Linked\ActivityPick.cs" />
     <Compile Include="..\..\src\PearUI\MenuBar\Activities\TimeLeft.cs" Link="Linked\TimeLeft.cs" />
     <Compile Include="..\..\src\PearUI\MenuBar\Activities\PartialDownload.cs" Link="Linked\PartialDownload.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\ClaudeUsage\UsageModel.cs" Link="Linked\ClaudeUsage\UsageModel.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\ClaudeUsage\UsageLedger.cs" Link="Linked\ClaudeUsage\UsageLedger.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\ClaudeUsage\UsageText.cs" Link="Linked\ClaudeUsage\UsageText.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\ClaudeUsage\ClaudeAccount.cs" Link="Linked\ClaudeUsage\ClaudeAccount.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\ClaudeUsage\LocalMeter.cs" Link="Linked\ClaudeUsage\LocalMeter.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\ClaudeUsage\Sessions.cs" Link="Linked\ClaudeUsage\Sessions.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\OledCarePlan.cs" Link="Linked\OledCarePlan.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\Vpn\VpnModel.cs" Link="Linked\VpnModel.cs" />
+    <Compile Include="..\..\src\PearUI\ControlCenter\AutoFocusPolicy.cs" Link="Linked\AutoFocusPolicy.cs" />
+    <Compile Include="..\..\src\PearUI\Widgets\WidgetCover.cs" Link="Linked\WidgetCover.cs" />
+    <Compile Include="..\..\src\PearUI\WindowControls\HookCopy.cs" Link="Linked\HookCopy.cs" />
+    <Compile Include="..\..\src\PearUI\MenuBar\ExternalItemFiles.cs" Link="Linked\ExternalItemFiles.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -77,6 +102,36 @@
     <Compile Include="..\..\src\PearUI\Finder\RenameJournal.cs" Link="Linked\RenameJournal.cs" />
     <Compile Include="..\..\src\PearUI\Finder\CloudFiles.cs" Link="Linked\CloudFiles.cs" />
     <Compile Include="..\..\src\PearUI\Screenshots\ShotModel.cs" Link="Linked\ShotModel.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\ReelViewDetails.cs" Link="Linked\ReelViewDetails.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\ReelViewArgs.cs" Link="Linked\ReelViewArgs.cs" />
+    <Compile Include="..\..\src\PearUI\Shell\ReelViewSafeArea.cs" Link="Linked\ReelViewSafeArea.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\WebMark.cs" Link="Linked\WebMark.cs" />
+    <Compile Include="..\..\src\PearUI\ActivityMonitor\QuitRules.cs" Link="Linked\QuitRules.cs" />
+    <Compile Include="..\..\src\PearUI\ActivityMonitor\Readings.cs" Link="Linked\Readings.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\PearUI\Terminal\OutputQueue.cs" Link="Linked\Terminal\OutputQueue.cs" />
+    <Compile Include="..\..\src\PearUI\Terminal\InputQueue.cs" Link="Linked\Terminal\InputQueue.cs" />
+    <Compile Include="..\..\src\PearUI\Terminal\VtBuffer.cs" Link="Linked\Terminal\VtBuffer.cs" />
+    <Compile Include="..\..\src\PearUI\Terminal\RowCache.cs" Link="Linked\Terminal\RowCache.cs" />
+    <Compile Include="..\..\src\PearUI\Terminal\HistorySecrets.cs" Link="Linked\Terminal\HistorySecrets.cs" />
+    <Compile Include="..\..\src\PearUI\Terminal\HistoryFile.cs" Link="Linked\Terminal\HistoryFile.cs" />
+    <Compile Include="..\..\src\PearUI\Terminal\ShellPlaces.cs" Link="Linked\Terminal\ShellPlaces.cs" />
+    <Compile Include="..\..\src\PearUI\Terminal\ShellLaunch.cs" Link="Linked\Terminal\ShellLaunch.cs" />
+  </ItemGroup>
+
+  <!-- Search, and Finder's way of asking drives. Disk.cs has two texts from Loc: DiskTests.cs has a small one of its own. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\PearUI\Launcher\Calculator.cs" Link="Linked\Calculator.cs" />
+    <Compile Include="..\..\src\PearUI\Launcher\WebSearch.cs" Link="Linked\WebSearch.cs" />
+    <Compile Include="..\..\src\PearUI\Launcher\FileNoise.cs" Link="Linked\FileNoise.cs" />
+    <Compile Include="..\..\src\PearUI\Launcher\FileRank.cs" Link="Linked\FileRank.cs" />
+    <Compile Include="..\..\src\PearUI\Launcher\FileIndexStore.cs" Link="Linked\FileIndexStore.cs" />
+    <Compile Include="..\..\src\PearUI\Launcher\FileIndex.cs" Link="Linked\FileIndex.cs" />
+    <Compile Include="..\..\src\PearUI\Actions\ClaudeLinks.cs" Link="Linked\ClaudeLinks.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\Disk.cs" Link="Linked\Disk.cs" />
+    <Compile Include="..\..\src\PearUI\Finder\FolderWatch.cs" Link="Linked\FolderWatch.cs" />
   </ItemGroup>
 
   <!-- The language tables are plain dictionaries (Loc.cs itself needs WPF and SettingsStore, so it stays out). -->
@@ -84,6 +139,7 @@
     <Compile Include="..\..\src\PearUI\Core\LocDe.cs" Link="Linked\Loc\LocDe.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocEs.cs" Link="Linked\Loc\LocEs.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocFr.cs" Link="Linked\Loc\LocFr.cs" />
+    <Compile Include="..\..\src\PearUI\Core\LocHe.cs" Link="Linked\Loc\LocHe.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocHi.cs" Link="Linked\Loc\LocHi.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocId.cs" Link="Linked\Loc\LocId.cs" />
     <Compile Include="..\..\src\PearUI\Core\LocIt.cs" Link="Linked\Loc\LocIt.cs" />

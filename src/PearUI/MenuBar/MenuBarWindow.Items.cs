@@ -34,6 +34,8 @@ public partial class MenuBarWindow
             new("disks", DisksButton, "Disks", "", () => Disks_Click(DisksButton, null)),
             new("brightness", BrightnessButton, "Brightness", "", () => Brightness_Click(BrightnessButton, null)),
             new("battery", BatteryButton, "Battery", "", () => Battery_Click(BatteryButton, null)),
+            new("claude", MakeClaudeButton(), "Claude usage", "\uE9D9", () => Claude_Click(_claudeButton, null)),
+            new("vpn", MakeVpnButton(), "VPN", "\uEA18", () => Vpn_Click(_vpnButton, null)),
             new("wifi", WifiButton, "Wi‑Fi", "", () => Wifi_Click(WifiButton, null)),
             new("bluetooth", BluetoothButton, "Bluetooth", "", () => Bluetooth_Click(BluetoothButton, null)),
             new("volume", VolumeButton, "Sound", "", () => Volume_Click(VolumeButton, null)),
@@ -101,7 +103,7 @@ public partial class MenuBarWindow
     {
         var hidden = new HashSet<string>(S.MenuBarHidden ?? new());
         var order = S.MenuBarOrder ?? new();
-        var ordered = _statusItems.OrderBy(i => { int k = order.IndexOf(i.Key == "activity" && !order.Contains("activity") ? "media" : i.Key); return k < 0 ? 1000 + _statusItems.IndexOf(i) : k; }).ToList();
+        var ordered = _statusItems.OrderBy(i => { int k = order.IndexOf(order.Contains(i.Key) ? i.Key : i.Key switch { "activity" => "media", "claude" or "vpn" => "wifi", _ => i.Key }); return k < 0 ? 1000 + _statusItems.IndexOf(i) : k; }).ToList();
 
         var panel = RightPanel.Children;
         foreach (var i in _statusItems) panel.Remove(i.Button);

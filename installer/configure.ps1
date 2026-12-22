@@ -65,14 +65,19 @@ function Find-GitUsrBin {
     $candidates | Where-Object { $_ -and (Test-Path (Join-Path $_ 'ls.exe')) } | Select-Object -First 1
 }
 
-function Get-UserPath { [Environment]::GetEnvironmentVariable('Path', 'User') }
-function Set-UserPath($value) { [Environment]::SetEnvironmentVariable('Path', $value, 'User') }
+# Read and written as it is stored: [Environment] would turn entries such as %JAVA_HOME%\bin into fixed folders.
+function Get-UserPath {
+    $key = Get-Item 'HKCU:\Environment'
+    $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+}
+function Set-UserPath($value) { Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $value -Type ExpandString }
 
 # ============================================================================ teardown
 if ($Uninstall) {
     Step 'Stopping PearUI'
     Invoke-App @('--quit')
-    Start-Sleep -Seconds 2
+    # It puts windows and the taskbar back before it ends; its files can only be removed after that.
+    for ($i = 0; $i -lt 60 -and (Get-Process PearUI -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $appExe }); $i++) { Start-Sleep -Milliseconds 500 }
     Invoke-App @('--restore-taskbar')   # in case PearUI ended abnormally while the taskbar was hidden
 
     Step 'Removing start-up entries'
@@ -109,7 +114,7 @@ if ($Uninstall) {
 }
 
 # ============================================================================ setup
-New-Item $stateKey -Force | Out-Null
+if (-not (Test-Path $stateKey)) { New-Item $stateKey -Force | Out-Null }   # -Force on an existing key empties it, and uninstall needs AddedPath
 
 # First install on this account: the full PearUI experience (every item can be changed in PearUI Settings).
 if (-not (Test-Path (Join-Path $settingsDir 'settings.json')) -and -not (Test-Path (Join-Path $env:APPDATA 'MacUI\settings.json'))) {
@@ -141,7 +146,7 @@ if (-not $SkipLinuxTools) {
     if ($usrBin) {
         # Appended to the *user* PATH, so built-in Windows commands (find, sort, where, ...) keep priority.
         $parts = (Get-UserPath) -split ';' | Where-Object { $_ }
-        if ($parts -notcontains $usrBin) {
+        if (@($parts | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }) -notcontains $usrBin) {
             Set-UserPath ((@($parts) + $usrBin) -join ';')
             Set-ItemProperty $stateKey -Name AddedPath -Value $usrBin
             Broadcast-EnvChange

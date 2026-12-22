@@ -24,7 +24,7 @@ internal sealed partial class FinderWindow
         public ListCollectionView View;
         public FinderList List;
         public Grid Root;
-        public FileSystemWatcher Watcher;
+        public FolderWatch Watch;
         public readonly DispatcherTimer Later = new() { Interval = TimeSpan.FromMilliseconds(350) };
         public int LoadId;
         public bool Loaded, FocusWhenLoaded;
@@ -93,7 +93,8 @@ internal sealed partial class FinderWindow
             var c = _cols[i];
             c.LoadId++;
             c.Later.Stop();
-            try { c.Watcher?.Dispose(); } catch { }
+            c.Watch?.Dispose();
+            _waiting = null;
             _strip.Children.Remove(c.Root);
             if (_filtered == c) _filtered = null;
             _cols.RemoveAt(i);
@@ -102,6 +103,7 @@ internal sealed partial class FinderWindow
 
     private Column AddColumn(string path, string select = null)
     {
+        _waiting = null;
         var c = new Column { Path = path, Select = select };
         c.View = (ListCollectionView)CollectionViewSource.GetDefaultView(c.Items);
         c.View.Filter = o => _filtered != c || Matches(o);
@@ -135,15 +137,7 @@ internal sealed partial class FinderWindow
 
     private void WatchColumn(Column c)
     {
-        if (IsSpecial(c.Path)) return;
-        try
-        {
-            c.Watcher = new FileSystemWatcher(c.Path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size };
-            void Again() => Dispatcher.BeginInvoke(() => { if (_cols.Contains(c)) { c.Later.Stop(); c.Later.Start(); } });
-            c.Watcher.Created += (_, _) => Again(); c.Watcher.Deleted += (_, _) => Again(); c.Watcher.Changed += (_, _) => Again(); c.Watcher.Renamed += (_, _) => Again();
-            c.Watcher.EnableRaisingEvents = true;
-        }
-        catch { }
+        if (!IsSpecial(c.Path)) c.Watch = new FolderWatch(c.Path, () => Dispatcher.BeginInvoke(() => { if (_cols.Contains(c)) ReadAgain.Soon(c.Later); }));
     }
 
     /// <summary>Reads a column's folder in the background. A folder that is gone takes its column, and those after it, away.</summary>
@@ -153,11 +147,18 @@ internal sealed partial class FinderWindow
         bool hidden = _showHidden;
         string path = c.Path;
         List<FinderItem> list = null;
-        try { list = await Task.Run(() => IsSpecial(path) || Directory.Exists(path) ? Read(path, hidden) : null); }
+        try
+        {
+            list = await ReadPlace(path, hidden, c.Watch, () => id == Volatile.Read(ref c.LoadId), (_, wait) =>
+            {
+                if (_cols.Count > 0 && _cols[^1] == c) { _waiting = wait; UpdateCount(); }
+            });
+        }
         catch { list = new(); }   // not allowed in: an empty column
         if (id != c.LoadId || _instance != this) return;
         int at = _cols.IndexOf(c);
         if (at < 0) return;
+        if (at == _cols.Count - 1) _waiting = null;
         if (list == null)
         {
             if (at == 0) { NavigateTo(ThisPc); return; }

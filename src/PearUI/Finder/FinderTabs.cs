@@ -59,9 +59,11 @@ internal sealed partial class FinderWindow
         if (keep) KeepTab();
         _tab = index;
         var t = _tabs[index];
-        bool there = IsSpecial(t.Path) || CloudFiles.OnCloudDrive(t.Path) || Directory.Exists(t.Path);
+        int visit = ++_visit;
+        if (!IsSpecial(t.Path)) CheckTab(t.Path, visit);
         _history.Clear(); _history.AddRange(t.History); _at = t.At;
-        _path = there ? t.Path : ThisPc;   // the folder went away while another tab was in front
+        _path = t.Path;
+        _waiting = null;
         _sortKey = t.SortKey; _sortAsc = t.SortAsc;
         _loadId++;   // whatever the other tab was still reading is not for this one
         _selectAfter = null;
@@ -179,12 +181,16 @@ internal sealed partial class FinderWindow
         files = files.Where(f => !string.Equals(Path.GetDirectoryName(f)?.TrimEnd('\\'), target, StringComparison.OrdinalIgnoreCase)   // already there
                               && !string.Equals(f.TrimEnd('\\'), target, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (files.Length == 0) return;
-        if (effect == DragDropEffects.Move)
+        try
         {
-            await Native.FileOps.MoveAsync(files, folder);
-            AfterMove(files, folder);
+            if (effect == DragDropEffects.Move)
+            {
+                await Native.FileOps.MoveAsync(files, folder);
+                AfterMove(files, folder);
+            }
+            else await Native.FileOps.CopyAsync(files, folder);
         }
-        else await Native.FileOps.CopyAsync(files, folder);
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
         Reload();
     }
 
@@ -194,9 +200,13 @@ internal sealed partial class FinderWindow
         _undo.Clear();
         var tagged = files.Where(FinderTags.Book.HasAny).ToList();
         if (tagged.Count == 0) return;
-        var moved = await Task.Run(() => tagged.Where(f => !Exists(f) && Exists(Path.Combine(folder, Path.GetFileName(f.TrimEnd('\\'))))).ToList());
-        foreach (string f in moved) FinderTags.Book.Move(f, Path.Combine(folder, Path.GetFileName(f.TrimEnd('\\'))));
-        if (moved.Count > 0) TagsChanged();
+        try
+        {
+            var moved = await Disk.Ask(folder, () => tagged.Where(f => !Exists(f) && Exists(Path.Combine(folder, Path.GetFileName(f.TrimEnd('\\'))))).ToList());
+            foreach (string f in moved) FinderTags.Book.Move(f, Path.Combine(folder, Path.GetFileName(f.TrimEnd('\\'))));
+            if (moved.Count > 0) TagsChanged();
+        }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
     }
 
     private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);

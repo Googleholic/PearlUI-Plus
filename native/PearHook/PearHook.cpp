@@ -11,7 +11,8 @@
 //  - Games stay untouched: the DLL looks for game engines, store/launcher folders and anti-cheat modules, and refuses to do
 //    anything in such a process. The user can add more apps to leave alone in PearUI's settings.
 //  - Everything runs on the app's own thread, and it never waits on disk, the registry or the network. The only extra thread is
-//    a tiny watchdog that hides the buttons while the app is frozen (otherwise they would be left behind, frozen too).
+//    a tiny watchdog that hides the buttons while the app is frozen (otherwise they would be left behind, frozen too). It also looks
+//    now and then whether the title bar changed colour: copying a bit of the screen waits for the graphics card, and the app must not.
 //  - The DLL is built without the C runtime (see build.ps1): it only needs kernel32, user32, gdi32, dwmapi and comctl32.
 //    That keeps it small and avoids the false alarms antivirus tools raise for DLLs that statically link the runtime.
 //  - Once the DLL has done something in a process it pins itself there: an unhook must never unload code that window
@@ -99,6 +100,7 @@ struct Lights
     bool  wasCloaked;  // the window has been cloaked since we first saw it
     ULONGLONG born;    // GetTickCount64() when the strip was made
     ULONGLONG cloakedSince; // GetTickCount64() when the window was first seen cloaked (while holding)
+    volatile LONG asked; // 1 = the watchdog has asked this window's own thread to look again (MsgLook) and it has not done so yet
 };
 
 HINSTANCE g_inst;
@@ -112,7 +114,7 @@ SRWLOCK g_lock = SRWLOCK_INIT;
 Lights g_slots[MaxWindows];
 const UINT_PTR SubclassId = 0x50454152; // 'PEAR'
 const UINT_PTR TimerResample = 1;
-const UINT_PTR TimerPoll = 2;
+const UINT MsgLook = WM_APP + 1;       // to our own strip only, from the watchdog: the title bar looks different. wParam 1 = measure everything again
 
 // ---------------------------------------------------------------- tiny helpers
 inline float Sqrt(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
@@ -150,7 +152,10 @@ bool OpenBlock()
     return true;
 }
 
-bool Enabled() { return g_block && g_block->enabled && !g_ownerGone; }
+// Other threads may swap the block while one is being read, so every reader takes the pointer once. A block is never unmapped (see RefreshThread).
+PearBlock* Block() { return (PearBlock*)ReadPointerAcquire((PVOID volatile*)&g_block); }
+
+bool Enabled() { PearBlock* b = Block(); return b && b->enabled && !g_ownerGone; }
 
 // ---------------------------------------------------------------- is this process one we may touch?
 void ProcessNames(wchar_t* path, wchar_t* name)
@@ -202,13 +207,14 @@ bool ProcessAllowed()
     ProcessNames(path, name);
     if (IsSystemProcess(name)) return false;
     if (LooksLikeGame(path)) return false;
-    if (g_block && g_block->excluded[0])
+    PearBlock* b = Block();
+    if (b && b->excluded[0])
     {
         wchar_t needle[270];
         lstrcpyW(needle, L";");
         lstrcatW(needle, name);
         lstrcatW(needle, L";");
-        if (ContainsI(g_block->excluded, needle)) return false;
+        if (ContainsI(b->excluded, needle)) return false;
     }
     return true;
 }
@@ -371,7 +377,8 @@ Layout LayoutFor(const Lights* L)
 {
     Layout m;
     m.s = (float)GetDpiForWindow(L->owner) / 96.0f;
-    LONG position = g_block ? g_block->position : 2;
+    PearBlock* b = Block();
+    LONG position = b ? b->position : 2;
     m.right = position == 1 || (position != 0 && L->captionSide > 0);
     m.available = L->captionSide != 0 && (position != 1 || L->captionSide > 0);
     m.replace = m.available && (position != 0 || L->captionSide < 0);
@@ -419,19 +426,20 @@ bool OwnerIsActive(HWND owner)
 
 // Reads the colour of the title bar just inside the strip's inner edge.
 // Three points one above the other, so a single glyph or tab edge does not decide the colour: the two that agree win.
-// Returns true when the colour changed.
+// Returns false when there was nothing to see. Only reads: it can run on the watchdog's thread as well as the window's own.
 // The same look also measures how tall the app's title bar is: going down the column, the bar ends where the colour changes (the
 // toolbar or page below it). The strip must not be taller than that, or it covers part of the app (Discord's bar is only ~22 DIPs).
-bool SampleTitleBar(Lights* L, int innerEdge, int stripTop, float s, bool right)
+struct TitleBarLook { BYTE r, g, b; int barH; };
+
+bool LookAtTitleBar(HWND owner, bool steam, int innerEdge, int stripTop, float s, bool right, TitleBarLook& seen)
 {
-    if (L->extra) return false;   // the strip covers the place we would look at while it is wide: the next look is after it settles
     int inset = (int)(2 * s);
     int x = innerEdge + (right ? -inset : inset);
     // Only read the screen where this window really is on top. The Alt+Tab switcher, a menu or another window in front of the title
     // bar would give us its colour (dimmed, blurred) instead, and the strip would keep it until the next change.
     POINT probe = { x, stripTop + (int)(8 * s) };
     HWND top = GetAncestor(WindowFromPoint(probe), GA_ROOT);
-    if (top != L->owner) return false;
+    if (top != owner) return false;
 
     // The top of the window can be under something else (PearUI's own menu bar covers the first rows of a maximised window): the
     // colour has to come from the first row that really is this window.
@@ -440,7 +448,7 @@ bool SampleTitleBar(Lights* L, int innerEdge, int stripTop, float s, bool right)
     for (; startRow < maxStart; ++startRow)
     {
         POINT p = { x, stripTop + startRow };
-        if (GetAncestor(WindowFromPoint(p), GA_ROOT) == L->owner) break;
+        if (GetAncestor(WindowFromPoint(p), GA_ROOT) == owner) break;
     }
     if (startRow >= maxStart) return false;
 
@@ -453,7 +461,7 @@ bool SampleTitleBar(Lights* L, int innerEdge, int stripTop, float s, bool right)
     for (; visibleRows < rows; ++visibleRows)
     {
         POINT a = { x, stripTop + visibleRows }, b = { farX, stripTop + visibleRows };
-        if (GetAncestor(WindowFromPoint(a), GA_ROOT) != L->owner || GetAncestor(WindowFromPoint(b), GA_ROOT) != L->owner) break;
+        if (GetAncestor(WindowFromPoint(a), GA_ROOT) != owner || GetAncestor(WindowFromPoint(b), GA_ROOT) != owner) break;
     }
     if (visibleRows <= startRow) return false;   // nothing of this window is left to measure
     BITMAPINFO bi = {};
@@ -486,7 +494,7 @@ bool SampleTitleBar(Lights* L, int innerEdge, int stripTop, float s, bool right)
     auto at = [&](int j) { return atc(width - 1, j); };   // the column next to the strip: the title-bar colour comes from here
 
     int refRow = startRow + (int)(3 * s);
-    int barH = MeasureTitleBarHeight(px, startRow, s, (int)(RightH * s + 0.5f), L->steam);
+    int barH = MeasureTitleBarHeight(px, startRow, s, (int)(RightH * s + 0.5f), steam);
     int columns[4];
     TitleBarColumns(width, s, columns);
 
@@ -508,17 +516,31 @@ bool SampleTitleBar(Lights* L, int innerEdge, int stripTop, float s, bool right)
             if (count > best) { best = count; pick = cand; }
         }
     if (best < 4) pick = at(refRow);
-    BYTE r = pick[2], g = pick[1], b = pick[0];
+    seen = { pick[2], pick[1], pick[0], barH };
     DeleteObject(bmp);
     DeleteDC(mem);
     ReleaseDC(nullptr, screen);
+    return true;
+}
 
+bool LooksDifferent(const Lights* L, const TitleBarLook& seen)
+{
+    return seen.r != L->bgR || seen.g != L->bgG || seen.b != L->bgB || seen.barH != L->barH;
+}
+
+// Looks at the title bar and keeps what it saw. On the window's own thread. Returns true when the colour or the height changed.
+bool SampleTitleBar(Lights* L, int innerEdge, int stripTop, float s, bool right)
+{
+    if (L->extra) return false;   // the strip covers the place we would look at while it is wide: the next look is after it settles
+    TitleBarLook seen;
+    if (!LookAtTitleBar(L->owner, L->steam, innerEdge, stripTop, s, right, seen)) return false;
+    BYTE r = seen.r, g = seen.g, b = seen.b;
     BYTE* keep = L->active ? L->rememberedActive : L->rememberedInactive;
     keep[0] = r; keep[1] = g; keep[2] = b;
     (L->active ? L->haveActive : L->haveInactive) = true;
-    bool changed = r != L->bgR || g != L->bgG || b != L->bgB || barH != L->barH;
+    bool changed = LooksDifferent(L, seen);
     L->bgR = r; L->bgG = g; L->bgB = b;
-    L->barH = barH;
+    L->barH = seen.barH;
     return changed;
 }
 
@@ -867,8 +889,9 @@ UINT g_animMsg;
 // the request, the caller falls back immediately to WM_CLOSE / SW_MINIMIZE so a button click never silently drops.
 bool AskPearToAnimate(HWND owner, int button)
 {
-    if (!g_block || g_ownerGone || !g_block->animHwnd) return false;
-    HWND receiver = (HWND)(UINT_PTR)g_block->animHwnd;
+    PearBlock* b = Block();
+    if (!b || g_ownerGone || !b->animHwnd) return false;
+    HWND receiver = (HWND)(UINT_PTR)b->animHwnd;
     if (!IsWindow(receiver)) return false;
     if (!g_animMsg) g_animMsg = RegisterWindowMessageW(PEAR_ANIMATE_MSG);
     DWORD_PTR handled = 0;
@@ -941,18 +964,18 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     }
     case WM_TIMER:
         if (w == TimerResample) { KillTimer(h, TimerResample); L->extra = 0; L->minW = 0; Reposition(L, true); }
-        else if (w == TimerPoll)
-        {
-            Layout m = LayoutFor(L);
-            if (!m.available && L->captionSide == 0 && !IsIconic(L->owner)) Reposition(L, true);
-            if (!m.cover || !IsWindowVisible(h)) return 0;
-            // The title bar can change colour with no message to us (a browser tab with a dark page, a theme change): look now and
-            // then, and lay the strip out again only when the colour or the bar's height really differ.
-            RECT r;
-            GetWindowRect(h, &r);
-            if (SampleTitleBar(L, m.right ? r.left : r.right, r.top, m.s, m.right)) Reposition(L);
-        }
         return 0;
+    case MsgLook:
+    {
+        InterlockedExchange(&L->asked, 0);
+        if (w) { Reposition(L, true); return 0; }
+        Layout m = LayoutFor(L);
+        if (!m.cover || !IsWindowVisible(h)) return 0;
+        RECT r;
+        GetWindowRect(h, &r);
+        if (SampleTitleBar(L, m.right ? r.left : r.right, r.top, m.s, m.right)) Reposition(L);
+        return 0;
+    }
     }
     return DefWindowProcW(h, msg, w, l);
 }
@@ -985,7 +1008,7 @@ void DetachWindow(Lights* L)
     }
     RemoveWindowSubclass(owner, OwnerProc, SubclassId);
     RemovePropW(owner, PEAR_LIGHTS_PROP);
-    if (L->overlay) { KillTimer(L->overlay, TimerResample); KillTimer(L->overlay, TimerPoll); DestroyWindow(L->overlay); }
+    if (L->overlay) { KillTimer(L->overlay, TimerResample); DestroyWindow(L->overlay); }
     AcquireSRWLockExclusive(&g_lock);
     ZeroMemory(L, sizeof(*L));
     ReleaseSRWLockExclusive(&g_lock);
@@ -1059,7 +1082,6 @@ void Attach(HWND h)
                                    WS_POPUP, 0, 0, 1, 1, h /* owner */, nullptr, g_inst, slot);
     if (!overlay) { AcquireSRWLockExclusive(&g_lock); ZeroMemory(slot, sizeof(*slot)); ReleaseSRWLockExclusive(&g_lock); return; }
     slot->overlay = overlay;
-    SetTimer(overlay, TimerPoll, 250, nullptr);
 
     SetPropW(h, PEAR_LIGHTS_PROP, (HANDLE)1);
     SetWindowSubclass(h, OwnerProc, SubclassId, (DWORD_PTR)slot);
@@ -1069,16 +1091,64 @@ void Attach(HWND h)
 BOOL CALLBACK AttachProc(HWND h, LPARAM) { Attach(h); return TRUE; }
 
 // ---------------------------------------------------------------- the watchdog
+// The title bar can change colour with no message to us (a browser tab with a dark page, a theme change), so the watchdog looks now and
+// then. The window's own thread only hears of it when the colour or the bar's height really differ. `sinceInput` is in ms.
+void WatchTitleBar(int slot, ULONGLONG now, DWORD sinceInput)
+{
+    static struct { HWND overlay; ULONGLONG next; } looks[MaxWindows];
+    AcquireSRWLockShared(&g_lock);
+    Lights seenNow = g_slots[slot];   // a copy: the screen is not read while holding the lock
+    ReleaseSRWLockShared(&g_lock);
+    Lights* L = &seenNow;
+    if (!L->owner || !L->overlay || L->asked) return;
+    if (looks[slot].overlay != L->overlay) { looks[slot].overlay = L->overlay; looks[slot].next = 0; }
+    if (now < looks[slot].next || !IsWindow(L->owner) || IsIconic(L->owner)) return;
+
+    // This thread measures the screen the way the window's own thread does.
+    SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(L->owner));
+    Layout m = LayoutFor(L);
+    WPARAM everything = 0;
+    if (!m.available && L->captionSide == 0)
+    {   // the app has not said yet where its buttons are: often for a new window, and then less and less useful
+        looks[slot].next = now + (now - L->born < 5000 ? 250 : 2000);
+        everything = 1;
+    }
+    else
+    {
+        looks[slot].next = now + (sinceInput > 5000 ? 2000 : (L->active ? 250 : 1000));
+        if (!m.cover || L->extra || m.s <= 0 || !IsWindowVisible(L->overlay)) return;
+        RECT r;
+        TitleBarLook seen;
+        if (!GetWindowRect(L->overlay, &r) || !LookAtTitleBar(L->owner, L->steam, m.right ? r.left : r.right, r.top, m.s, m.right, seen)) return;
+        if (!LooksDifferent(L, seen)) return;
+    }
+
+    AcquireSRWLockShared(&g_lock);
+    Lights* real = &g_slots[slot];
+    if (real->overlay == L->overlay && InterlockedExchange(&real->asked, 1) == 0 && !PostMessageW(real->overlay, MsgLook, everything, 0))
+        InterlockedExchange(&real->asked, 0);
+    ReleaseSRWLockShared(&g_lock);
+}
+
 // A frozen app cannot repaint, move or close anything, and its overlay lives on the same thread, so it would stay behind
 // on screen while Windows shows its ghost window. Cloaking a window is done by the window manager, so it works from here.
 DWORD WINAPI Watchdog(LPVOID)
 {
-    for (int round = 0;; ++round)
+    static struct { HWND overlay; BOOL hidden; } told[MaxWindows];   // what the window manager was last told, so it only hears of changes
+    ULONGLONG nextOwnerCheck = 0;
+    DWORD sinceInput = 0;
+    for (;;)
     {
-        Sleep(100);
-        if (round % 7 == 0 && g_block && !g_ownerGone)
+        // This thread is in every app with buttons, so it is seldom awake while nobody is at the PC.
+        Sleep(sinceInput > 5000 ? 1000 : 250);
+        ULONGLONG now = GetTickCount64();
+        LASTINPUTINFO input = { sizeof(input), 0 };
+        sinceInput = GetLastInputInfo(&input) ? (DWORD)now - input.dwTime : 0;
+        PearBlock* b = Block();
+        if (now >= nextOwnerCheck && b && !g_ownerGone)
         {
-            HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, g_block->ownerPid);
+            nextOwnerCheck = now + 750;
+            HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, b->ownerPid);
             if (!p || WaitForSingleObject(p, 0) == WAIT_OBJECT_0) InterlockedExchange(&g_ownerGone, 1);
             if (p) CloseHandle(p);
         }
@@ -1089,10 +1159,15 @@ DWORD WINAPI Watchdog(LPVOID)
             Lights* L = &g_slots[i];
             if (!L->owner || !L->overlay) continue;
             BOOL hide = off || IsHungAppWindow(L->owner);
-            DwmSetWindowAttribute(L->overlay, DWMWA_CLOAK, &hide, sizeof(hide));
+            if (told[i].overlay != L->overlay || told[i].hidden != hide)
+            {
+                HWND overlay = L->overlay;
+                if (SUCCEEDED(DwmSetWindowAttribute(overlay, DWMWA_CLOAK, &hide, sizeof(hide)))) { told[i].overlay = overlay; told[i].hidden = hide; }
+            }
             if (g_ownerGone && g_detachMsg) PostMessageW(L->owner, g_detachMsg, 0, 0);   // nobody will ever bring PearUI back to this copy
         }
         ReleaseSRWLockShared(&g_lock);
+        if (!off) for (int i = 0; i < MaxWindows; ++i) if (g_slots[i].owner && !told[i].hidden) WatchTitleBar(i, now, sinceInput);
     }
 }
 
@@ -1108,8 +1183,9 @@ void RefreshThread()
 {
     if (g_ownerGone && g_block)
     {   // PearUI was closed and started again: read the new block
-        PVOID old = InterlockedExchangePointer((PVOID volatile*)&g_block, nullptr);
-        if (old) UnmapViewOfFile(old);
+        // The old block stays mapped: another window thread or the watchdog may be reading it, and unmapping it then would crash this app.
+        // It is one small view for each time PearUI is started again.
+        InterlockedExchangePointer((PVOID volatile*)&g_block, nullptr);
         InterlockedExchange(&g_ownerGone, 0);
     }
     OpenBlock();
@@ -1144,7 +1220,7 @@ void OnMessage(MSG* m)
     if (!m->hwnd || !Enabled()) return;
     if (m->message != WM_PAINT && m->message != WM_ACTIVATE && m->message != WM_SETFOCUS) return;
     HWND top = GetAncestor(m->hwnd, GA_ROOT);
-    if (top && !GetPropW(top, PEAR_LIGHTS_PROP) && ProcessAllowed()) Attach(top);
+    if (top && !GetPropW(top, PEAR_LIGHTS_PROP) && Qualifies(top) && ProcessAllowed()) Attach(top);   // the quick test first: this runs at every paint
 }
 
 }  // namespace

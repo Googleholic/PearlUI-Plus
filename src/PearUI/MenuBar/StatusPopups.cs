@@ -27,6 +27,9 @@ internal static class PopupParts
         return b;
     }
 
+    /// <summary>The size of a <see cref="Row"/>, but nothing to click yet.</summary>
+    public static Border Waiting(UIElement content) => new() { Padding = new Thickness(8, 7, 8, 7), Margin = new Thickness(0, 1, 0, 1), Child = content };
+
     public static TextBlock Glyph(string glyph, double size = 15)
     {
         var t = new TextBlock { Text = glyph, FontSize = size, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
@@ -188,40 +191,85 @@ public sealed class BrightnessPopup : BarPopup
     }
 }
 
-/// <summary>Every drive with how full it is; click one to open it.</summary>
+/// <summary>
+/// Every drive with how full it is; click one to open it. The popup opens at once and each drive is asked on a thread of its own: a network
+/// drive that is gone or a cloud drive that sleeps can take half a minute to answer, and then only its own row waits.
+/// </summary>
 public sealed class DisksPopup : BarPopup
 {
+    private sealed record Drive(string Root, DriveType Type, string Label, long Total, long Free);
+
+    // Drives that have not answered yet. Opening the popup again waits for the same answer instead of asking once more. UI thread only.
+    private static readonly Dictionary<string, Task<Drive>> Asking = new();
+
+    private readonly StackPanel _root = new() { Margin = new Thickness(10, 12, 10, 12) };
+    private int _waiting, _shown;
+    private bool _closed;
+
     public DisksPopup() : base(320)
     {
         FallbackCornerRadius = 20;
-        var root = new StackPanel { Margin = new Thickness(10, 12, 10, 12) };
+        Closed += (_, _) => _closed = true;
         var title = PopupParts.Title("Disks");
         title.Margin = new Thickness(6, 0, 0, 6);
-        root.Children.Add(title);
+        _root.Children.Add(title);
+        Content = _root;
 
-        bool any = false;
-        foreach (var d in DriveInfo.GetDrives())
+        var drives = DriveInfo.GetDrives().Select(d => d.Name).ToList();   // the letters alone: no drive is touched
+        _waiting = drives.Count;
+        foreach (string drive in drives)
         {
-            try
-            {
-                if (!d.IsReady || d.DriveType is DriveType.CDRom or DriveType.NoRootDirectory) continue;
-                any = true;
-                root.Children.Add(MakeRow(d));
-            }
-            catch (Exception quiet) { ErrorLog.Note(quiet); }
+            var sub = Sub(Loc.T("Checking…"));
+            var slot = new Border { Child = PopupParts.Waiting(Line(drive.TrimEnd('\\'), sub, 0, null)) };
+            _root.Children.Add(slot);
+            _ = FillAsync(drive, slot, sub);
         }
-        if (!any) root.Children.Add(PopupParts.Small("No disks found."));
-        Content = root;
+        if (drives.Count == 0) _root.Children.Add(PopupParts.Small("No disks found."));
     }
 
-    private UIElement MakeRow(DriveInfo d)
+    private async Task FillAsync(string drive, Border slot, TextBlock sub)
     {
-        long total = d.TotalSize, free = d.AvailableFreeSpace;
-        double used = total > 0 ? 1 - (double)free / total : 0;
-        string name = string.IsNullOrWhiteSpace(d.VolumeLabel) ? (d.DriveType == DriveType.Removable ? Loc.T("Removable Disk") : Loc.T("Local Disk")) : d.VolumeLabel;
+        Drive d = null;
+        try
+        {
+            if (!Asking.TryGetValue(drive, out var ask) || ask.IsCompleted)
+                Asking[drive] = ask = Task.Factory.StartNew(() => Read(drive), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            // Windows cannot be told to stop asking, so the row says so and is still filled in if the answer comes after all.
+            if (await Task.WhenAny(ask, Task.Delay(5000)) != ask) sub.Text = Loc.T("No answer");
+            d = await ask;
+        }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
+        if (_closed) return;
 
-        var label = new TextBlock { Text = $"{name} ({d.Name.TrimEnd('\\')})", FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis };
-        var sub = new TextBlock { Text = Loc.F("{0} free of {1}", Size(free), Size(total)), FontSize = 11, Opacity = 0.6, Margin = new Thickness(0, 2, 0, 0) };
+        _waiting--;
+        if (d != null) { _shown++; slot.Child = MakeRow(d); }
+        else slot.Visibility = Visibility.Collapsed;   // an empty card reader, a DVD drive, a network drive that is not there
+        if (_waiting == 0 && _shown == 0) _root.Children.Add(PopupParts.Small("No disks found."));
+        Fit();
+    }
+
+    /// <summary>On a thread of its own: each of these can wait for the drive. Null for a drive that is not shown.</summary>
+    private static Drive Read(string drive)
+    {
+        var d = new DriveInfo(drive);
+        if (d.DriveType is DriveType.CDRom or DriveType.NoRootDirectory || !d.IsReady) return null;
+        return new Drive(d.RootDirectory.FullName, d.DriveType, d.VolumeLabel, d.TotalSize, d.AvailableFreeSpace);
+    }
+
+    private UIElement MakeRow(Drive d)
+    {
+        double used = d.Total > 0 ? 1 - (double)d.Free / d.Total : 0;
+        string name = string.IsNullOrWhiteSpace(d.Label) ? (d.Type == DriveType.Removable ? Loc.T("Removable Disk") : Loc.T("Local Disk")) : d.Label;
+        var row = Line($"{name} ({d.Root.TrimEnd('\\')})", Sub(Loc.F("{0} free of {1}", Size(d.Free), Size(d.Total))), used, d.Type);
+        return PopupParts.Row(row, () => { Launch.Open(d.Root); CloseMenu(); }, "Open " + d.Root);
+    }
+
+    private static TextBlock Sub(string text) => new() { Text = text, FontSize = 11, Opacity = 0.6, Margin = new Thickness(0, 2, 0, 0) };
+
+    /// <summary>What a row shows. <paramref name="used"/> is not drawn while the drive has not answered (no type yet).</summary>
+    private static Grid Line(string text, TextBlock sub, double used, DriveType? type)
+    {
+        var label = new TextBlock { Text = text, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis };
 
         var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 6, 0, 0) };
         track.SetResourceReference(Border.BackgroundProperty, "Brush.Track");
@@ -229,10 +277,10 @@ public sealed class DisksPopup : BarPopup
         if (used > 0.9) fill.Background = new SolidColorBrush(Color.FromRgb(0xFF, 0x45, 0x3A)); else fill.SetResourceReference(Border.BackgroundProperty, "Brush.Accent");
         var bar = new Grid();
         bar.Children.Add(track);
-        bar.Children.Add(fill);
+        if (type != null) bar.Children.Add(fill);
         bar.SizeChanged += (_, e) => fill.Width = Math.Max(4, e.NewSize.Width * used);
 
-        var icon = PopupParts.Glyph(d.DriveType == DriveType.Removable ? "" : "", 20);
+        var icon = PopupParts.Glyph(type == DriveType.Removable ? "" : "", 20);
         icon.Margin = new Thickness(0, 0, 10, 0);
         var col = new StackPanel();
         col.Children.Add(label); col.Children.Add(sub); col.Children.Add(bar);
@@ -242,8 +290,7 @@ public sealed class DisksPopup : BarPopup
         row.Children.Add(icon);
         Grid.SetColumn(col, 1);
         row.Children.Add(col);
-        string root = d.RootDirectory.FullName;
-        return PopupParts.Row(row, () => { Launch.Open(root); CloseMenu(); }, "Open " + root);
+        return row;
     }
 
     private static string Size(long bytes)
@@ -353,6 +400,12 @@ public sealed class NotificationsPopup : BarPopup
     }
 
     private void Fill()
+    {
+        List();
+        Fit();
+    }
+
+    private void List()
     {
         _list.Children.Clear();
         var items = NotificationService.Instance.Items;

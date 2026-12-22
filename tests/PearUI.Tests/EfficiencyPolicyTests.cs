@@ -18,12 +18,13 @@ public class EfficiencyPolicyTests
     public void Active_follows_the_mode(string mode, SaverState saver, bool active) =>
         Assert.Equal(active, EfficiencyPolicy.IsActive(mode, saver));
 
-    [Fact]
-    public void Normal_mode_keeps_every_interval()
-    {
-        foreach (var poll in Enum.GetValues<Poll>())
-            Assert.Equal(EfficiencyPolicy.Normal(poll), EfficiencyPolicy.Interval(poll, active: false));
-    }
+    [Theory]
+    [InlineData(Poll.MenuBarStatus, 3000)]
+    [InlineData(Poll.WindowTracker, 1500)]
+    [InlineData(Poll.DockEdge, 100)]
+    [InlineData(Poll.HotCorners, 60)]
+    public void Normal_mode_keeps_every_interval(Poll poll, int ms) =>
+        Assert.Equal(TimeSpan.FromMilliseconds(ms), EfficiencyPolicy.Interval(poll, active: false));
 
     [Fact]
     public void Efficient_mode_polls_less_often_but_stays_responsive()

@@ -32,14 +32,15 @@ internal sealed class NotificationService
     public static NotificationService Instance { get; } = new();
 
     private const string SettingsKey = @"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
-    private static readonly string Db = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Windows\Notifications\wpndatabase.db");
+    private static readonly string Db = NotificationDatabase.File;
     private static readonly string BackupFile = Path.Combine(SettingsStore.Folder, "notification-banners.json");
 
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private readonly DispatcherTimer _retry = new() { Interval = TimeSpan.FromSeconds(1) };   // the database could not be read just now
     private readonly List<NotificationItem> _items = new();
     private readonly HashSet<long> _dismissed = new();
     private readonly HashSet<long> _seen = new();       // every row already shown, even if the list later drops it
-    private bool _first = true, _polling, _running;
+    private bool _first = true, _polling, _again;
+    private volatile bool _running;
 
     /// <summary>The notifications in the list, newest first.</summary>
     public IReadOnlyList<NotificationItem> Items => _items;
@@ -49,14 +50,17 @@ internal sealed class NotificationService
     /// <summary>The list changed (raised on the UI thread).</summary>
     public event Action Changed;
 
-    private NotificationService() { _timer.Tick += async (_, _) => await PollAsync(); }
+    private NotificationService() => _retry.Tick += (_, _) => { _retry.Stop(); _ = PollAsync(); };
+
+    private void OnWritten() => _retry.Dispatcher.BeginInvoke(() => _ = PollAsync());
 
     public void Start()
     {
         if (_running) return;
         _running = true;
         _first = true;
-        _timer.Start();
+        NotificationDatabase.Written += OnWritten;
+        _ = PollAsync();
         _ = Task.Run(SuppressBanners);
     }
 
@@ -64,7 +68,8 @@ internal sealed class NotificationService
     {
         if (!_running) { RestoreBanners(); return; }
         _running = false;
-        _timer.Stop();
+        NotificationDatabase.Written -= OnWritten;
+        _retry.Stop();
         RestoreBanners();
     }
 
@@ -101,12 +106,15 @@ internal sealed class NotificationService
     // ---------- reading ----------
     private async Task PollAsync()
     {
-        if (_polling || !_running) return;
+        if (!_running) return;
+        if (_polling) { _again = true; return; }   // written while it was being read
         _polling = true;
+        _again = false;
         try
         {
             var found = await Task.Run(ReadAll);
-            if (found == null) return;
+            if (!_running) return;
+            if (found == null) { _retry.Start(); return; }
             if (_first)
             {
                 // Everything already in Windows' notification list when PearUI starts is history. Remember every row,
@@ -135,7 +143,11 @@ internal sealed class NotificationService
             if (fresh.Count > 0) _ = Task.Run(SuppressBanners);   // a new app may have appeared: its next banner is PearUI's too
         }
         catch (Exception quiet) { ErrorLog.Note(quiet); }
-        finally { _polling = false; }
+        finally
+        {
+            _polling = false;
+            if (_again) OnWritten();
+        }
     }
 
     private static List<long> ReadIds()
@@ -208,20 +220,21 @@ internal sealed class NotificationService
     // ---------- turning Windows' banners off (and back on) ----------
     private static readonly object BackupGate = new();
 
-    private static Dictionary<string, int> LoadBackup()
-    {
-        try { return JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(BackupFile)) ?? new(); }
-        catch { return new(); }
-    }
+    /// <param name="state">Damaged: the old settings are lost, and an app whose banners are off counts as switched off by us. Locked: try again another time.</param>
+    private static Dictionary<string, int> LoadBackup(out SafeFileState state) =>
+        SafeFile.Read(BackupFile, text => JsonSerializer.Deserialize<Dictionary<string, int>>(text), out state) ?? new();
 
     /// <summary>For every app that sends notifications: no Windows banner (the notification still goes to the list). The old setting is remembered.</summary>
     private static void SuppressBanners()
     {
         lock (BackupGate)
         {
+            if (!Instance._running) return;   // switched off while this waited: it would undo RestoreBanners
             try
             {
-                var backup = LoadBackup();
+                var backup = LoadBackup(out var state);
+                if (state == SafeFileState.Locked) return;
+                int known = backup.Count;
                 var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 using (var root = Registry.CurrentUser.OpenSubKey(SettingsKey))
                     if (root != null) foreach (var n in root.GetSubKeyNames()) names.Add(n);
@@ -232,14 +245,33 @@ internal sealed class NotificationService
                 }
                 catch (Exception quiet) { ErrorLog.Note(quiet); }
 
+                var ours = new List<string>();
                 foreach (var name in names)
                 {
                     try
                     {
+                        using var k = Registry.CurrentUser.OpenSubKey(SettingsKey + "\\" + name);
+                        if (k?.GetValue("Enabled") is int en && en == 0) continue;         // the person turned this app's notifications off
+                        bool off = k?.GetValue("ShowBanner") is int sb && sb == 0;
+                        if (off && !backup.ContainsKey(name) && state != SafeFileState.Damaged) continue;   // they already switched banners off themselves
+                        if (!backup.ContainsKey(name)) backup[name] = !off && k?.GetValue("ShowBanner") is int old ? old : -1;
+                        ours.Add(name);
+                    }
+                    catch (Exception quiet) { ErrorLog.Note(quiet); }
+                }
+
+                // Written down before anything is changed, so there is always a way back.
+                if (backup.Count != known || !File.Exists(BackupFile))
+                {
+                    Directory.CreateDirectory(SettingsStore.Folder);
+                    SafeFile.Write(BackupFile, JsonSerializer.Serialize(backup));
+                }
+
+                foreach (var name in ours)
+                {
+                    try
+                    {
                         using var k = Registry.CurrentUser.CreateSubKey(SettingsKey + "\\" + name);
-                        if (k.GetValue("Enabled") is int en && en == 0) continue;         // the person turned this app's notifications off
-                        if (k.GetValue("ShowBanner") is int sb && sb == 0 && !backup.ContainsKey(name)) continue;   // they already switched banners off themselves
-                        if (!backup.ContainsKey(name)) backup[name] = k.GetValue("ShowBanner") is int old ? old : -1;
                         // Windows drops the notification when a settings key has no "Enabled" value, so set what it would assume anyway.
                         if (k.GetValue("Enabled") == null) k.SetValue("Enabled", 1, RegistryValueKind.DWord);
                         if (k.GetValue("ShowInActionCenter") == null) k.SetValue("ShowInActionCenter", 1, RegistryValueKind.DWord);
@@ -247,8 +279,6 @@ internal sealed class NotificationService
                     }
                     catch (Exception quiet) { ErrorLog.Note(quiet); }
                 }
-                Directory.CreateDirectory(SettingsStore.Folder);
-                File.WriteAllText(BackupFile, JsonSerializer.Serialize(backup));
             }
             catch (Exception quiet) { ErrorLog.Note(quiet); }
         }
@@ -262,7 +292,19 @@ internal sealed class NotificationService
             try
             {
                 if (!File.Exists(BackupFile)) return;
-                foreach (var (name, old) in LoadBackup())
+                var backup = LoadBackup(out var state);
+                if (state == SafeFileState.Locked) return;   // the file stays, so the next start or quit does it
+                if (state == SafeFileState.Damaged)
+                {
+                    // What each app had is lost: rather Windows' own default, banners on, than off for good.
+                    using var root = Registry.CurrentUser.OpenSubKey(SettingsKey);
+                    foreach (var name in root?.GetSubKeyNames() ?? Array.Empty<string>())
+                    {
+                        using var k = root.OpenSubKey(name);
+                        if (k?.GetValue("ShowBanner") is int shown && shown == 0) backup[name] = -1;
+                    }
+                }
+                foreach (var (name, old) in backup)
                 {
                     try
                     {
@@ -272,6 +314,7 @@ internal sealed class NotificationService
                     }
                     catch (Exception quiet) { ErrorLog.Note(quiet); }
                 }
+                File.Delete(SafeFile.BackupOf(BackupFile));   // or a later start could read the old list from it
                 File.Delete(BackupFile);
             }
             catch (Exception quiet) { ErrorLog.Note(quiet); }

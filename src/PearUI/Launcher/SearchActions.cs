@@ -39,6 +39,7 @@ internal static class SearchActions
         Emoji(direct, query);
         Timer(direct, query);
         Quit(direct, query);
+        SearchClaude.AddTo(direct, query, front);
 
         var offered = new List<SearchResult>();
         NewThings(offered, query, front);
@@ -53,7 +54,8 @@ internal static class SearchActions
     private static SearchResult Hint(string glyph, string title, string subtitle, string fill, double score) =>
         new() { Title = title, Subtitle = subtitle, Category = Loc.T("Action"), Glyph = glyph, Score = score, Fill = fill };
 
-    private static void Copy(string text) { try { Clipboard.SetText(text); } catch { } }
+    /// <summary>Another program can hold the clipboard; then nothing is copied.</summary>
+    internal static void Copy(string text) { try { Clipboard.SetText(text); } catch { } }
 
     // ---------- answers ----------
     private static void Conversion(List<SearchResult> to, string query)
@@ -195,18 +197,16 @@ internal static class SearchActions
             Subtitle = fit.Count == 0 ? Loc.T("Choose files…") : fit.Count == 1 ? Path.GetFileName(fit[0].TrimEnd('\\')) : Loc.F("{0} selected files", fit.Count),
             Execute = () =>
             {
-                IReadOnlyList<string> paths = fit.Count > 0 ? fit : Choose(kind, title, front.Folder);
-                if (paths.Count > 0) _ = kind.Run(paths, value);
+                if (fit.Count > 0) _ = kind.Run(fit, value); else ChooseAndRun(kind, title, value, front.Folder);
             },
         };
     }
 
-    private static IReadOnlyList<string> Choose(FileActions.Kind kind, string title, string folder)
+    private static async void ChooseAndRun(FileActions.Kind kind, string title, int? value, string folder)
     {
-        var d = new Microsoft.Win32.OpenFileDialog { Title = title, Multiselect = true, CheckFileExists = true };
-        if (kind.Files != null) d.Filter = Loc.T(kind.Group == "PDF" ? "Images" : kind.Group) + "|" + string.Join(';', kind.Files.Except(kind.Not).Select(e => "*" + e));
-        if (folder != null) d.InitialDirectory = folder;
-        return d.ShowDialog() == true ? d.FileNames : Array.Empty<string>();
+        string filter = kind.Files == null ? null : Loc.T(kind.Group == "PDF" ? "Images" : kind.Group) + "|" + string.Join(';', kind.Files.Except(kind.Not).Select(e => "*" + e));
+        var paths = await Settings.Pick.Files(title, filter, folder);
+        if (paths.Length > 0) _ = kind.Run(paths, value);
     }
 
     // ---------- windows ----------

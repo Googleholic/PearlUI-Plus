@@ -15,9 +15,6 @@ namespace PearUI.MenuBar;
 /// </summary>
 public partial class MenuBarWindow
 {
-    private const int MaxExternalItems = 20;
-    private const int MaxExternalFileBytes = 16 * 1024;
-    private const int MaxExternalTextLength = 40;
     private const string ExternalPrefix = "ext:";
 
     /// <summary>Where programs put their status files.</summary>
@@ -91,7 +88,7 @@ public partial class MenuBarWindow
 #   text            what to show, up to 40 characters (required)
 #   tooltip         shown when the pointer rests on it
 #   status          ok, warn or error (warn is orange, error is red)
-#   onClickCommand  a link opened on click, for example https://example.com or myapp://toggle
+#   onClickCommand  a link opened on click: a web page, or a link of a well-known app such as spotify:// or slack://
 # Edit this script to show anything: a stock price, a build result, the time in another city.
 
 $dir  = Join-Path $env:LOCALAPPDATA 'PearUI\widgets'
@@ -106,7 +103,7 @@ while ($true) {
         text           = ""CPU $cpu%""
         tooltip        = 'Example from PearUI: CPU load, updated every 5 seconds'
         status         = $status
-        onClickCommand = 'https://github.com/guruswarupa/PearUI'
+        onClickCommand = 'https://github.com/Googleholic/PearlUI-Plus'
     }
     # Write to a temporary file first, so PearUI never reads a half-written one.
     $item | ConvertTo-Json | Set-Content -Path ""$file.tmp"" -Encoding UTF8
@@ -115,7 +112,7 @@ while ($true) {
 }
 ";
 
-    private sealed record ExternalData(string Id, string Text, string Tooltip, string Status, string Command);
+    private static readonly ExternalItemFiles ExternalFiles = new(ExternalItemsDirectory);   // read once for every bar
 
     private readonly Dictionary<string, (StatusItem Item, TextBlock Label)> _externalItems = new();
     private readonly Dictionary<string, string> _externalCommands = new();
@@ -126,7 +123,8 @@ while ($true) {
         if (_statusItems == null) return;
         bool layoutChanged = false;
 
-        var found = S.ExternalStatusItems ? ReadExternalItems() : new Dictionary<string, ExternalData>();
+        var found = S.ExternalStatusItems
+            ? ExternalFiles.Read().ToDictionary(e => ExternalPrefix + e.Key, e => e.Value) : new Dictionary<string, ExternalData>();
 
         foreach (var key in _externalItems.Keys.Where(k => !found.ContainsKey(k)).ToList())
         {
@@ -159,76 +157,26 @@ while ($true) {
                 "error" or "critical" => new SolidColorBrush(Color.FromRgb(0xFF, 0x45, 0x3A)),
                 _ => (Brush)FindResource("Brush.Text"),
             };
-            entry.Item.Button.ToolTip = string.IsNullOrWhiteSpace(d.Tooltip) ? null : d.Tooltip;
+            string tip = string.IsNullOrWhiteSpace(d.Tooltip) ? null : d.Tooltip;
+            if (d.Command.Length > 0 && ExternalLinks.Allowed(d.Command, S.ExternalItemLinkTypes) == null)
+                tip = (tip == null ? "" : tip + "\n") + Loc.T("Its link is not a web page or a known app, so it does not open");
+            entry.Item.Button.ToolTip = tip;
             _externalCommands[key] = d.Command;
         }
 
         if (layoutChanged) ApplyItemLayout();
     }
 
-    private Dictionary<string, ExternalData> ReadExternalItems()
-    {
-        var result = new Dictionary<string, ExternalData>();
-        try
-        {
-            if (!Directory.Exists(ExternalItemsDirectory)) return result;
-            foreach (var file in Directory.EnumerateFiles(ExternalItemsDirectory, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-            {
-                if (result.Count >= MaxExternalItems) break;
-                var d = ParseExternalFile(file);
-                if (d != null) result[ExternalPrefix + d.Id] = d;
-            }
-        }
-        catch { /* the folder is being written to, or unreadable: keep whatever we have next tick */ }
-        return result;
-    }
-
-    private static ExternalData ParseExternalFile(string file)
-    {
-        try
-        {
-            var info = new FileInfo(file);
-            if (info.Length > MaxExternalFileBytes) return null;
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return null;
-
-            string Str(string name) => root.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? "" : "";
-
-            string text = Str("text").Trim();
-            if (text.Length == 0) return null;
-            if (text.Length > MaxExternalTextLength) text = text[..MaxExternalTextLength] + "…";
-            string id = SanitizeId(Str("id"));
-            if (id.Length == 0) id = SanitizeId(Path.GetFileNameWithoutExtension(file));
-            if (id.Length == 0) return null;
-            return new ExternalData(id, text, Str("tooltip"), Str("status").ToLowerInvariant(), Str("onClickCommand").Trim());
-        }
-        catch { return null; }
-    }
-
-    private static string SanitizeId(string id) =>
-        new string(id.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.').Take(64).ToArray());
-
     private void LaunchExternal(string key)
     {
         if (_externalCommands.TryGetValue(key, out var cmd)) TryLaunchExternalUri(cmd);
     }
 
-    /// <summary>
-    /// Opens a URI, for example <c>metor://toggle</c> or <c>https://…</c>. Only URIs: a program name or a command line is refused,
-    /// because the file sits in a folder any program can write to. Schemes that run or open local files are refused too.
-    /// </summary>
+    /// <summary>Opens a web page or a link of a known app (see <see cref="ExternalLinks"/>), and nothing else.</summary>
     internal static bool TryLaunchExternalUri(string command)
     {
-        if (string.IsNullOrWhiteSpace(command)) return false;
-        if (!Uri.TryCreate(command, UriKind.Absolute, out var uri) || !command.Contains("://", StringComparison.Ordinal)) return false;
-        if (BlockedSchemes.Contains(uri.Scheme)) return false;
-        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); return true; }
+        if (ExternalLinks.Allowed(command, S.ExternalItemLinkTypes) is not { } link) return false;
+        try { Process.Start(new ProcessStartInfo(link) { UseShellExecute = true }); return true; }
         catch { return false; }
     }
-
-    private static readonly HashSet<string> BlockedSchemes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "file", "javascript", "vbscript", "data", "ms-msdt", "search-ms", "search", "ms-officecmd", "ms-appinstaller", "mshta", "ms-cxh", "ms-cxh-full",
-    };
 }

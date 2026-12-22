@@ -16,8 +16,8 @@ public sealed class FolderDefaultTests : IDisposable
     {
         _root.Dispose();
         Registry.CurrentUser.DeleteSubKeyTree(_name, false);
-        using (var k = Registry.CurrentUser.OpenSubKey(@"Software\PearUI.Tests")) if (k == null || k.SubKeyCount > 0) return;
-        Registry.CurrentUser.DeleteSubKey(@"Software\PearUI.Tests", false);
+        try { Registry.CurrentUser.DeleteSubKey(@"Software\PearUI.Tests", false); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }   // another run is using it
     }
 
     private string Default(string kind) { using var k = _root.OpenSubKey($@"Software\Classes\{kind}\shell"); return k?.GetValue("") as string; }

@@ -16,22 +16,47 @@ internal sealed class PseudoConsole : IDisposable
 {
     private IntPtr _hPC, _hProcess;
     private SafeFileHandle _inWrite, _outRead;
-    private FileStream _input;
-    private bool _disposed;
+    private InputQueue _input;
+    private volatile bool _disposed;
 
     public event Action<string> Output;
     public event Action Exited;
 
     public PseudoConsole(string commandLine, string workingDir, int cols, int rows, IDictionary<string, string> extraEnv)
     {
-        if (!CreatePipe(out var inRead, out _inWrite, IntPtr.Zero, 0) || !CreatePipe(out _outRead, out var outWrite, IntPtr.Zero, 0))
-            throw new Win32Exception(Marshal.GetLastWin32Error());
+        SafeFileHandle inRead = null, outWrite = null;
+        try
+        {
+            if (!CreatePipe(out inRead, out _inWrite, IntPtr.Zero, 0) || !CreatePipe(out _outRead, out outWrite, IntPtr.Zero, 0))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
 
-        int hr = CreatePseudoConsole(new COORD { X = (short)cols, Y = (short)rows }, inRead, outWrite, 0, out _hPC);
-        if (hr != 0) Marshal.ThrowExceptionForHR(hr);
-        inRead.Dispose();   // the pseudo console owns its own copies now
-        outWrite.Dispose();
+            int hr = CreatePseudoConsole(new COORD { X = (short)cols, Y = (short)rows }, inRead, outWrite, 0, out _hPC);
+            if (hr != 0) Marshal.ThrowExceptionForHR(hr);
+            inRead.Dispose();   // the pseudo console owns its own copies now
+            outWrite.Dispose();
+            StartProcess(commandLine, workingDir, extraEnv);
+        }
+        catch
+        {
+            // The shell did not start: nobody gets this object, so nothing else would close these.
+            _disposed = true;
+            inRead?.Dispose(); outWrite?.Dispose(); _inWrite?.Dispose(); _outRead?.Dispose();
+            var hpc = _hPC;
+            if (hpc != IntPtr.Zero) Task.Run(() => ClosePseudoConsole(hpc));   // it can wait, so not on the caller's thread
+            throw;
+        }
+        _input = new InputQueue(new FileStream(_inWrite, FileAccess.Write, 0, false));
+    }
 
+    /// <summary>Starts reading. Call it once <see cref="Output"/> and <see cref="Exited"/> have their handlers, so the first output can't be missed.</summary>
+    public void Start()
+    {
+        new Thread(ReadLoop) { IsBackground = true, Name = "PearUI.Terminal.Read" }.Start();
+        new Thread(WaitLoop) { IsBackground = true, Name = "PearUI.Terminal.Wait" }.Start();
+    }
+
+    private void StartProcess(string commandLine, string workingDir, IDictionary<string, string> extraEnv)
+    {
         var si = new STARTUPINFOEX { StartupInfo = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFOEX>() } };
         IntPtr size = IntPtr.Zero;
         InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
@@ -55,17 +80,13 @@ internal sealed class PseudoConsole : IDisposable
             DeleteProcThreadAttributeList(si.lpAttributeList);
             Marshal.FreeHGlobal(si.lpAttributeList);
         }
-
-        _input = new FileStream(_inWrite, FileAccess.Write, 4096, false);
-        new Thread(ReadLoop) { IsBackground = true, Name = "PearUI.Terminal.Read" }.Start();
-        new Thread(WaitLoop) { IsBackground = true, Name = "PearUI.Terminal.Wait" }.Start();
     }
 
     private void ReadLoop()
     {
         var decoder = Encoding.UTF8.GetDecoder();
         var buf = new byte[8192];
-        var chars = new char[8192];
+        var chars = new char[Encoding.UTF8.GetMaxCharCount(buf.Length)];   // one more than the bytes: half a character can be left from the last read
         try
         {
             using var output = new FileStream(_outRead, FileAccess.Read, 8192, false);
@@ -85,17 +106,8 @@ internal sealed class PseudoConsole : IDisposable
         if (!_disposed) Exited?.Invoke();
     }
 
-    public void Write(string text)
-    {
-        if (_disposed || _input == null) return;
-        try
-        {
-            var bytes = Encoding.UTF8.GetBytes(text);
-            _input.Write(bytes, 0, bytes.Length);
-            _input.Flush();
-        }
-        catch { }
-    }
+    /// <summary>Sends text to the shell in the background. False when it was not taken: the shell has stopped reading and too much is waiting.</summary>
+    public bool Write(string text) => !_disposed && _input.Add(text);
 
     public void Resize(int cols, int rows)
     {
@@ -107,13 +119,13 @@ internal sealed class PseudoConsole : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _input.Close();
         try { if (_hProcess != IntPtr.Zero) TerminateProcess(_hProcess, 0); } catch { }
         var hpc = _hPC;
         var proc = _hProcess;
         // ClosePseudoConsole can wait for the output pipe to drain, so never do it on the caller's thread.
         Task.Run(() =>
         {
-            try { _input?.Dispose(); } catch { }
             try { if (hpc != IntPtr.Zero) ClosePseudoConsole(hpc); } catch { }
             try { if (proc != IntPtr.Zero) CloseHandle(proc); } catch { }
         });

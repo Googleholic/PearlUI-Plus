@@ -148,7 +148,8 @@ public static class AudioVolume
     private static IMMDeviceEnumerator NewEnumerator() =>
         (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
 
-    private static void DBG(string m) { try { System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pear_audio.log"), $"[{DateTime.Now:HH:mm:ss.fff}] {m}{Environment.NewLine}"); } catch (Exception quiet) { ErrorLog.Note(quiet); } }
+    /// <summary>Once per run and kind: without a sound device this fails every few seconds.</summary>
+    private static void DBG(string m, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => ErrorLog.Note(new System.IO.IOException(m), line: line);
 
     private static IAudioEndpointVolume GetEndpoint(int dataFlow = 0, int role = 1)
     {

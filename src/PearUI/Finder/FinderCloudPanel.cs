@@ -46,13 +46,13 @@ internal static class FinderCloudPanel
                 list.Children.Add(new Separator());
             }
         }
+        CloudFolders.Look();
         Fill();
 
         find.Click += (_, _) => { S.FinderCloudFindOneDrive = find.IsChecked == true; SettingsStore.Save(); };
-        add.Click += (_, _) =>
+        add.Click += async (_, _) =>
         {
-            var pick = new Microsoft.Win32.OpenFolderDialog { Title = Loc.T("Choose a folder for Cloud") };
-            if (pick.ShowDialog() == true) CloudFolders.Add(pick.FolderName);
+            if (await Settings.Pick.Folder(Loc.T("Choose a folder for Cloud")) is { } folder) CloudFolders.Add(folder);
         };
 
         var label = new TextBlock { Text = Loc.T("FINDER CLOUD") };
@@ -62,9 +62,9 @@ internal static class FinderCloudPanel
         var panel = new StackPanel { Children = { label, card } };
 
         void Changed() => panel.Dispatcher.BeginInvoke(() => { find.IsChecked = S.FinderCloudFindOneDrive; if (!list.IsKeyboardFocusWithin) Fill(); });
-        panel.Loaded += (_, _) => SettingsStore.Changed += Changed;
-        panel.Unloaded += (_, _) => SettingsStore.Changed -= Changed;
-        panel.IsVisibleChanged += (_, e) => { if ((bool)e.NewValue) Fill(); };
+        panel.Loaded += (_, _) => { SettingsStore.Changed += Changed; Places.Changed += Changed; };
+        panel.Unloaded += (_, _) => { SettingsStore.Changed -= Changed; Places.Changed -= Changed; };
+        panel.IsVisibleChanged += (_, e) => { if ((bool)e.NewValue) { CloudFolders.Look(); Fill(); } };
         return panel;
     }
 

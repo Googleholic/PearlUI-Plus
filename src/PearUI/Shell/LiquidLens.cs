@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using PearUI.Native;
 using Windows.Graphics.Capture;
@@ -20,7 +21,9 @@ namespace PearUI.Shell;
 /// </summary>
 internal static unsafe class LiquidLens
 {
-    private static bool _broken;
+    private static bool _broken;          // this Windows can't do it
+    private static int _failures;         // of making a glass, which can also go wrong once: while a display or the graphics driver changes
+    private static long _restUntil;
     private static IntPtr _device, _sourceWindow;
     private static IDirect3DDevice _drawDevice;
 
@@ -68,7 +71,7 @@ internal static unsafe class LiquidLens
         ShowWindow(_sourceWindow, 4);
     }
 
-    private static void Note(Exception ex) => System.Diagnostics.Debug.WriteLine("LiquidLens: " + ex);
+    private static void Note(Exception ex, [CallerMemberName] string member = "", [CallerLineNumber] int line = 0) => PearUI.Core.ErrorLog.Note(ex, member: member, line: line);
 
     private static void Check(int hr) => Marshal.ThrowExceptionForHR(hr);
 
@@ -145,12 +148,13 @@ internal static unsafe class LiquidLens
 
         public static Glass TryCreate(Compositor c)
         {
-            if (_broken || _device == IntPtr.Zero || !GraphicsCaptureSession.IsSupported()) return null;
-            try { return new Glass(c); }
+            if (_broken || _failures >= 3 || Environment.TickCount64 < _restUntil || _device == IntPtr.Zero || !GraphicsCaptureSession.IsSupported()) return null;
+            try { var glass = new Glass(c); _failures = 0; return glass; }
             catch (Exception ex)
             {
                 Note(ex);
-                _broken = true;
+                _failures++;
+                _restUntil = Environment.TickCount64 + 60_000;
                 return null;
             }
         }
@@ -322,11 +326,20 @@ internal static unsafe class LiquidLens
             IntPtr* list = stackalloc IntPtr[without.Count + 1];
             for (int i = 0; i < without.Count; i++) list[i] = without[i];
             list[without.Count] = _sourceWindow;
-            Check(DwmpUpdateSharedMultiWindowVisual(thumbnail, null, 0, list, (uint)without.Count + 1, ref area, ref size, 1));
-            var iid = new Guid("117E202D-A859-4C89-873B-C2AA566788E3");   // Windows.UI.Composition.IVisual
-            Check(Marshal.QueryInterface(visual, in iid, out IntPtr v));
-            var picture = Visual.FromAbi(v);
-            Marshal.Release(v);
+            Visual picture;
+            try
+            {
+                Check(DwmpUpdateSharedMultiWindowVisual(thumbnail, null, 0, list, (uint)without.Count + 1, ref area, ref size, 1));
+                var iid = new Guid("117E202D-A859-4C89-873B-C2AA566788E3");   // Windows.UI.Composition.IVisual
+                Check(Marshal.QueryInterface(visual, in iid, out IntPtr v));
+                picture = Visual.FromAbi(v);
+                Marshal.Release(v);
+            }
+            catch
+            {
+                Free(null, visual, thumbnail, null, IntPtr.Zero, IntPtr.Zero);   // nobody else has them yet, and the next Show tries again
+                throw;
+            }
 
             Retire();
             _desktopHolder.Children.InsertAtTop(picture);

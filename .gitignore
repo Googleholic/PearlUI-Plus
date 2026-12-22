@@ -5,6 +5,13 @@ obj/
 dist/
 *.pearui-backup
 native/PearHook/out/
+TestResults/
+
+# Working copies of Claude Code, and things that must never reach this public repository
+.claude/worktrees/
+.claude/settings.local.json
+.env
+*.pfx
 
 # WPF design-time build leftovers
 *_wpftmp.csproj

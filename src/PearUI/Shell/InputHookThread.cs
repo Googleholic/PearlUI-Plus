@@ -37,6 +37,12 @@ internal static class InputHookThread
     private static readonly ConcurrentQueue<Action> Work = new();
     private static uint _threadId;
 
+    /// <summary>One hook as its owner knows it: the handle it was first given, and the one Windows has for it now.</summary>
+    private sealed class Installed { public IntPtr Id, Now, Proc; public int Kind; }
+
+    private static readonly List<Installed> Hooks = new();   // in the order they were made; hook thread only
+    private static bool _watching;
+
     /// <summary>
     /// Installs a global low-level hook (WH_KEYBOARD_LL or WH_MOUSE_LL) on the hook thread and returns its handle (zero on failure).
     /// The caller must keep <paramref name="proc"/> alive for as long as the hook is installed (a field is enough).
@@ -47,7 +53,10 @@ internal static class InputHookThread
         return Run(() =>
         {
             using var module = System.Diagnostics.Process.GetCurrentProcess().MainModule;
-            return SetWindowsHookEx(hookId, fn, GetModuleHandle(module?.ModuleName), 0);
+            IntPtr hook = SetWindowsHookEx(hookId, fn, GetModuleHandle(module?.ModuleName), 0);
+            if (hook != IntPtr.Zero) Hooks.Add(new Installed { Id = hook, Now = hook, Proc = fn, Kind = hookId });
+            if (!_watching) { _watching = true; Task.Run(Watch); }
+            return hook;
         });
     }
 
@@ -55,7 +64,44 @@ internal static class InputHookThread
     public static void Uninstall(IntPtr hook)
     {
         if (hook == IntPtr.Zero) return;
-        Run(() => { UnhookWindowsHookEx(hook); return IntPtr.Zero; });
+        Run(() =>
+        {
+            var known = Hooks.Find(h => h.Id == hook);
+            if (known != null) Hooks.Remove(known);
+            UnhookWindowsHookEx(known?.Now ?? hook);
+            return IntPtr.Zero;
+        });
+    }
+
+    /// <summary>
+    /// Windows takes away a hook that answered too late a few times, without a word, and there is no way to ask whether one is still there.
+    /// That is most likely while the PC wakes up. So after waking and unlocking, when no key is held for anyone, each is made anew.
+    /// </summary>
+    private static void Watch()
+    {
+        try
+        {
+            Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) Renew(); };
+            Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => { if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) Renew(); };
+        }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
+    }
+
+    private static void Renew()
+    {
+        Work.Enqueue(() =>
+        {
+            using var module = System.Diagnostics.Process.GetCurrentProcess().MainModule;
+            IntPtr m = GetModuleHandle(module?.ModuleName);
+            foreach (var h in Hooks)   // in the same order: the newest hook is asked first
+            {
+                IntPtr fresh = SetWindowsHookEx(h.Kind, h.Proc, m, 0);
+                if (fresh == IntPtr.Zero) continue;
+                UnhookWindowsHookEx(h.Now);   // fails when Windows took it away already
+                h.Now = fresh;
+            }
+        });
+        PostThreadMessage(_threadId, WM_APP_RUN, IntPtr.Zero, IntPtr.Zero);
     }
 
     /// <summary>Runs <paramref name="f"/> on the hook thread and waits for its result.</summary>

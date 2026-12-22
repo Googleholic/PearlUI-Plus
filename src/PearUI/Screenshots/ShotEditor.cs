@@ -13,7 +13,7 @@ using PearUI.Themes;
 namespace PearUI.Screenshots;
 
 /// <summary>Marks up a screenshot: arrows, boxes, text, numbered steps, blur and crop. Done saves over the file and copies the result.</summary>
-internal sealed class ShotEditor : Window
+internal sealed partial class ShotEditor : Window
 {
     private static readonly uint[] Colors = { 0xFFFF3B30, 0xFFFF9500, 0xFFFFCC00, 0xFF34C759, 0xFF0A84FF, 0xFFAF52DE, 0xFF111113, 0xFFFFFFFF };
 
@@ -68,7 +68,8 @@ internal sealed class ShotEditor : Window
     private int _size = 1;         // small, medium, large
     private double _closer = 1;    // Ctrl and the wheel
     private double _zoom = 1;      // window units for one pixel of the picture
-    private bool _saving, _leaving;
+    private bool _saving;          // a file is being written
+    private bool _closeAfter;      // the window was closed meanwhile: it goes once the file is there
 
     // what the mouse is in the middle of
     private Dot? _from;
@@ -171,7 +172,7 @@ internal sealed class ShotEditor : Window
         var right = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { Push("Copy Text", "FlatButton", () => _ = TextGrab.CopyTextAsync(ShotStore.ToGdi(Finished()))), Push("Copy", "FlatButton", () => _ = CopyAsync()), Push("Save As…", "FlatButton", SaveAs), _done },
+            Children = { Push("Copy Text", "FlatButton", () => _ = TextGrab.CopyTextAsync(ShotStore.ToGdi(Finished()))), Push("Copy", "FlatButton", () => _ = CopyAsync()), Push("Save As…", "FlatButton", () => _ = SaveAsAsync()), _done },
         };
         var bottom = new Grid { Height = 50, Margin = new Thickness(12, 0, 12, 0) };
         left.VerticalAlignment = right.VerticalAlignment = VerticalAlignment.Center;
@@ -205,6 +206,7 @@ internal sealed class ShotEditor : Window
         _view.SizeChanged += (_, _) => { CommitText(); Fit(); };
         PreviewKeyDown += OnKey;
         Closing += OnClosing;
+        KeepMarksWhenPearUIEnds();
 
         SourceInitialized += (_, _) => { ApplyLook(); Place(); };
         ThemeManager.ThemeChanged += ApplyLook;
@@ -518,7 +520,7 @@ internal sealed class ShotEditor : Window
         else if (ctrl && e.Key == Key.Z) Step(shift);
         else if (ctrl && e.Key == Key.Y) Step(true);
         else if (ctrl && e.Key == Key.C) _ = CopyAsync();
-        else if (ctrl && shift && e.Key == Key.S) SaveAs();
+        else if (ctrl && shift && e.Key == Key.S) _ = SaveAsAsync();
         else if (ctrl && e.Key == Key.S) _ = DoneAsync();
         else if (e.Key is Key.Delete or Key.Back && _picked != null) { _edits.Remove(_picked); _picked = null; Refresh(); }
         else if (Keyboard.Modifiers == ModifierKeys.None && Tools.FirstOrDefault(t => t.Key == e.Key) is { Name: not null } tool) Choose(tool.Tool);
@@ -534,54 +536,67 @@ internal sealed class ShotEditor : Window
         ShortcutToast.Show(Loc.T("Screenshot"), ok ? Loc.T("Copied") : Loc.T("Another app is using the clipboard. Try again."));
     }
 
-    private void SaveAs()
+    /// <summary>Writes the picture in the background. What is marked meanwhile stays unsaved. False (the reason was shown) when it didn't work.</summary>
+    private async Task<bool> WriteAsync(BitmapSource picture, object moment, string path, Task<byte[]> png = null)
     {
+        _saving = true;
+        _done.IsEnabled = false;
+        try
+        {
+            _writing = ShotStore.SaveAsync(picture, path, png);
+            _writingMoment = moment;
+            _path = await _writing;
+            _edits.MarkSaved(moment);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _closeAfter = false;   // the window stays, with everything in it
+            if (IsLoaded) CouldNotSave(ex); else ErrorLog.Note(ex);
+            return false;
+        }
+        finally { _saving = false; _writing = null; _done.IsEnabled = true; }
+    }
+
+    private async Task SaveAsAsync()
+    {
+        if (_saving) return;
         var picture = Finished();
+        var moment = _edits.Moment;
         var ask = new Microsoft.Win32.SaveFileDialog
         {
             FileName = _path == null ? ShotTarget.FileName(DateTime.Now) : Path.GetFileNameWithoutExtension(_path), InitialDirectory = _path == null ? ShotStore.Folder : Path.GetDirectoryName(_path),
             Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg", DefaultExt = ".png", AddExtension = true,
         };
         if (ask.ShowDialog(this) != true) return;
-        try
-        {
-            ShotStore.Write(picture, ask.FileName);
-            _path = ask.FileName;
-            Title = Path.GetFileNameWithoutExtension(_path);
-            _edits.MarkSaved();
-        }
-        catch (Exception ex) { CouldNotSave(ex); }
+        if (!await WriteAsync(picture, moment, ask.FileName)) return;
+        Title = Path.GetFileNameWithoutExtension(_path);
+        if (_closeAfter) { _closeAfter = false; Close(); }
     }
 
     private void CouldNotSave(Exception ex) => MessageBox.Show(this, Loc.F("It could not be saved: {0}", ex.Message), Loc.T("Screenshot"), MessageBoxButton.OK, MessageBoxImage.Warning);
 
-    /// <summary>Saves over the file, copies the result and closes. The window stays, with everything in it, when the saving fails.</summary>
+    /// <summary>Saves over the file, copies the result and closes. The window stays when the saving fails, or when more was marked meanwhile.</summary>
     private async Task DoneAsync()
     {
         if (_saving) return;
         CommitText();
         if (!_edits.Unsaved && _path != null) { Close(); return; }
-        _saving = true;
-        _done.IsEnabled = false;
-        try
-        {
-            var picture = Finished();
-            string path = _path;
-            _path = await Task.Run(() => { if (path == null) return ShotStore.SaveNew(picture); ShotStore.Write(picture, path); return path; });
-            _edits.MarkSaved();
-            bool copied = await ShotStore.CopyAsync(picture);
-            ShortcutToast.Show(Loc.T("Screenshot"), copied ? Loc.T("Saved and copied") : Loc.T("Saved, but another app is using the clipboard."));
-            _leaving = true;
-            Close();
-        }
-        catch (Exception ex) { CouldNotSave(ex); }
-        finally { _saving = false; _done.IsEnabled = true; }
+        var picture = Finished();
+        var png = ShotStore.PngAsync(picture);   // once, for the file and the clipboard
+        if (!await WriteAsync(picture, _edits.Moment, _path, png)) return;
+        bool copied = await ShotStore.CopyAsync(picture, png);
+        ShortcutToast.Show(Loc.T("Screenshot"), copied ? Loc.T("Saved and copied") : Loc.T("Saved, but another app is using the clipboard."));
+        bool busy = _saving || _edits.Unsaved || _typing != null || _from != null;
+        if (busy && !_closeAfter) return;
+        _closeAfter = false;
+        Close();
     }
 
     private void OnClosing(object sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_leaving) return;
-        if (_saving) { e.Cancel = true; return; }
+        if (PearUIIsEnding) { KeepAllMarks(); return; }   // this can't be stopped any more, and Windows does not wait for an answer
+        if (_saving) { e.Cancel = true; _closeAfter = true; return; }
         CommitText();
         if (!_edits.Unsaved) return;
         var answer = MessageBox.Show(this, Loc.T("Save what you added to this screenshot?"), Loc.T("Screenshot"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);

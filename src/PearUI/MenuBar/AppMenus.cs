@@ -15,6 +15,7 @@ public partial class MenuBarWindow
     private enum Profile { Generic, Browser, Explorer, Code, Finder }
 
     private Profile _profile = Profile.Generic;
+    private bool _firefox;   // its private window has a key of its own
 
     private static Profile ProfileFor(RunningApp app)
     {
@@ -42,6 +43,7 @@ public partial class MenuBarWindow
     private void UpdateMenuProfile(RunningApp app)
     {
         var p = ProfileFor(app);
+        _firefox = string.Equals(Path.GetFileNameWithoutExtension(app?.ExePath ?? ""), "firefox", StringComparison.OrdinalIgnoreCase);
         if (p == _profile) return;
         _profile = p;
         BuildMenuTitles();
@@ -64,7 +66,7 @@ public partial class MenuBarWindow
                     "File" => Menu(
                         Key("New Tab", "Ctrl+T", C, (byte)'T'),
                         Key("New Window", "Ctrl+N", C, (byte)'N'),
-                        Key("New Private Window", "Ctrl+Shift+N", C, S, (byte)'N'),
+                        _firefox ? Key("New Private Window", "Ctrl+Shift+P", C, S, (byte)'P') : Key("New Private Window", "Ctrl+Shift+N", C, S, (byte)'N'),
                         Key("Open File…", "Ctrl+O", C, (byte)'O'),
                         null,
                         Key("Close Tab", "Ctrl+W", C, (byte)'W'),
@@ -221,7 +223,7 @@ public partial class MenuBarWindow
                         F("Home", "go:" + home),
                         F("Desktop", "go:" + Known(Environment.SpecialFolder.DesktopDirectory, "Desktop")),
                         F("Documents", "go:" + Known(Environment.SpecialFolder.MyDocuments, "Documents")),
-                        F("Downloads", "go:" + Path.Combine(home, "Downloads")),
+                        F("Downloads", "go:" + DownloadsFolder.Path),
                         F("Pictures", "go:" + Known(Environment.SpecialFolder.MyPictures, "Pictures")),
                         F("Music", "go:" + Known(Environment.SpecialFolder.MyMusic, "Music")),
                         null,

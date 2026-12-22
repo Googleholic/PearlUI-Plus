@@ -95,17 +95,24 @@ namespace PearUI.Actions
                 case UserActionKind.Command when !a.InTerminal: Quietly(a, query); break;
                 case UserActionKind.Command:
                     if (ActionTemplate.NeedsQuery(a)) InTerminal(ActionTemplate.Command(a.Target, query));
-                    else TerminalWindow.RunLine(ShellCatalog.Default(), a.Target.Trim());
+                    else InTerminal(a.Target.Trim());
                     break;
             }
         }
 
-        private static void InTerminal(IReadOnlyList<string> args)
+        private static async void InTerminal(IReadOnlyList<string> args)
         {
+            await ShellCatalog.LookAsync();
             // Quoting is different in every shell, so it has to be one whose rules are known here: the user's own when it is.
             var shell = ShellCatalog.Default();
             if (shell.Kind is not ("posix" or "zsh" or "sh")) shell = ShellCatalog.Find("bash") ?? ShellCatalog.Find("powershell") ?? shell;
             TerminalWindow.RunLine(shell, ActionTemplate.Line(args, shell.IsPosix));
+        }
+
+        private static async void InTerminal(string line)
+        {
+            await ShellCatalog.LookAsync();
+            TerminalWindow.RunLine(ShellCatalog.Default(), line);
         }
 
         private static void Quietly(UserAction a, string query)

@@ -35,7 +35,7 @@ public sealed class WallpaperPicker : StackPanel
     }
 
     private readonly List<TileState> _tiles = new();
-    private readonly TextBlock _status = new() { FontSize = 12.5, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 8), Text = "Loading wallpapers…" };
+    private readonly TextBlock _status = new() { FontSize = 12.5, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 8), Text = Loc.T("Loading wallpapers…") };
     private readonly ScrollViewer _scroll;
     private readonly StackPanel _list = new();
     private readonly List<(Border Pill, TextBlock Text, string Name)> _chips = new();
@@ -83,14 +83,14 @@ public sealed class WallpaperPicker : StackPanel
         _scroll.ScrollChanged += (_, _) => LoadVisibleThumbs();
         Children.Add(_scroll);
 
-        var lockBox = new CheckBox { Content = "Also use it as the lock screen picture", IsChecked = _alsoLockScreen, Margin = new Thickness(2, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
+        var lockBox = new CheckBox { Content = Loc.T("Also use it as the lock screen picture"), IsChecked = _alsoLockScreen, Margin = new Thickness(2, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
         lockBox.SetResourceReference(Control.ForegroundProperty, "Brush.Text");
         lockBox.Click += (_, _) => _alsoLockScreen = lockBox.IsChecked == true;
         Children.Add(lockBox);
 
         _revert = new Button
         {
-            Content = "Keep my original wallpaper", Style = (Style)Application.Current.FindResource("FlatButton"), Background = Brushes.Transparent,
+            Content = Loc.T("Keep my original wallpaper"), Style = (Style)Application.Current.FindResource("FlatButton"), Background = Brushes.Transparent,
             Padding = new Thickness(14, 7, 14, 8), FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0),
             Visibility = _chosen == null ? Visibility.Collapsed : Visibility.Visible,
         };
@@ -99,7 +99,7 @@ public sealed class WallpaperPicker : StackPanel
             WallpaperCatalog.Restore(_original);
             _chosen = null;
             RefreshTiles();
-            _status.Text = "Back to your original wallpaper.";
+            _status.Text = Loc.T("Back to your original wallpaper.");
         };
         Children.Add(_revert);
 
@@ -112,12 +112,12 @@ public sealed class WallpaperPicker : StackPanel
         try
         {
             _items ??= await WallpaperCatalog.ListAsync(_thumbCts.Token);
-            _status.Text = _chosen == null ? "Click a wallpaper to set it." : "Wallpaper set. Pick another, or keep this one.";
+            _status.Text = _chosen == null ? Loc.T("Click a wallpaper to set it.") : Loc.T("Wallpaper set. Pick another, or keep this one.");
 
             Populate();
         }
         catch (OperationCanceledException) { }
-        catch { _status.Text = "Couldn't reach the internet. You can try again later from PearUI Settings."; }
+        catch { _status.Text = Loc.T("Couldn't reach the internet. You can try again later from PearUI Settings."); }
     }
 
     private void UpdateChips()
@@ -138,7 +138,7 @@ public sealed class WallpaperPicker : StackPanel
         _tiles.Clear();
         foreach (var group in _items.Where(i => i.Category == _category).GroupBy(i => i.Group))
         {
-            var header = new TextBlock { Text = group.Key, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 12, 0, 8) };
+            var header = new TextBlock { Text = Loc.T(group.Key), FontSize = 12.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 12, 0, 8) };
             header.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SecondaryText");
             _list.Children.Add(header);
             var wrap = new WrapPanel();
@@ -215,13 +215,17 @@ public sealed class WallpaperPicker : StackPanel
             finally { ThumbGate.Release(); }
             if (path == null) { t.Started = false; return; }
 
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.UriSource = new Uri(path);
-            bmp.DecodePixelWidth = 320;
-            bmp.EndInit();
-            bmp.Freeze();
+            var bmp = await Task.Run(() =>
+            {
+                var b = new BitmapImage();
+                b.BeginInit();
+                b.CacheOption = BitmapCacheOption.OnLoad;
+                b.UriSource = new Uri(path);
+                b.DecodePixelWidth = 320;
+                b.EndInit();
+                b.Freeze();
+                return b;
+            });
             ThumbCache[t.Item.File] = bmp;
             t.Thumb.Background = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill };
             t.Thumb.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)));
@@ -248,7 +252,7 @@ public sealed class WallpaperPicker : StackPanel
         foreach (var other in _tiles) other.Progress.Visibility = Visibility.Collapsed;
         t.Progress.Visibility = Visibility.Visible;
         t.ProgressText.Text = "…";
-        _status.Text = $"Downloading “{t.Item.Title}”…";
+        _status.Text = Loc.F("Downloading “{0}”…", t.Item.Title);
         try
         {
             var progress = new Progress<double>(p => t.ProgressText.Text = $"{(int)(p * 100)}%");
@@ -256,18 +260,16 @@ public sealed class WallpaperPicker : StackPanel
             if (!WallpaperCatalog.Apply(path)) throw new InvalidOperationException("Windows refused the wallpaper.");
             _chosen = t.Item.File;
             RefreshTiles();
-            string done = $"Wallpaper set to “{t.Item.Title}”";
             if (_alsoLockScreen)
             {
-                _status.Text = done + "…";
+                _status.Text = Loc.F("Wallpaper set to “{0}”.", t.Item.Title);
                 bool lockOk = await WallpaperCatalog.ApplyLockScreenAsync(path);
-                done += lockOk ? " and the lock screen." : ". The lock screen could not be changed (it may be set to Windows Spotlight).";
+                _status.Text = Loc.F(lockOk ? "Wallpaper and lock screen set to “{0}”." : "Wallpaper set to “{0}”. The lock screen could not be changed (it may be set to Windows Spotlight).", t.Item.Title);
             }
-            else done += ".";
-            _status.Text = done;
+            else _status.Text = Loc.F("Wallpaper set to “{0}”.", t.Item.Title);
         }
         catch (OperationCanceledException) { }
-        catch { _status.Text = "Couldn't set that one. Check your connection and try again."; }
+        catch { _status.Text = Loc.T("Couldn't set that one. Check your connection and try again."); }
         finally { if (_applyCts == cts) t.Progress.Visibility = Visibility.Collapsed; }
     }
 }

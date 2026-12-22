@@ -15,6 +15,10 @@ public sealed class ShortcutAction
     public string Group { get; init; }
     public ArgKind Arg { get; init; }
     public Action<string> Run { get; init; }
+    /// <summary>The same, saying how it went; null for the actions that can't tell.</summary>
+    internal Func<string, Task<ActionResult>> Do { get; init; }
+    /// <summary>What it has to say (the name of the speakers, "muted") is shown instead of its title.</summary>
+    internal bool SaysResult { get; init; }
 }
 
 public static class ShortcutActions
@@ -26,6 +30,13 @@ public static class ShortcutActions
 
     private static ShortcutAction A(string id, string group, string title, ArgKind arg, Action<string> run) =>
         new() { Id = id, Group = group, Title = title, Arg = arg, Run = run };
+
+    private static ShortcutAction Checked(string id, string group, string title, Func<Task<ActionResult>> run, bool saysResult = false) =>
+        new() { Id = id, Group = group, Title = title, SaysResult = saysResult, Do = _ => run(), Run = _ => Tell(null, run()) };
+
+    /// <summary>An action that opens something: by itself it runs as always, in a chain it says whether that went well.</summary>
+    private static ShortcutAction Opener(string id, string title, ArgKind arg, Action<string> run, Func<string, Task<ActionResult>> check) =>
+        new() { Id = id, Group = GroupLaunch, Title = title, Arg = arg, Run = run, Do = check };
 
     private static void Key(params byte[] keys) => Win32.PressKeys(keys);
 
@@ -52,19 +63,29 @@ public static class ShortcutActions
         A("darkmode", GroupPearUI, "Toggle Dark Mode", () => SystemStatus.SetSystemDark(!SystemStatus.IsSystemDark())),
 
         // Windows (the window in front)
-        A("win-left", GroupWindows, "Tile window to the left half", () => WindowActions.Place(0, 0, 0.5, 1)),
-        A("win-right", GroupWindows, "Tile window to the right half", () => WindowActions.Place(0.5, 0, 0.5, 1)),
-        A("win-top", GroupWindows, "Tile window to the top half", () => WindowActions.Place(0, 0, 1, 0.5)),
-        A("win-bottom", GroupWindows, "Tile window to the bottom half", () => WindowActions.Place(0, 0.5, 1, 0.5)),
-        A("win-topleft", GroupWindows, "Tile window to the top-left corner", () => WindowActions.Place(0, 0, 0.5, 0.5)),
-        A("win-topright", GroupWindows, "Tile window to the top-right corner", () => WindowActions.Place(0.5, 0, 0.5, 0.5)),
-        A("win-bottomleft", GroupWindows, "Tile window to the bottom-left corner", () => WindowActions.Place(0, 0.5, 0.5, 0.5)),
-        A("win-bottomright", GroupWindows, "Tile window to the bottom-right corner", () => WindowActions.Place(0.5, 0.5, 0.5, 0.5)),
-        A("win-center", GroupWindows, "Center window", WindowActions.Center),
+        Checked("win-left", GroupWindows, "Tile window to the left half", () => WindowActions.Place(0, 0, 0.5, 1)),
+        Checked("win-right", GroupWindows, "Tile window to the right half", () => WindowActions.Place(0.5, 0, 0.5, 1)),
+        Checked("win-top", GroupWindows, "Tile window to the top half", () => WindowActions.Place(0, 0, 1, 0.5)),
+        Checked("win-bottom", GroupWindows, "Tile window to the bottom half", () => WindowActions.Place(0, 0.5, 1, 0.5)),
+        Checked("win-topleft", GroupWindows, "Tile window to the top-left corner", () => WindowActions.Place(0, 0, 0.5, 0.5)),
+        Checked("win-topright", GroupWindows, "Tile window to the top-right corner", () => WindowActions.Place(0.5, 0, 0.5, 0.5)),
+        Checked("win-bottomleft", GroupWindows, "Tile window to the bottom-left corner", () => WindowActions.Place(0, 0.5, 0.5, 0.5)),
+        Checked("win-bottomright", GroupWindows, "Tile window to the bottom-right corner", () => WindowActions.Place(0.5, 0.5, 0.5, 0.5)),
+        Checked("win-third-1", GroupWindows, "Tile window to the left or top third", () => WindowActions.PlacePart("win-third-1")),   // rows on an upright screen
+        Checked("win-third-2", GroupWindows, "Tile window to the middle third", () => WindowActions.PlacePart("win-third-2")),
+        Checked("win-third-3", GroupWindows, "Tile window to the right or bottom third", () => WindowActions.PlacePart("win-third-3")),
+        Checked("win-twothirds-1", GroupWindows, "Tile window to the left or top two thirds", () => WindowActions.PlacePart("win-twothirds-1")),
+        Checked("win-twothirds-2", GroupWindows, "Tile window to the right or bottom two thirds", () => WindowActions.PlacePart("win-twothirds-2")),
+        Checked("win-middle", GroupWindows, "Centre stage (window in the middle half)", () => WindowActions.PlacePart("win-middle")),
+        Checked("win-quarter-1", GroupWindows, "Tile window to the first of four columns or rows", () => WindowActions.PlacePart("win-quarter-1")),
+        Checked("win-quarter-2", GroupWindows, "Tile window to the second of four columns or rows", () => WindowActions.PlacePart("win-quarter-2")),
+        Checked("win-quarter-3", GroupWindows, "Tile window to the third of four columns or rows", () => WindowActions.PlacePart("win-quarter-3")),
+        Checked("win-quarter-4", GroupWindows, "Tile window to the last of four columns or rows", () => WindowActions.PlacePart("win-quarter-4")),
+        Checked("win-center", GroupWindows, "Center window", WindowActions.Center),
         A("win-max", GroupWindows, "Maximize or restore window", WindowActions.ToggleMaximize),
         A("win-min", GroupWindows, "Minimize window", WindowActions.Minimize),
         A("win-close", GroupWindows, "Close window", WindowActions.Close),
-        A("win-display", GroupWindows, "Move window to the next display", WindowActions.NextDisplay),
+        Checked("win-display", GroupWindows, "Move window to the next display", WindowActions.NextDisplay),
         A("desktop", GroupWindows, "Show the desktop", () => Key(Win32.VK_LWIN, (byte)'D')),
 
         // Automatic tiling
@@ -92,6 +113,8 @@ public static class ShortcutActions
         A("volume-up", GroupSystem, "Volume up", () => Key(0xAF)),
         A("volume-down", GroupSystem, "Volume down", () => Key(0xAE)),
         A("volume-mute", GroupSystem, "Mute", () => Key(0xAD)),
+        Checked("output-next", GroupSystem, "Next sound output", SoundActions.NextOutput, saysResult: true),
+        Checked("mic-mute", GroupSystem, "Mute or unmute the microphone", SoundActions.ToggleMicrophone, saysResult: true),
         A("media-play", GroupSystem, "Play or pause", () => Key(0xB3)),
         A("media-next", GroupSystem, "Next track", () => Key(0xB0)),
         A("media-prev", GroupSystem, "Previous track", () => Key(0xB1)),
@@ -99,9 +122,9 @@ public static class ShortcutActions
         A("brightness-down", GroupSystem, "Brightness down", () => ChangeBrightness(-10)),
 
         // Launch
-        A("open", GroupLaunch, "Open an app, file, folder or web address", ArgKind.Target, arg => Core.Launch.Open(arg)),
-        A("run", GroupLaunch, "Run a command (no window)", ArgKind.Command, RunCommand),
-        A("raise", GroupLaunch, "Switch to an app, or start it if it isn't running", ArgKind.App, RunOrRaise),
+        Opener("open", "Open an app, file, folder or web address", ArgKind.Target, arg => Core.Launch.Open(arg), ShortcutChain.Open),
+        Opener("run", "Run a command (no window)", ArgKind.Command, arg => RunCommand(arg)?.Dispose(), ShortcutChain.RunCommand),
+        Opener("raise", "Switch to an app, or start it if it isn't running", ArgKind.App, RunOrRaise, ShortcutChain.Raise),
     }.Concat(SlotActions()).Concat(DesktopActions()).Concat(MoveToDesktopActions()).Concat(Workspaces.WorkspaceManager.ShortcutActions()).ToList();
 
     /// <summary>"Switch to window 1" … "Switch to window 10": the actions behind Win+1 … Win+0.</summary>
@@ -132,9 +155,49 @@ public static class ShortcutActions
         _ => "",
     };
 
+    /// <summary>An action's title in the chosen language, with the app or command it is for.</summary>
+    internal static string Describe(string id, string arg)
+    {
+        var action = Find(id);
+        if (action == null) return Loc.T("Unknown action");
+        return action.Arg == ArgKind.None || string.IsNullOrWhiteSpace(arg) ? Loc.T(action.Title) : Loc.T(action.Title) + ": " + arg;
+    }
+
+    /// <summary>All of a shortcut, for the list in Settings: the app it is for, and every step.</summary>
+    internal static string Describe(ShortcutBinding b)
+    {
+        string what = string.Join("  →  ", ShortcutRules.StepsOf(b).Select(s => Describe(s.Action, s.Arg)));
+        return ShortcutRules.AppKey(b.App) == null ? what : Loc.F("Only in {0}: {1}", AppName(b.App), what);
+    }
+
+    /// <summary>"Brave" for "brave.exe": as the app calls itself when it is open or installed, otherwise the name of the file.</summary>
+    internal static string AppName(string app)
+    {
+        string key = ShortcutRules.AppKey(app);
+        var names = WindowTracker.Instance.Apps.Where(a => ShortcutRules.AppKey(a.ExePath) == key).Select(a => a.Name)
+            .Concat(AppCatalog.Instance.Apps.Where(a => ShortcutRules.AppKey(a.ExePath) == key).Select(a => a.Name))
+            .Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Take(2).ToList();
+        return names.Count == 1 ? names[0] : System.IO.Path.GetFileNameWithoutExtension(app.Trim().Trim('"'));   // two programs can share a file name
+    }
+
+    /// <summary>Shows what an action has to say, if anything, once it is done.</summary>
+    private static async void Tell(string keys, Task<ActionResult> running)
+    {
+        try
+        {
+            var result = await running;
+            if (result.Message != null) ShortcutToast.Show(keys, result.Message, longer: !result.Ok);
+        }
+        catch (Exception quiet) { ErrorLog.Note(quiet); }
+    }
+
+    /// <summary>Changing or moving to a desktop is obvious on screen (Windows shows nothing for it either): no popup.</summary>
+    internal static bool IsSilent(string id) => id is "copytext" or "screenshot" /* the popup would be in the picture */ || id.StartsWith("desktop-") || id.StartsWith("movedesktop-") || id.Contains("workspace") || id.StartsWith("tile-");
+
     /// <summary>Runs a binding on the UI thread. Errors are swallowed: a shortcut must never crash the shell.</summary>
     public static void Run(ShortcutBinding b)
     {
+        if (ShortcutRules.IsChain(b)) { ShortcutChain.Run(b); return; }
         var action = Find(b.Action);
         if (action == null) return;
 
@@ -142,13 +205,12 @@ public static class ShortcutActions
         // ("Show the desktop" and "Switch to window N" do not act on the window in front, so they always run.)
         if (action.Group == GroupWindows && action.Id != "desktop" && !action.Id.StartsWith("slot-") && !action.Id.StartsWith("desktop-") && WindowActions.Target() == IntPtr.Zero)
         {
-            ShortcutToast.Show(b.Keys, "No window to act on (click the window first)");
+            ShortcutToast.Show(b.Keys, Loc.T("No window to act on (click the window first)"));
             return;
         }
 
-        // Changing or moving to a desktop is obvious on screen (Windows shows nothing for it either): no popup.
-        bool silent = action.Id is "copytext" or "screenshot" /* the popup would be in the picture */ || action.Id.StartsWith("desktop-") || action.Id.StartsWith("movedesktop-") || action.Id.Contains("workspace") || action.Id.StartsWith("tile-");
-        if (!silent) ShortcutToast.Show(b.Keys, action.Arg == ArgKind.None || string.IsNullOrWhiteSpace(b.Arg) ? action.Title : action.Title + ": " + b.Arg);
+        if (action.SaysResult) { Tell(b.Keys, action.Do(b.Arg ?? "")); return; }
+        if (!IsSilent(action.Id)) ShortcutToast.Show(b.Keys, Describe(b.Action, b.Arg));
         try { action.Run(b.Arg ?? ""); } catch { }
     }
 
@@ -174,25 +236,27 @@ public static class ShortcutActions
         Task.Run(() => ScreenBrightness.Set(screen, ScreenBrightness.Get(screen) + delta));
     }
 
-    private static void RunCommand(string command)
-    {
-        if (string.IsNullOrWhiteSpace(command)) return;
-        Process.Start(new ProcessStartInfo("cmd.exe", "/c " + command) { CreateNoWindow = true, UseShellExecute = false });
-    }
+    /// <summary>With /s, cmd takes off only the outer quotes added here. Without it, a command that has quotes itself loses its own first and last one.</summary>
+    internal static Process RunCommand(string command) => string.IsNullOrWhiteSpace(command) ? null :
+        Process.Start(new ProcessStartInfo("cmd.exe", "/s /c \"" + command + "\"") { CreateNoWindow = true, UseShellExecute = false });
 
     /// <summary>"Run or raise" from tiling window managers: jump to the app if it is open, otherwise start it.</summary>
     private static void RunOrRaise(string app)
     {
-        if (string.IsNullOrWhiteSpace(app)) return;
-        string wanted = System.IO.Path.GetFileName(app.Trim().Trim('"'));
-        var running = WindowTracker.Instance.Apps.FirstOrDefault(a =>
-            (a.ExePath != null && string.Equals(System.IO.Path.GetFileName(a.ExePath), wanted, StringComparison.OrdinalIgnoreCase)) ||
-            string.Equals(a.Name, app, StringComparison.OrdinalIgnoreCase));
-        if (running != null && running.Windows.Count > 0)
-        {
-            foreach (var w in running.Windows.Where(w => w.Minimized)) Win32.ShowWindowAsync(w.Hwnd, Win32.SW_RESTORE);
-            WindowTracker.ActivateApp(running);
-        }
-        else Core.Launch.Open(app);
+        if (!string.IsNullOrWhiteSpace(app) && !Raise(app)) Core.Launch.Open(app);
     }
+
+    /// <summary>Brings an app to the front. False when it has no window.</summary>
+    internal static bool Raise(string app)
+    {
+        var running = WindowTracker.Instance.Apps.FirstOrDefault(a => IsApp(a, app));
+        if (running == null || running.Windows.Count == 0) return false;
+        foreach (var w in running.Windows.Where(w => w.Minimized)) Win32.ShowWindowAsync(w.Hwnd, Win32.SW_RESTORE);
+        WindowTracker.ActivateApp(running);
+        return true;
+    }
+
+    internal static bool IsApp(RunningApp a, string wanted) =>
+        (a.ExePath != null && string.Equals(System.IO.Path.GetFileName(a.ExePath), System.IO.Path.GetFileName(wanted.Trim().Trim('"')), StringComparison.OrdinalIgnoreCase)) ||
+        string.Equals(a.Name, wanted, StringComparison.OrdinalIgnoreCase);
 }

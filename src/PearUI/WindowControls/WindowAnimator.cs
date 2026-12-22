@@ -125,16 +125,17 @@ public static class WindowAnimator
         return snap.Picture();
     }
 
-    private static void Remember(IntPtr hwnd, byte[] jpeg, Win32.RECT frame)
+    private static void Remember(IntPtr hwnd, byte[] jpeg, Win32.RECT frame, bool minimising = false)
     {
         lock (Snaps)
         {
-            Snaps[hwnd] = new Snap(jpeg, frame, DateTime.Now);
+            Snaps[hwnd] = new Snap(jpeg, frame, DateTime.UtcNow);
             foreach (var gone in Snaps.Keys.Where(h => !Win32.IsWindow(h)).ToList()) Snaps.Remove(gone);
-            // Pictures are big: keep a few. A window that is minimised is the one that will be needed, so those go last.
+            // Pictures are big: keep a few. A window that is minimised is the one that will be needed, so those go last,
+            // and so does the one that is being minimised right now.
             while (Snaps.Count > MaxPictures)
             {
-                var drop = Snaps.OrderBy(kv => Win32.IsIconic(kv.Key) ? 1 : 0).ThenBy(kv => kv.Value.At).First().Key;
+                var drop = Snaps.OrderBy(kv => (minimising && kv.Key == hwnd) || Win32.IsIconic(kv.Key) ? 1 : 0).ThenBy(kv => kv.Value.At).First().Key;
                 Snaps.Remove(drop);
             }
         }
@@ -188,7 +189,7 @@ public static class WindowAnimator
         try { frame = Win32.GetFrameBounds(hwnd); } catch { return; }
         // A recent picture of the window where it still is does not need taking again.
         lock (Snaps)
-            if (Snaps.TryGetValue(hwnd, out var old) && DateTime.Now - old.At < TimeSpan.FromSeconds(1)) return;
+            if (Snaps.TryGetValue(hwnd, out var old) && DateTime.UtcNow - old.At < TimeSpan.FromSeconds(1)) return;
         try
         {
             AnimDispatcher.BeginInvoke(() =>
@@ -251,7 +252,7 @@ public static class WindowAnimator
         if (SettingsStore.Current.WindowAnimations && !Efficiency.Active && Win32.IsWindow(hwnd) && Win32.IsIconic(hwnd) && !WindowHookInjector.IsAboveUs(hwnd))
             lock (Snaps)
                 Snaps.TryGetValue(hwnd, out snap);   // kept: the window may be minimised again without PearUI seeing it
-        if (snap == null || DateTime.Now - snap.At > TimeSpan.FromHours(6))
+        if (snap == null || DateTime.UtcNow - snap.At > TimeSpan.FromHours(6))
         {
             PlainRestore(); return;
         }
@@ -305,7 +306,7 @@ public static class WindowAnimator
                     using (var photo = Photograph(hwnd, frame))
                     {
                         if (photo == null) { Release(hwnd); Plain(hwnd, minimize); return; }
-                        if (minimize) Remember(hwnd, Pack(photo), frame);
+                        if (minimize) Remember(hwnd, Pack(photo), frame, minimising: true);
                         picture = ToPicture(photo);
                     }
                     new Player(hwnd, minimize, frame, picture, hasDock, dock, () => Release(hwnd), anchor: anchor, dockWidthPx: dockWidth).Start();
@@ -397,6 +398,7 @@ public static class WindowAnimator
 
     private static Bitmap Photograph(IntPtr hwnd, Win32.RECT frame)
     {
+        if (WindowPlacing.IsHungAppWindow(hwnd)) return null;   // PrintWindow waits for the app: every other animation would wait with it
         if (!GetWindowRectNative(hwnd, out var wr) || wr.Width <= 0 || wr.Height <= 0) return null;
         using var bmp = new Bitmap(wr.Width, wr.Height, PixelFormat.Format32bppRgb);
         using (var g = Graphics.FromImage(bmp))
@@ -572,6 +574,21 @@ public static class WindowAnimator
         }
 
         private void OnFrame(object sender, EventArgs e)
+        {
+            try { Step(); }
+            catch (Exception ex)
+            {
+                // Nothing else catches errors on this thread: it would end PearUI. The window itself must still come back.
+                Log(ex);
+                if (_restore && !_restoreIssued)
+                {
+                    if (_reveal != null) _reveal(); else Win32.ShowWindowAsync(_hwnd, Win32.SW_RESTORE);
+                }
+                Finish();
+            }
+        }
+
+        private void Step()
         {
             // The first frame has drawn the picture over the window: only now do the real thing, so nothing flashes.
             if (_frames++ == 0)

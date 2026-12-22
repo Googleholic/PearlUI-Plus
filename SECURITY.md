@@ -18,9 +18,12 @@ You'll get a reply within a few days. We'll work on a fix, credit you if you'd l
 
 ## What PearlUI+ touches
 
-PearlUI+ runs as a normal user without administrator rights. A few opt-in features ask for permission once and only change what they say they will:
+PearlUI+ runs as a normal user without administrator rights. These parts reach further than its own windows:
 
+- **Window buttons (on by default):** loads `PearHook64.dll` into other apps to draw the Mac buttons. Games and the apps you exclude are left alone.
+- **Shortcuts (on by default):** watches key presses to recognise shortcuts. Nothing you type is recorded.
+- **Notifications (on by default):** turns off Windows' own pop-up banners while PearlUI+ shows them, and gives them back when it quits.
 - **Performance page:** stops optional services and applies privacy tweaks, only the ones you tick.
 - **Installer options:** Terminal styling, Linux commands (Git for Windows tools on your PATH) and start-up at sign-in.
 
-PearlUI+ collects no data about you. It only talks to GitHub: to check for new releases and download an update (you can turn the automatic check off in Settings → About), and to load the contributors, funding links and app list shown in Settings → Support and About. Those requests contain nothing about you beyond what any web request reveals, such as your IP address. The search box's "search the web" result opens your browser.
+PearlUI+ collects no data about you. Every network request it makes is listed in the [Privacy Policy](PRIVACY.md#network-requests). You can turn the automatic update check off in Settings → About.

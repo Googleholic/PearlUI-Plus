@@ -84,7 +84,7 @@ public partial class DockWindow
         var pick = new Microsoft.Win32.OpenFolderDialog { Title = Loc.T("Choose a folder for the Dock") };
         _menuOpen = true;   // an auto-hiding Dock waits
         try { if (pick.ShowDialog() != true) return; }
-        finally { _menuOpen = false; _lastInside = DateTime.Now; }
+        finally { _menuOpen = false; _lastInside = DateTime.UtcNow; }
         S.DockFolders ??= new();
         if (S.DockFolders.Any(f => string.Equals(f.Path, pick.FolderName, StringComparison.OrdinalIgnoreCase))) return;
         S.DockFolders.Add(new DockFolder { Path = pick.FolderName });
